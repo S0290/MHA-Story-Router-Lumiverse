@@ -1,0 +1,1065 @@
+/**
+ * MHA - Helper Bot Extension — Lumiverse (Spindle) backend.
+ *
+ * A port of the SillyTavern extension's index.js. The routing itself is the same code (lib/core.js,
+ * lib/characters.js, lib/world.js, lib/embedded.js, unchanged); only the glue to the app is new:
+ *   - a world info interceptor, which runs just before Lumiverse activates its lorebooks: it reads the era, scene,
+ *     cast and state codes from the chat, picks what fits from the three MHA books, sends the picks of each book
+ *     as one entry and leaves the rest of those books out of the scan. Other lorebooks are untouched;
+ *   - a prompt interceptor, which adds the scene menu, the state menu and the player's facts for the story as a
+ *     note inside the chat history (SillyTavern's "extension prompt");
+ *   - messages to and from the drawer tab (frontend.js), which replaces SillyTavern's settings panel and the slash
+ *     commands /mha-story, /mha-pin, /mha-era, /mha-fact and /mha-dossier.
+ *
+ * Lumiverse keeps a lorebook entry's text and its extensions when it imports a SillyTavern book, but not its
+ * number (uid) or its insertion order, which the rules use to break ties. A book whose entries carry
+ * extensions.mha_st = { uid, order } gives both back exactly; without it the import's display order stands in.
+ */
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from '../lib/core.js';
+import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } from '../lib/characters.js';
+import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, matchTextOf, hideLaterLines, periodNumber } from '../lib/world.js';
+import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from '../lib/embedded.js';
+
+const MODULE = 'mha_story_router';
+/** The router logic this port carries (the SillyTavern extension's version). */
+const ROUTER_VERSION = '1.25.10';
+/** The version of this port, the same as in spindle.json. */
+const PORT_VERSION = '0.1.0';
+const SCENE_BASE_ORDER = 210;
+/** A decision older than this is not used for the scene menu of a generation. */
+const FRESH_MS = 120000;
+const SITUATION_ERA = 'WORLD';
+const SITUATION_MIN_SCORE = 35;
+const ALL_DEFAULTS = Object.freeze({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS });
+
+/**
+ * Order of the story book's entry kinds when a book carries no insertion order of its own (see the header):
+ * what the SillyTavern book uses for each kind.
+ */
+const STORY_KIND_ORDER = { reference: 200, scene: 210, interlude: 210, aftermath: 210, transition: 210, overview: 215, routing: 220, outcome: 224, later: 224, plan: 224, field: 224, continuity: 225 };
+
+/** What the settings may be set to from the drawer tab. */
+const SETTING_RULES = {
+    enabled: 'bool', neighbourEras: 'bool', sceneMenu: 'bool', holdAhead: 'bool', playedScenes: 'bool', skipHint: 'bool',
+    leadOnMatch: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', disclosures: 'bool',
+    trackerPresence: 'bool', creaturesPresent: 'bool', notify: 'bool', routeCharacters: 'bool', mentionEntries: 'bool',
+    mentionCards: 'bool', stateMenu: 'bool', menuNeedFirst: 'bool', standInStates: 'bool', bookStarts: 'bool',
+    backstory: 'bool', mannerWhenThin: 'bool', namedCountsAsPresent: 'bool', routeWorld: 'bool', ownOrganisation: 'bool',
+    hideLater: 'bool',
+    maxScenes: [0, 12], readDepth: [1, 10], lookahead: [0, 3], menuNext: [0, 8], menuOthers: [0, 12], chosenLookahead: [0, 3],
+    menuDepth: [0, 6], aheadChapters: [0, 20], maxPeople: [0, 60], maxMentions: [0, 60], maxQuirks: [0, 60], maxWorld: [0, 30],
+    maxSituations: [0, 6], maxRules: [0, 6], maxTheory: [0, 6],
+    sensitivity: ['strict', 'balanced', 'high', 'loose'], dossiers: ['off', 'request', 'always'],
+};
+
+const log = {
+    info: msg => { try { spindle.log.info(String(msg)); } catch { /* no log */ } },
+    warn: msg => { try { spindle.log.warn(String(msg)); } catch { /* no log */ } },
+    error: (msg, error) => { try { spindle.log.error(`${msg}${error ? `: ${error?.stack ?? error}` : ''}`); } catch { /* no log */ } },
+};
+const now = () => (globalThis.performance?.now ? globalThis.performance.now() : Date.now());
+
+// ---------------------------------------------------------------------------------------------------------------
+// Settings (per user) and the facts of each chat (in the chat's metadata)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** @type {Map<string, object>} */
+const settingsByUser = new Map();
+/** The last user seen, for the rare call that comes without one (a single-user install has only this one). */
+let lastUser = '';
+const userOf = userId => {
+    if (userId) lastUser = userId;
+    return userId || lastUser || undefined;
+};
+
+async function settingsFor(rawUserId) {
+    const userId = userOf(rawUserId);
+    const key = userId ?? '';
+    if (settingsByUser.has(key)) return settingsByUser.get(key);
+    let saved = {};
+    try {
+        saved = (await spindle.userStorage.getJson('settings.json', { fallback: {}, ...(userId ? { userId } : {}) })) ?? {};
+    } catch (error) {
+        log.warn(`could not read the saved settings, using the defaults (${error?.message ?? error})`);
+    }
+    const cfg = { ...ALL_DEFAULTS };
+    for (const [k, v] of Object.entries(saved)) if (k in ALL_DEFAULTS || k === 'version') cfg[k] = v;
+    if (!SENSITIVITY[cfg.sensitivity]) cfg.sensitivity = DEFAULT_SETTINGS.sensitivity;
+    settingsByUser.set(key, cfg);
+    return cfg;
+}
+
+async function saveSettings(rawUserId, cfg) {
+    const userId = userOf(rawUserId);
+    await spindle.userStorage.setJson('settings.json', cfg, { indent: 2, ...(userId ? { userId } : {}) });
+}
+
+function setSetting(cfg, key, value) {
+    const rule = SETTING_RULES[key];
+    if (!rule) return false;
+    if (rule === 'bool') cfg[key] = !!value;
+    else if (Array.isArray(rule) && typeof rule[0] === 'number') {
+        const n = Number(value);
+        cfg[key] = Number.isFinite(n) ? Math.min(rule[1], Math.max(rule[0], Math.round(n))) : ALL_DEFAULTS[key];
+    } else if (Array.isArray(rule)) {
+        cfg[key] = rule.includes(value) ? value : ALL_DEFAULTS[key];
+    }
+    return true;
+}
+
+function prefsFrom(metadata) {
+    const saved = metadata?.[MODULE] ?? {};
+    return {
+        eraOverride: typeof saved.eraOverride === 'string' ? saved.eraOverride : '',
+        pins: Array.isArray(saved.pins) ? saved.pins : [],
+        branches: Array.isArray(saved.branches) ? saved.branches : [],
+        facts: cleanFacts(Array.isArray(saved.facts) ? saved.facts : []),
+    };
+}
+
+async function readPrefs(chatId, userId) {
+    const chat = await spindle.chats.get(chatId, userId);
+    return prefsFrom(chat?.metadata);
+}
+
+async function savePrefs(chatId, userId, prefs) {
+    const chat = await spindle.chats.get(chatId, userId);
+    if (!chat) throw new Error('the chat is gone');
+    const metadata = { ...(chat.metadata ?? {}), [MODULE]: prefs };
+    await spindle.chats.update(chatId, { metadata }, userId);
+    const state = chatState(chatId);
+    state.prefs = prefs;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The lorebooks: what each one is, and its indexes
+// ---------------------------------------------------------------------------------------------------------------
+
+const isStoryEntry = e => !!(e && typeof e === 'object' && e.extensions && typeof e.extensions.mha_story === 'object' && e.extensions.mha_story);
+
+/**
+ * Everything known about one lorebook, by its id. `key` says which version of the book it was worked out from.
+ * @type {Map<string, {key: string, name: string, kind: string, source: string, entries: object[], byId: Map<string, object>, rules: any, story: any, situations: any, places: any, dated: Map<number, string>, exact: boolean}>}
+ */
+const books = new Map();
+/** Names of the lorebooks, by id, when they can be looked up. */
+const bookNames = new Map();
+/** The known characters each chosen story scene names, by book and entry number. */
+const scenePeople = new Map();
+
+/** A cheap fingerprint of a book's entries, the same for the interceptor's copy and the world book API's. */
+function fingerprint(list) {
+    let chars = 0;
+    let flags = 0;
+    for (const e of list) {
+        chars += String(e.content ?? '').length + String(e.comment ?? '').length;
+        if (e.disabled) flags += 1;
+        if (e.constant) flags += 7;
+    }
+    return `${list.length}:${chars}:${flags}`;
+}
+
+/** Lumiverse's entries of one book in the shape the rules were written for (SillyTavern's). */
+function normalizeBook(list) {
+    const stOf = e => e.extensions?.mha_st;
+    const exact = list.length > 0 && list.every(e => Number.isFinite(Number(stOf(e)?.uid)));
+    let uidOf;
+    if (exact) {
+        uidOf = e => Number(stOf(e).uid);
+    } else {
+        // The import's display order: SillyTavern's displayIndex, which follows the book's insertion order.
+        const values = list.map(e => Number(e.order_value));
+        const unique = values.every(Number.isInteger) && new Set(values).size === values.length;
+        if (unique) {
+            uidOf = e => Number(e.order_value);
+        } else {
+            const ranked = [...list].sort((a, b) => (Number(a.order_value) || 0) - (Number(b.order_value) || 0) || String(a.id).localeCompare(String(b.id)));
+            const rank = new Map(ranked.map((e, i) => [e.id, i]));
+            uidOf = e => rank.get(e.id);
+        }
+    }
+    const orderOf = e => {
+        if (exact && Number.isFinite(Number(stOf(e).order))) return Number(stOf(e).order);
+        const kind = e.extensions?.mha_story?.kind;
+        if (kind && STORY_KIND_ORDER[kind] !== undefined) return STORY_KIND_ORDER[kind];
+        return Number(e.order_value) || 0;
+    };
+    return {
+        exact,
+        entries: list.map(e => ({
+            id: e.id,
+            uid: uidOf(e),
+            order: orderOf(e),
+            comment: String(e.comment ?? ''),
+            content: String(e.content ?? ''),
+            extensions: e.extensions ?? {},
+            disable: !!e.disabled,
+            constant: !!e.constant,
+            group: String(e.group_name ?? ''),
+            world: e.world_book_id,
+        })),
+    };
+}
+
+/** Works out what a book is and builds its indexes, once per version of the book. */
+function bookFor(bookId, list) {
+    const key = fingerprint(list);
+    const known = books.get(bookId);
+    if (known && known.key === key) return known;
+    const started = now();
+    const { exact, entries } = normalizeBook(list);
+    const info = { key, name: bookNames.get(bookId) ?? '', kind: 'other', source: '', entries, byId: new Map(entries.map(e => [e.id, e])), rules: null, story: null, situations: null, places: null, dated: new Map(), exact };
+    if (entries.some(isStoryEntry)) {
+        info.kind = 'story';
+        info.story = buildIndex(entries.filter(isStoryEntry).map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: e.extensions.mha_story })));
+    } else if (hasEmbeddedRules(entries, 'characters')) {
+        const facts = charactersFactsFromEntries(entries);
+        facts.dossierKeepsPage = dossierPagesToKeep(entries);
+        facts.dossierPageExtras = dossierPageExtras(entries);
+        Object.assign(info, { kind: 'characters', source: 'rules on the entries', rules: buildCharacterIndex(facts) });
+        try {
+            addRecordInfo(info.rules, entries);
+        } catch (error) {
+            log.error('could not read the long records; no sections of them will be sent', error);
+        }
+        try {
+            addStartingStates(info.rules, entries);
+        } catch (error) {
+            log.error('could not read the tables of starting states; the entries\' own periods decide', error);
+        }
+    } else if (hasEmbeddedRules(entries, 'world')) {
+        Object.assign(info, { kind: 'world', source: 'rules on the entries', rules: buildWorldIndex(worldFactsFromEntries(entries)) });
+        const notes = entries.filter(e => { const fact = info.rules.byUid.get(e.uid); return fact && fact.kind === 's' && fact.comment === e.comment; });
+        const docs = notes.map(e => ({ uid: e.uid, comment: e.comment, content: matchTextOf(e), meta: { id: `world-${e.uid}`, era: SITUATION_ERA, kind: 'scene', dossier: { chapter: 0, title: '', position: 0 } } }));
+        info.situations = buildIndex(docs);
+        for (const e of notes) { const doc = info.situations.docs.get(e.uid); if (doc) doc.chars = e.content.length; }
+        info.places = buildPlaceIndex(info.rules, entries);
+    }
+    if (info.kind === 'world' || info.kind === 'characters') {
+        info.dated = new Map(entries.filter(e => e.extensions?.mha_router?.dated === true).map(e => [e.uid, e.content]));
+    }
+    for (const k of [...scenePeople.keys()]) if (k.startsWith(`${bookId}.`)) scenePeople.delete(k);
+    books.set(bookId, info);
+    if (info.kind !== 'other') log.info(`"${info.name || bookId}" is the ${info.kind} book (${entries.length} entries${exact ? '' : ', no stored entry numbers'}), read in ${Math.round(now() - started)} ms`);
+    return info;
+}
+
+async function nameOf(bookId) {
+    if (bookNames.has(bookId)) return bookNames.get(bookId);
+    try {
+        const book = await spindle.world_books.get(bookId);
+        if (book?.name) {
+            bookNames.set(bookId, book.name);
+            const info = books.get(bookId);
+            if (info) info.name = book.name;
+            return book.name;
+        }
+    } catch {
+        // Without the world_books permission the book is shown by its kind.
+    }
+    return '';
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Chats
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * What is known of each chat: its messages as last seen by the interceptor, the books in play, the last decision,
+ * the dossiers asked for, and the note for the prompt.
+ * @type {Map<string, {messages: object[]|null, worlds: any, decision: any, decidedAt: number, dossierAsk: string[], prefs: any, note: string, userId?: string}>}
+ */
+const chats = new Map();
+
+function chatState(chatId) {
+    if (!chats.has(chatId)) chats.set(chatId, { messages: null, worlds: null, decision: null, decidedAt: 0, dossierAsk: [], prefs: null, note: '' });
+    return chats.get(chatId);
+}
+
+/** The chat the user has open, as the frontend last told Lumiverse. */
+async function activeChatId(userId) {
+    try {
+        const chat = await spindle.chats.getActive(userOf(userId));
+        if (chat?.id) return chat.id;
+    } catch (error) {
+        log.warn(`could not tell which chat is open (${error?.message ?? error})`);
+    }
+    return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Routing (decide is index.js's decide with the messages passed in)
+// ---------------------------------------------------------------------------------------------------------------
+
+function decide(worlds, messages, cfg, prefs, dossierAsk) {
+    const started = now();
+    const current = messages.map(m => ({ mes: m.mes, is_user: m.is_user }));
+    const state = readState(current, { readDepth: cfg.readDepth });
+    const era = normalizeEra(prefs.eraOverride) ?? state.era;
+    const tracker = readTracker(messages);
+    const chatTexts = () => messages.map(m => String(m.mes ?? ''));
+    const routed = { ...state, era, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present, chatTexts, facts: prefs.facts ?? [] };
+    const rulesOf = id => books.get(id)?.rules ?? null;
+
+    const out = [];
+    if (cfg.enabled) {
+        const seenIds = new Set();
+        for (const id of worlds.story) {
+            const index = books.get(id)?.story;
+            if (!index) continue;
+            const progress = cfg.sceneMenu ? readProgress(messages, era) : null;
+            const result = select(index, state, cfg, { ...prefs, progress });
+            result.picks = result.picks.filter(p => !seenIds.has(p.id));
+            for (const p of result.picks) seenIds.add(p.id);
+            out.push({ world: id, result, total: books.get(id).entries.filter(isStoryEntry).length });
+        }
+    }
+
+    const castRules = rulesOf(worlds.characters[0]);
+    const cast = castRules ? selectCharacters(castRules, routed, cfg) : null;
+    const characters = [];
+    if (cfg.routeCharacters) {
+        worlds.characters.forEach((id, i) => {
+            const rules = rulesOf(id);
+            if (!rules) return;
+            const result = i === 0 ? { ...cast } : selectCharacters(rules, routed, cfg);
+            if (i > 0) result.picks = [];
+            characters.push({ world: id, result });
+        });
+    }
+
+    const atlas = [];
+    if (cfg.routeWorld) {
+        worlds.world.forEach((id, i) => {
+            const book = books.get(id);
+            const rules = book?.rules;
+            if (!rules) return;
+            const eraIdx = era ? rules.eraIndex.get(era) : undefined;
+            const result = selectWorld(rules, routed, cfg, { presentPeople: cast?.presentPeople ?? [], places: book.places });
+            const situations = book.situations;
+            if (result.active && situations && cfg.maxSituations > 0) {
+                const matching = rankScenes(situations, SITUATION_ERA, state, { ...cfg, neighbourEras: false })
+                    .filter(x => x.passes && x.combined >= SITUATION_MIN_SCORE && ((rules.byUid.get(x.doc.uid).def >> BigInt(eraIdx)) & 1n) === 1n);
+                const progress = cfg.holdAhead ? out.find(b => b.result?.progress)?.result.progress : null;
+                const tooFar = x => { const ch = rules.byUid.get(x.doc.uid).chapters?.[era]; return !!progress && ch !== undefined && ch > progress.limit; };
+                if (progress) progress.heldNotes = matching.slice(0, cfg.maxSituations).filter(tooFar).length;
+                const fits = matching.filter(x => !tooFar(x)).slice(0, cfg.maxSituations);
+                for (const x of fits) {
+                    result.picks.push({ uid: x.doc.uid, title: x.doc.title, chars: x.doc.chars, reason: 'matches the moment', score: x.combined, hits: x.hits.map(t => situations.labels.get(t) ?? t) });
+                }
+            }
+            if (i > 0) result.picks = [];
+            atlas.push({ world: id, result });
+        });
+    }
+
+    return {
+        at: Date.now(),
+        ms: now() - started,
+        worlds,
+        sources: Object.fromEntries([...worlds.characters, ...worlds.world].map(w => [w, books.get(w)?.source ?? ''])),
+        storyOn: !!cfg.enabled,
+        charactersOn: !!cfg.routeCharacters,
+        worldOn: !!cfg.routeWorld,
+        books: out, characters, atlas,
+        present: (tracker.used ? cast?.physical : cast?.around) ?? [],
+        tracker: tracker.used ? tracker.present.length : null,
+        removed: null,
+        state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast },
+        duplicateBooks: worlds.story.length > 1 || worlds.characters.length > 1 || worlds.world.length > 1,
+    };
+}
+
+/** How much of the chosen entries is dated later than the story's period (index.js's countLater). */
+function countLater(decision, cfg) {
+    const later = { lines: 0, entries: 0, portraitLines: 0, portraits: 0 };
+    const period = cfg.hideLater ? periodNumber(decision.state?.era) : null;
+    if (period === null) return later;
+    const count = (list, lines, entries) => {
+        for (const { world, result } of list ?? []) {
+            const texts = books.get(world)?.dated;
+            if (!texts || !result.active) continue;
+            for (const p of result.picks) {
+                const text = texts.get(p.uid);
+                if (text === undefined || p.cut) continue;
+                const hidden = hideLaterLines(text, period).hidden;
+                if (!hidden) continue;
+                p.hidden = hidden;
+                later[lines] += hidden;
+                later[entries]++;
+            }
+        }
+    };
+    count(decision.atlas, 'lines', 'entries');
+    count(decision.characters, 'portraitLines', 'portraits');
+    return later;
+}
+
+function markElsewhere(decision, cfg) {
+    const present = new Set(decision.present ?? []);
+    for (const { world, result } of decision.books ?? []) {
+        const index = books.get(world)?.story;
+        const away = cfg.markElsewhere && index ? scenesElsewhere(index, result, decision.state, present, uid => scenePeople.get(`${world}.${uid}`)) : new Set();
+        for (const p of result.picks) p.elsewhere = away.has(p.uid);
+    }
+}
+
+/** The scene menu, the state menu and the facts of the story, as one note (index.js's applyMenu). */
+function noteOf(decision, cfg, prefs) {
+    const menu = cfg.enabled && cfg.sceneMenu ? decision?.books?.[0]?.result?.menu : null;
+    const states = cfg.routeCharacters && cfg.stateMenu ? decision?.characters?.[0]?.result?.stateMenuText : '';
+    const facts = decision ? formatFacts(prefs.facts) : '';
+    if (decision) decision.facts = facts ? { lines: prefs.facts.length, chars: facts.length } : null;
+    return [facts, menu?.text, states].filter(Boolean).join('\n');
+}
+
+/** SillyTavern puts lorebook text in insertion order, lowest first; equal orders come out last-listed first. */
+const byInsertion = (a, b) => a.order - b.order || b.uid - a.uid;
+
+/**
+ * Turns a decision into the interceptor's answer: for each routed book, the entries it sends, joined into one
+ * entry (the "carrier") in SillyTavern's order, and every other entry of the book its rules cover left out.
+ * Joining keeps the book's text together and in order, and makes sure Lumiverse's entry groups cannot drop a pick.
+ */
+function answerFor(decision, cfg) {
+    const disabled = [];
+    const forced = [];
+    const mutated = [];
+    const sent = [];
+    const removed = { story: 0, characters: 0, world: 0 };
+    const period = cfg.hideLater ? periodNumber(decision.state?.era) : null;
+
+    const carry = (bookId, parts, counter) => {
+        if (!parts.length) return;
+        parts.sort(byInsertion);
+        const carrier = parts.find(p => p.entry.constant && !p.entry.group) ?? parts.find(p => !p.entry.group) ?? parts[0];
+        const content = parts.map(p => p.text).join('\n');
+        forced.push(carrier.entry.id);
+        mutated.push({ id: carrier.entry.id, content });
+        for (const p of parts) if (p !== carrier) disabled.push(p.entry.id);
+        sent.push({ book: bookId, counter, carrier: carrier.entry.id, parts: parts.map(p => ({ uid: p.entry.uid, title: p.entry.comment, chars: p.text.length })), chars: content.length });
+    };
+
+    for (const { world, result } of decision.books) {
+        const book = books.get(world);
+        const picks = new Map(result.picks.map(p => [p.uid, p]));
+        const native = new Set(book.story.special.reference.map(doc => doc.uid));
+        const rank = new Map();
+        result.picks.filter(p => p.era && p.kind !== 'overview').forEach((p, i) => rank.set(p.uid, i));
+        const parts = [];
+        for (const e of book.entries) {
+            if (!isStoryEntry(e)) continue;
+            const pick = picks.get(e.uid);
+            if (native.has(e.uid) && !pick) continue;
+            if (!pick || e.disable) {
+                if (pick) pick.skipped = 'disabled in the lorebook';
+                removed.story++;
+                if (!e.disable) disabled.push(e.id);
+                continue;
+            }
+            let text = e.content;
+            if (pick.text) text = pick.text;
+            else if (pick.elsewhere) {
+                text = `${ELSEWHERE_NOTE}\n${e.content}`;
+                pick.chars = text.length;
+            }
+            const order = rank.has(e.uid) ? SCENE_BASE_ORDER + rank.get(e.uid) / 100 : e.order;
+            parts.push({ entry: e, text, order, uid: e.uid });
+        }
+        carry(world, parts, 'story');
+    }
+
+    const tables = [];
+    for (const { world, result } of decision.characters) {
+        if (!result.active) continue;
+        const rules = books.get(world).rules;
+        const picks = new Map(result.picks.map(p => [p.uid, p]));
+        tables.push({ world, rules, picks, counter: 'characters', covers: e => rules.byUid.get(e.uid)?.comment === e.comment && (rules.routable.has(e.uid) || picks.has(e.uid)) });
+    }
+    for (const { world, result } of decision.atlas) {
+        if (!result.active) continue;
+        const rules = books.get(world).rules;
+        tables.push({ world, rules, picks: new Map(result.picks.map(p => [p.uid, p])), counter: 'world', covers: e => rules.byUid.get(e.uid)?.comment === e.comment });
+    }
+    for (const table of tables) {
+        const parts = [];
+        for (const e of books.get(table.world).entries) {
+            if (!table.covers(e)) continue;
+            const pick = table.picks.get(e.uid);
+            if (!pick || e.disable) {
+                if (pick) pick.skipped = 'disabled in the lorebook';
+                removed[table.counter]++;
+                if (!e.disable) disabled.push(e.id);
+                continue;
+            }
+            let text = e.content;
+            if (pick.cut) {
+                text = cutRecord(table.rules, e.content, pick.cut);
+                if (!text) {
+                    pick.skipped = 'nothing of it may go out yet';
+                    removed[table.counter]++;
+                    disabled.push(e.id);
+                    continue;
+                }
+                pick.chars = text.length;
+            }
+            if (period !== null && e.extensions?.mha_router?.dated === true) {
+                const cut = hideLaterLines(text, period);
+                if (cut.hidden) {
+                    text = cut.text;
+                    pick.chars = text.length;
+                }
+            }
+            parts.push({ entry: e, text, order: e.order, uid: e.uid });
+        }
+        carry(table.world, parts, table.counter);
+    }
+    return { disabled, forced, mutated, sent, removed };
+}
+
+/** Which of the chat's books are the MHA story, characters and world books, building their indexes as needed. */
+function worldsOf(entries) {
+    const byBook = new Map();
+    for (const e of entries) {
+        if (!e || typeof e !== 'object' || !e.world_book_id) continue;
+        if (!byBook.has(e.world_book_id)) byBook.set(e.world_book_id, []);
+        byBook.get(e.world_book_id).push(e);
+    }
+    const worlds = { story: [], characters: [], world: [] };
+    for (const [id, list] of byBook) {
+        const { kind } = bookFor(id, list);
+        if (worlds[kind]) worlds[kind].push(id);
+    }
+    return worlds;
+}
+
+/** Who each chosen story scene names, worked out once per scene, for marking scenes that happen elsewhere. */
+function notePeople(decision, cfg) {
+    const castRules = books.get(decision.worlds.characters[0])?.rules;
+    if (!castRules || !cfg.markElsewhere) return;
+    for (const { world, result } of decision.books) {
+        const book = books.get(world);
+        const wanted = new Set(result.picks.filter(p => p.era).map(p => p.uid));
+        for (const e of book.entries) {
+            const key = `${world}.${e.uid}`;
+            if (wanted.has(e.uid) && !scenePeople.has(key)) scenePeople.set(key, [...new Set(findMentions(castRules, e.content).map(normalizeName))]);
+        }
+    }
+}
+
+/** Works out everything for one chat from its messages and the books in play. */
+async function route(chatId, userId, worlds, messages, metadata) {
+    const cfg = await settingsFor(userId);
+    const state = chatState(chatId);
+    const prefs = metadata ? prefsFrom(metadata) : (state.prefs ?? prefsFrom(null));
+    state.prefs = prefs;
+    state.userId = userId;
+    state.worlds = worlds;
+    state.messages = messages;
+    const decision = decide(worlds, messages, cfg, prefs, state.dossierAsk);
+    notePeople(decision, cfg);
+    markElsewhere(decision, cfg);
+    const answer = answerFor(decision, cfg);
+    decision.removed = answer.removed;
+    decision.sent = answer.sent;
+    decision.later = countLater(decision, cfg);
+    state.note = noteOf(decision, cfg, prefs);
+    decision.menuShown = !!state.note;
+    state.decision = decision;
+    state.decidedAt = Date.now();
+    return { decision, answer, cfg };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The status shown in the drawer tab (index.js's renderStatus, as HTML text)
+// ---------------------------------------------------------------------------------------------------------------
+
+function escapeHtml(text) {
+    return String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[ch]));
+}
+
+function progressText(result) {
+    const p = result.progress;
+    if (!p) return '';
+    const where = p.moved ? `the bot named no scene after one near the end of its chapter, and the best matches agree that the story has moved on to chapter ${p.chapter}`
+        : p.named ? `the story has reached chapter ${p.chapter}`
+        : p.own ? `the bot names no scene in ${result.era} (a story of its own), so its place is taken from the best match of the moment (chapter ${p.chapter})`
+        : `the bot has named no scene in ${result.era} yet, so the story counts as at its start (chapter ${p.chapter})`;
+    const held = p.heldBack ? ` ${p.heldBack} ${p.heldBack === 1 ? 'scene' : 'scenes'} from later chapters held back.` : '';
+    const notes = p.heldNotes ? ` ${p.heldNotes} moment ${p.heldNotes === 1 ? 'note' : 'notes'} of the world book held back with them.` : '';
+    return ` Chapter guard: ${where}; scenes found by wording load up to chapter ${p.limit}.${held}${notes}`;
+}
+
+function endingText(result) {
+    const next = result.menu.ending.era;
+    if (result.menu.ending.skip) return `Time skip: the menu shows the bot the periods that follow ${result.era} and asks it to set the one the story now stands in. To set it yourself, write "Set stage ${next}." (or another code) in your message.`;
+    if (result.menu.ending.byMatch) return `What is happening matches scenes of ${next}, the period after ${result.era}: the menu shows them to the bot and asks it to switch the code if its reply plays one. To switch it yourself, write "Set stage ${next}." in your message.`;
+    return `${result.era} is ending: the menu also shows the bot where ${next} begins and asks it to switch the code when the story gets there. To switch it yourself, write "Set stage ${next}." in your message.`;
+}
+
+function sectionsText(pick) {
+    if (pick.cut.besideDossier) return `only what the dossier does not tell, about ${Math.round(pick.chars / 4).toLocaleString('en-US')} tokens`;
+    const names = pick.cut.sections.map(s => s.charAt(0) + s.slice(1).toLowerCase());
+    return `${names.join(', ')} only, about ${Math.round(pick.chars / 4).toLocaleString('en-US')} tokens`;
+}
+
+function heldText(result) {
+    return (result.sections ?? []).filter(s => s.held?.length).map(s =>
+        `Backstory of ${s.label} held back: it would bring up ${s.held.join(', ')} before the story has. To release it, name that in your facts for this story.`);
+}
+
+function choiceLine(result) {
+    const c = result.choice;
+    if (!c) return '';
+    if (c.status === 'chosen') {
+        const when = c.age === 0 ? '' : c.age === 1 ? ' one reply ago' : ` ${c.age} replies ago`;
+        const held = c.heldBack ? ` ${c.heldBack} later ${c.heldBack === 1 ? 'beat' : 'beats'} of that chapter held back.` : '';
+        const next = c.nextHeld ? ' The beat after it in the book has nothing to do with the conversation yet and was left out.' : '';
+        return `The bot named scene ${c.code}${when}: ${c.title}.${c.loaded ? '' : ' That is too long ago to load it.'}${held}${next}`;
+    }
+    if (c.status === 'none') return 'The bot marked its last reply as an original scene (Scene=none).';
+    if (c.status === 'unknown') return `The bot wrote Scene=${c.raw}, which is not a scene of ${result.era}. It is ignored.`;
+    return 'The bot has not named a scene yet (no Scene= in its last routing comment).';
+}
+
+function choiceText(result) {
+    const line = choiceLine(result);
+    return line ? line + progressText(result) : line;
+}
+
+const bookLabel = (id, kind) => books.get(id)?.name || bookNames.get(id) || `${kind[0].toUpperCase()}${kind.slice(1)} book`;
+
+function statusHtml(state, cfg) {
+    const d = state?.decision;
+    if (!d) return '<div>Open an MHA chat and send a message, or press Check now, to see what the router picks.</div>';
+    if (!(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) {
+        return '<div>No MHA story, characters or world lorebook is attached to this chat, so there is nothing to route. Attach the three books to the character, the chat or globally.</div>';
+    }
+    const lines = [];
+    const off = (ids, kind, what) => `<div class="mha-book">${escapeHtml(ids.map(id => bookLabel(id, kind)).join(', '))}</div><div class="mha-dim">${what} routing is off. The book is using its own keys.</div>`;
+    const inexact = [...d.worlds.story, ...d.worlds.characters, ...d.worlds.world].filter(id => books.get(id) && !books.get(id).exact);
+    if (inexact.length) lines.push(`<div class="mha-warn">${escapeHtml(inexact.map(id => bookLabel(id, books.get(id).kind)).join(', '))}: ${inexact.length === 1 ? 'this book has' : 'these books have'} no stored entry numbers, so ties are broken by the import's display order. Use the books made for Lumiverse for the exact behaviour.</div>`);
+
+    if (d.worlds.story.length && !d.storyOn) lines.push(off(d.worlds.story, 'story', 'Story'));
+    for (const book of d.books) {
+        const r = book.result;
+        const eraLine = r.era
+            ? (r.eraKnown ? `Era ${r.era}, from ${r.eraSource}.` : `Era ${r.era} (from ${r.eraSource}) is not in the story book, so only the always-on entry is active.`)
+            : 'No era found yet: the bot has not written a HUD or routing comment in this chat.';
+        lines.push(`<div class="mha-book">${escapeHtml(bookLabel(book.world, 'story'))}</div>`);
+        lines.push(`<div>${escapeHtml(eraLine)}</div>`);
+        if (d.state.beat || d.state.sceneTitle) lines.push(`<div class="mha-dim">HUD: ${escapeHtml([d.state.sceneTitle, d.state.beat].filter(Boolean).join(' | '))}</div>`);
+        if (r.eraKnown && r.choice && r.choice.status !== 'off') lines.push(`<div class="mha-dim">${escapeHtml(choiceText(r))}</div>`);
+        for (const p of r.picks) {
+            const detail = p.score ? ` <span class="mha-dim">score ${p.score.toFixed(0)} · ${escapeHtml((p.hits ?? []).slice(0, 6).join(', '))}</span>` : '';
+            const skipped = p.skipped ? ` <span class="mha-warn">(${escapeHtml(p.skipped)})</span>` : '';
+            const away = p.elsewhere ? ' <span class="mha-dim">(marked: elsewhere)</span>' : '';
+            lines.push(`<div class="mha-pick"><span class="mha-tag">${escapeHtml(p.reason)}</span> ${escapeHtml(p.era ? `${p.era} · ` : '')}${escapeHtml(p.title)}${away}${detail}${skipped}</div>`);
+        }
+        const sceneCount = r.picks.filter(p => p.era && p.kind !== 'overview').length;
+        if (r.eraKnown && !sceneCount) lines.push('<div class="mha-dim">No canon scene matches this moment closely enough.</div>');
+        if (r.menu?.text) {
+            const offered = (r.menu.current ? 1 : 0) + r.menu.next.length + r.menu.opening.length + r.menu.others.length + (r.menu.ending?.scenes.length ?? 0);
+            const playedCount = (r.menu.played?.length ?? 0) + (r.menu.playedEarlier ?? 0);
+            if (playedCount) lines.push(`<div class="mha-dim">${escapeHtml(`${playedCount} ${playedCount === 1 ? 'scene' : 'scenes'} of ${r.era} already played in this chat: not offered again.`)}</div>`);
+            if (r.menu.ending) lines.push(`<div class="mha-dim">${escapeHtml(endingText(r))}</div>`);
+            lines.push(`<details><summary>Scene menu sent to the bot (${offered} scenes)</summary><div class="mha-menu">${escapeHtml(r.menu.text)}</div></details>`);
+        }
+        if (r.nearMisses.length) {
+            lines.push(`<details><summary>Closest scenes not picked</summary>${r.nearMisses.map(n => `<div class="mha-dim">${escapeHtml(`${n.era} · ${n.title}`)} — score ${n.score.toFixed(0)}, ${escapeHtml(n.hits.slice(0, 5).join(', '))}</div>`).join('')}</details>`);
+        }
+    }
+    if (d.duplicateBooks) lines.push('<div class="mha-warn">Two copies of the same MHA lorebook are attached. Only the first is used; detach the other.</div>');
+
+    if (d.worlds.characters.length && !d.charactersOn) lines.push(off(d.worlds.characters, 'characters', 'Character'));
+    for (const { world, result } of d.characters) {
+        lines.push(`<div class="mha-book">${escapeHtml(bookLabel(world, 'characters'))}</div>`);
+        if (!result.active) {
+            lines.push('<div class="mha-dim">No era yet, so nothing from the characters book is routed for now.</div>');
+            continue;
+        }
+        const byUid = new Map(result.picks.map(p => [p.uid, p]));
+        const listed = new Set();
+        for (const person of result.people ?? []) {
+            const note = person.skipped ? ` <span class="mha-warn">(${escapeHtml(person.skipped)})</span>` : '';
+            lines.push(`<div class="mha-pick"><b>${escapeHtml(person.label)}</b> <span class="mha-dim">${escapeHtml(person.source)}</span>${note}</div>`);
+            for (const uid of person.entries ?? []) {
+                const p = byUid.get(uid);
+                if (!p) continue;
+                listed.add(uid);
+                const skipped = p.skipped ? ` <span class="mha-warn">(${escapeHtml(p.skipped)})</span>` : '';
+                const part = p.cut ? ` <span class="mha-dim">(${escapeHtml(sectionsText(p))})</span>` : '';
+                lines.push(`<div class="mha-sub"><span class="mha-tag">${escapeHtml(p.reason)}</span> ${escapeHtml(p.title)}${part}${skipped}</div>`);
+            }
+        }
+        for (const line of heldText(result)) lines.push(`<div class="mha-dim">${escapeHtml(line)}</div>`);
+        const mentioned = (result.picks ?? []).filter(p => !listed.has(p.uid));
+        if (mentioned.length) {
+            lines.push('<div class="mha-pick"><b>Only mentioned</b></div>');
+            for (const p of mentioned) lines.push(`<div class="mha-sub">${escapeHtml(p.title)}${p.cut ? ` <span class="mha-dim">(${escapeHtml(sectionsText(p))})</span>` : ''}</div>`);
+        }
+        if (!(result.people ?? []).length && !mentioned.length) lines.push('<div class="mha-dim">Nobody from the book is in this scene.</div>');
+        if ((result.unknown ?? []).length) lines.push(`<div class="mha-dim">Not in the book: ${escapeHtml(result.unknown.join(', '))}</div>`);
+        if ((result.dossierMisses ?? []).length) lines.push(`<div class="mha-dim">No dossier exists for: ${escapeHtml(result.dossierMisses.join(', '))}</div>`);
+        if (cfg.stateMenu && result.stateMenuText) {
+            const n = result.stateMenu.length;
+            lines.push(`<details><summary>State menu sent to the bot (${n} ${n === 1 ? 'person' : 'people'})</summary><div class="mha-menu">${escapeHtml(result.stateMenuText)}</div></details>`);
+        }
+    }
+    if (state.dossierAsk.length) lines.push(`<div class="mha-dim">Dossier going out with the next reply: ${escapeHtml(state.dossierAsk.join(', '))}</div>`);
+    if (d.facts) lines.push(`<div class="mha-dim">Facts of this story: ${d.facts.lines} sent with every reply (about ${Math.round(d.facts.chars / 4)} tokens).</div>`);
+
+    if (d.worlds.world.length && !d.worldOn) lines.push(off(d.worlds.world, 'world', 'World'));
+    for (const { world, result } of d.atlas) {
+        lines.push(`<div class="mha-book">${escapeHtml(bookLabel(world, 'world'))}</div>`);
+        if (!result.active) {
+            lines.push('<div class="mha-dim">No era yet, so nothing from the world book is routed for now.</div>');
+            continue;
+        }
+        for (const p of result.picks) {
+            const why = p.term ? `${p.reason}: ${p.term}` : p.reason;
+            const detail = p.hits ? ` <span class="mha-dim">score ${p.score.toFixed(0)} · ${escapeHtml(p.hits.slice(0, 5).join(', '))}</span>` : '';
+            const skipped = p.skipped ? ` <span class="mha-warn">(${escapeHtml(p.skipped)})</span>` : '';
+            lines.push(`<div class="mha-pick"><span class="mha-tag">${escapeHtml(why)}</span> ${escapeHtml(p.title)}${detail}${skipped}</div>`);
+        }
+        if (!result.picks.length) lines.push('<div class="mha-dim">Nothing from the world book is in play right now.</div>');
+    }
+    if (d.later?.lines) lines.push(`<div class="mha-dim">Left out of ${d.later.entries} world ${d.later.entries === 1 ? 'entry' : 'entries'}: ${d.later.lines} ${d.later.lines === 1 ? 'line' : 'lines'} dated later than ${escapeHtml(d.state?.era ?? 'now')}.</div>`);
+    if (d.later?.portraitLines) lines.push(`<div class="mha-dim">Left out of ${d.later.portraits} character ${d.later.portraits === 1 ? 'portrait' : 'portraits'}: ${d.later.portraitLines} ${d.later.portraitLines === 1 ? 'line' : 'lines'} dated later than ${escapeHtml(d.state?.era ?? 'now')}.</div>`);
+    const sentLine = (d.sent ?? []).map(s => `${s.parts.length} ${s.counter}`).join(', ');
+    const left = d.removed === null ? 'Preview' : `Sent: ${sentLine || 'nothing'} · left out: ${d.removed.story} story, ${d.removed.characters} character and ${d.removed.world} world entries`;
+    lines.push(`<div class="mha-dim">${escapeHtml(left)} · decided in ${d.ms.toFixed(0)} ms · router ${ROUTER_VERSION}, Lumiverse port ${PORT_VERSION}</div>`);
+    return lines.join('');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The drawer tab
+// ---------------------------------------------------------------------------------------------------------------
+
+function storyIndexOf(state) {
+    const id = state?.worlds?.story?.[0];
+    if (id && books.get(id)?.story) return books.get(id).story;
+    for (const book of books.values()) if (book.story) return book.story;
+    return null;
+}
+
+function charactersRulesOf(state) {
+    const id = state?.worlds?.characters?.[0];
+    if (id && books.get(id)?.rules) return books.get(id).rules;
+    for (const book of books.values()) if (book.kind === 'characters') return book.rules;
+    return null;
+}
+
+async function sendState(userId, chatId) {
+    const cfg = await settingsFor(userId);
+    const id = chatId ?? await activeChatId(userId);
+    const state = id ? chatState(id) : null;
+    let prefs = state?.prefs;
+    if (id && !prefs) {
+        try {
+            prefs = await readPrefs(id, userId);
+            state.prefs = prefs;
+        } catch {
+            prefs = prefsFrom(null);
+        }
+    }
+    prefs ??= prefsFrom(null);
+    const index = storyIndexOf(state);
+    const pins = prefs.pins.map(uid => {
+        const doc = index?.docs.get(Number(uid));
+        return { uid: Number(uid), label: doc ? `${doc.era ?? ''} ${doc.title}`.trim() : `entry ${uid}` };
+    });
+    const branches = index ? [...index.branches].map(([code, docs]) => ({ code, label: docs.find(d => d.kind === 'outcome')?.title ?? docs[0]?.chapterTitle ?? code, on: prefs.branches.includes(code) })) : null;
+    const factsNote = formatFacts(prefs.facts);
+    for (const w of [...(state?.worlds?.story ?? []), ...(state?.worlds?.characters ?? []), ...(state?.worlds?.world ?? [])]) await nameOf(w);
+    spindle.sendToFrontend({
+        type: 'state',
+        version: PORT_VERSION,
+        routerVersion: ROUTER_VERSION,
+        settings: cfg,
+        chatId: id,
+        prefs: { eraOverride: prefs.eraOverride, facts: prefs.facts },
+        factsNote: prefs.facts.length ? `${prefs.facts.length} ${prefs.facts.length === 1 ? 'fact' : 'facts'}, about ${Math.round(factsNote.length / 4)} tokens with every reply.` : 'Nothing is sent while this is empty.',
+        factsLimit: FACTS_LIMIT,
+        pins,
+        branches,
+        dossierAsk: state?.dossierAsk ?? [],
+        statusHtml: id ? statusHtml(state, cfg) : '<div>Open a chat to see what the router picks.</div>',
+    }, userId);
+}
+
+function notice(userId, text, level = 'info') {
+    spindle.sendToFrontend({ type: 'notice', text, level }, userId);
+}
+
+/**
+ * Recomputes the status from what the interceptor saw last, with the current settings and facts. When the chat
+ * has not been seen yet, asks Lumiverse for a dry run, which goes through the interceptor without calling the model.
+ */
+async function refresh(userId, chatId) {
+    const state = chatState(chatId);
+    if (state.messages && state.worlds) {
+        try {
+            await route(chatId, userId, state.worlds, state.messages, null);
+        } catch (error) {
+            log.error('could not recompute the status', error);
+        }
+        return;
+    }
+    try {
+        await spindle.generate.dryRun({ chatId }, userId);
+    } catch (error) {
+        notice(userId, `Could not check this chat now (${error?.message ?? error}). The status updates with the next reply.`, 'warning');
+    }
+}
+
+async function onFrontend(payload, userId) {
+    const type = payload?.type;
+    if (type === 'hello') {
+        prepare(userOf(userId));
+        return sendState(userId);
+    }
+    const chatId = await activeChatId(userId);
+    if (type === 'set') {
+        const cfg = await settingsFor(userId);
+        if (!setSetting(cfg, payload.key, payload.value)) return;
+        try {
+            await saveSettings(userId, cfg);
+        } catch (error) {
+            notice(userId, `The setting could not be saved (${error?.message ?? error}).`, 'error');
+        }
+        if (chatId) await refresh(userId, chatId);
+        return sendState(userId, chatId);
+    }
+    if (!chatId) return notice(userId, 'Open a chat first.', 'warning');
+    const state = chatState(chatId);
+    const prefs = state.prefs ?? await readPrefs(chatId, userId);
+    const save = async next => {
+        try {
+            await savePrefs(chatId, userId, next);
+        } catch (error) {
+            notice(userId, `This chat's settings could not be saved (${error?.message ?? error}).`, 'error');
+        }
+    };
+    switch (type) {
+        case 'era': {
+            const raw = String(payload.value ?? '').trim();
+            const auto = !raw || /^auto(matic)?$/i.test(raw);
+            const era = auto ? '' : normalizeEra(raw);
+            if (!auto && !era) {
+                notice(userId, 'Use an era code such as MHA-09, MHA-FILM-02 or MHA-VIG-03, or leave the box empty.', 'warning');
+                break;
+            }
+            await save({ ...prefs, eraOverride: era ?? '' });
+            break;
+        }
+        case 'facts': {
+            await save({ ...prefs, facts: cleanFacts(String(payload.text ?? '')) });
+            break;
+        }
+        case 'find': {
+            const index = storyIndexOf(state);
+            if (!index) {
+                spindle.sendToFrontend({ type: 'found', results: [], note: 'Send a message in an MHA chat first so the story book is loaded.' }, userId);
+                return;
+            }
+            const results = searchTitles(index, String(payload.query ?? '')).map(r => ({ uid: r.uid, label: `${r.era ?? 'What-if'} · ${r.title}` }));
+            spindle.sendToFrontend({ type: 'found', results, note: results.length ? '' : 'No scene title matches that.' }, userId);
+            return;
+        }
+        case 'pin': {
+            const uid = Number(payload.uid);
+            if (!Number.isFinite(uid)) return;
+            await save({ ...prefs, pins: [...new Set([...prefs.pins.map(Number), uid])] });
+            break;
+        }
+        case 'unpin': {
+            const uid = Number(payload.uid);
+            await save({ ...prefs, pins: payload.all ? [] : prefs.pins.filter(x => Number(x) !== uid) });
+            break;
+        }
+        case 'branch': {
+            const code = String(payload.code ?? '');
+            await save({ ...prefs, branches: payload.on ? [...new Set([...prefs.branches, code])] : prefs.branches.filter(x => x !== code) });
+            break;
+        }
+        case 'dossier': {
+            const raw = String(payload.name ?? '').trim();
+            if (!raw || /^(?:clear|none|cancel)$/i.test(raw)) {
+                state.dossierAsk = [];
+                break;
+            }
+            const cfg = await settingsFor(userId);
+            if (cfg.dossiers === 'off') {
+                notice(userId, 'Dossiers are switched off (Characters lorebook → Dossiers).', 'warning');
+                return;
+            }
+            const rules = charactersRulesOf(state);
+            if (!rules) {
+                notice(userId, 'Send a message in an MHA chat first so the characters book is loaded.', 'warning');
+                return;
+            }
+            const dossier = findDossier(rules, raw);
+            if (!dossier) {
+                notice(userId, `There is no dossier for "${raw}". Dossiers exist for side characters; the main cast use portraits and states.`, 'warning');
+                return;
+            }
+            if (!state.dossierAsk.includes(dossier.person)) state.dossierAsk = [...state.dossierAsk, dossier.person];
+            notice(userId, `${dossier.person}: the dossier goes out with your next message (about ${Math.round(dossier.chars / 4).toLocaleString('en-US')} tokens). It tells this person's whole story, later events included.`);
+            break;
+        }
+        case 'refresh':
+            break;
+        default:
+            return;
+    }
+    await refresh(userId, chatId);
+    return sendState(userId, chatId);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Runs before Lumiverse activates its lorebooks, with every candidate entry and the chat's messages. */
+async function onWorldInfo(ctx) {
+    try {
+        const worlds = worldsOf(ctx.entries ?? []);
+        if (!(worlds.story.length + worlds.characters.length + worlds.world.length)) {
+            const state = chats.get(ctx.chatId);
+            if (state) { state.decision = null; state.note = ''; state.worlds = worlds; }
+            return undefined;
+        }
+        const messages = (ctx.messages ?? []).map(m => ({ mes: String(m.content ?? ''), is_user: !!m.is_user }));
+        const { answer } = await route(ctx.chatId, ctx.userId, worlds, messages, ctx.chatMetadata ?? {});
+        setTimeout(() => { sendState(ctx.userId, ctx.chatId).catch(() => {}); }, 0);
+        return { disabled: answer.disabled, forced: answer.forced, mutated: answer.mutated };
+    } catch (error) {
+        // Never block a reply: on any failure the books keep their own keys.
+        log.error('routing failed, leaving the lorebooks untouched', error);
+        return undefined;
+    }
+}
+
+/** Where a note "n messages from the end" of the chat history goes in the assembled prompt. */
+function noteIndex(messages, depth) {
+    const history = [];
+    messages.forEach((m, i) => { if (m && m.__isChatHistory) history.push(i); });
+    if (history.length) {
+        if (depth <= 0) return history[history.length - 1] + 1;
+        if (depth >= history.length) return history[0];
+        return history[history.length - depth];
+    }
+    // No marked chat history: count user and assistant messages from the end.
+    let seen = 0;
+    for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i]?.role === 'system') continue;
+        if (seen === depth) return i + 1;
+        seen++;
+    }
+    return 0;
+}
+
+function notify(decision, userId) {
+    const scenes = decision.books.flatMap(b => b.result.picks).filter(p => p.reason.startsWith('matches') || p.reason.startsWith('chosen') || p.reason === 'pinned' || p.reason === 'next beat');
+    const people = decision.characters.flatMap(c => c.result.people ?? []).filter(p => p.entries?.length).map(p => p.label);
+    const topics = decision.atlas.flatMap(a => a.result.picks).length;
+    const lines = [];
+    if (decision.books.length) lines.push(scenes.length ? scenes.map(p => p.title).join('\n') : 'No canon scene matches this moment.');
+    if (people.length) lines.push(people.join(', '));
+    if (topics) lines.push(`${topics} world ${topics === 1 ? 'entry' : 'entries'}`);
+    if (!lines.length) return;
+    try {
+        spindle.toast.info(lines.join('\n'), { title: `Story router · ${decision.books[0]?.result.era ?? decision.state.era ?? 'no era'}`, duration: 6000, ...(userId ? { userId } : {}) });
+    } catch {
+        // No toast: nothing else to do.
+    }
+}
+
+/** Runs after the prompt is assembled: adds the note with the menus and the facts inside the chat history. */
+async function onPrompt(messages, context) {
+    try {
+        const state = chats.get(context?.chatId);
+        if (!state?.decision || Date.now() - state.decidedAt > FRESH_MS) return messages;
+        const cfg = await settingsFor(context.userId);
+        if (cfg.notify && !context.isDryRun && context.generationType !== 'quiet') notify(state.decision, context.userId);
+        if (!state.note) return messages;
+        const at = noteIndex(messages, Math.max(0, Math.round(Number(cfg.menuDepth)) || 0));
+        const out = [...messages.slice(0, at), { role: 'system', content: state.note }, ...messages.slice(at)];
+        return { messages: out, breakdown: [{ messageIndex: at, name: 'MHA scene menu and facts' }] };
+    } catch (error) {
+        log.error('could not add the scene menu', error);
+        return messages;
+    }
+}
+
+/** Books found not to be MHA books, so they are not read again. */
+const otherBooks = new Set();
+let preparing = null;
+const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+
+/**
+ * Reads the MHA books in the library ahead of the first reply, so that the first reply does not have to build
+ * every index inside Lumiverse's ten seconds. Runs when the extension starts, when a chat is opened and when the
+ * tab is opened; reads only books it has not read yet, and lets a reply in between. Needs the world_books
+ * permission; without it the books are read with the first reply instead.
+ */
+function prepare(userId) {
+    preparing ??= (async () => {
+        try {
+            const found = [];
+            for (let offset = 0; ; offset += 200) {
+                const page = await spindle.world_books.list({ limit: 200, offset, ...(userId ? { userId } : {}) });
+                for (const book of page.data ?? []) {
+                    bookNames.set(book.id, book.name);
+                    if (books.has(book.id)) books.get(book.id).name = book.name;
+                    found.push(book);
+                }
+                if (!page.data?.length || offset + 200 >= (page.total ?? 0)) break;
+            }
+            for (const book of found) {
+                if (books.has(book.id) || otherBooks.has(book.id)) continue;
+                const first = await spindle.world_books.entries.list(book.id, { limit: 200, offset: 0, ...(userId ? { userId } : {}) });
+                const looksMha = (first.data ?? []).some(e => isStoryEntry(e) || ['characters', 'world'].includes(e.extensions?.mha_router?.book));
+                if (!looksMha) {
+                    otherBooks.add(book.id);
+                    continue;
+                }
+                const all = [...(first.data ?? [])];
+                for (let offset = 200; offset < (first.total ?? 0); offset += 200) {
+                    const page = await spindle.world_books.entries.list(book.id, { limit: 200, offset, ...(userId ? { userId } : {}) });
+                    all.push(...(page.data ?? []));
+                    if (!page.data?.length) break;
+                }
+                await pause();
+                // A reply may have read the book in the meantime.
+                if (!books.has(book.id)) bookFor(book.id, all);
+            }
+        } catch (error) {
+            log.info(`books not read ahead (${error?.message ?? error}); they are read with the first reply instead`);
+        } finally {
+            preparing = null;
+        }
+    })();
+    return preparing;
+}
+
+spindle.registerWorldInfoInterceptor(onWorldInfo, 100);
+spindle.registerInterceptor(onPrompt, 100);
+spindle.onFrontendMessage((payload, userId) => {
+    onFrontend(payload, userId).catch(error => {
+        log.error('could not handle a request from the tab', error);
+        notice(userId, `Something went wrong: ${error?.message ?? error}`, 'error');
+    });
+});
+spindle.on('CHAT_SWITCHED', (payload, userId) => {
+    sendState(userOf(userId), payload?.chatId ?? null).catch(() => {});
+    if (payload?.chatId) prepare(userOf(userId));
+});
+spindle.on('GENERATION_ENDED', (payload) => {
+    // A dossier asked for in the tab goes out with one real reply. Dry runs do not end in this event.
+    const state = chats.get(payload?.chatId);
+    if (state && state.dossierAsk.length) state.dossierAsk = [];
+});
+setTimeout(() => { prepare(); }, 2000);
+log.info(`ready, router ${ROUTER_VERSION}, Lumiverse port ${PORT_VERSION}`);

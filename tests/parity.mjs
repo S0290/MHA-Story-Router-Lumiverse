@@ -1,0 +1,188 @@
+// Plays the same chat turns through the installed SillyTavern extension (index.js on a stand-in SillyTavern) and
+// through the Lumiverse port (dist/backend.js on a stand-in Spindle API, with the books converted the way Lumiverse
+// imports them), and compares what each sends: per book, the routed text in order, and the scene menu note.
+// Usage: node tests/parity.mjs [exact|plain] [turnsPerChat]
+//   exact  the books carry extensions.mha_st = {uid, order} (the Lumiverse edition)
+//   plain  the books as shared today (Lumiverse's import drops the entry numbers and insertion order)
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+
+const mode = process.argv[2] ?? 'exact';
+const perChat = Number(process.argv[3] ?? 12);
+const here = path.dirname(fileURLToPath(import.meta.url));
+// A SillyTavern user folder with the three books, the SillyTavern extension and MHA chats.
+const root = process.env.ST_USER_DIR ?? 'C:/sillytavern_install/SillyTavern-Launcher/SillyTavern/data/default-user';
+const chatDir = path.join(root, 'chats', process.env.ST_CHAT_FOLDER ?? 'My Hero Academia RPG - The Living World');
+const recentChats = count => fs.readdirSync(chatDir).filter(f => f.endsWith('.jsonl')).map(f => ({ f, t: fs.statSync(path.join(chatDir, f)).mtimeMs, n: fs.readFileSync(path.join(chatDir, f), 'utf8').split('\n').length })).filter(x => x.n > 30).sort((a, b) => b.t - a.t).slice(0, count).map(x => x.f);
+const extDir = path.join(root, 'extensions/MHA-Story-Router');
+const names = { story: 'mha_3_story_progression_slim', characters: 'mha_1_characters_progression_slim', world: 'mha_2_world_progression_tiered' };
+const books = Object.fromEntries(Object.values(names).map(n => [n, JSON.parse(fs.readFileSync(path.join(root, 'worlds', `${n}.json`), 'utf8'))]));
+const saved = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')).extension_settings.mha_story_router;
+const chatFiles = process.env.CHATS ? process.env.CHATS.split('|') : recentChats(6);
+
+// ---------------------------------------------------------------- SillyTavern side
+let stChat = [];
+let stMeta = {};
+const handlers = {}; const commands = []; const extensionPrompts = {};
+const extensionSettings = { mha_story_router: structuredClone(saved) };
+const noop = () => chain;
+const chain = new Proxy(function () {}, { get: (_t, prop) => (prop === 'length' ? 0 : noop), apply: () => chain });
+globalThis.$ = () => chain;
+globalThis.jQuery = fn => (typeof fn === 'function' ? fn() : chain);
+globalThis.document = { getElementById: () => null, activeElement: null };
+globalThis.toastr = { info: () => {}, warning: () => {} };
+globalThis.fetch = async url => ({ ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(fileURLToPath(url), 'utf8')) });
+globalThis.SillyTavern = {
+    getContext: () => ({
+        get chat() { return stChat; }, get chatMetadata() { return stMeta; }, extensionSettings, extensionPrompts,
+        setExtensionPrompt(k, value, position, depth, scan, role) { extensionPrompts[k] = { value: String(value), position, depth, scan: !!scan, role }; },
+        saveSettingsDebounced() {}, saveMetadataDebounced() {},
+        eventSource: { on: (name, fn) => { (handlers[name] ??= []).push(fn); } },
+        eventTypes: { GENERATION_STARTED: 'gs', GENERATION_ENDED: 'ge', GENERATION_STOPPED: 'gx', WORLDINFO_ENTRIES_LOADED: 'wel', WORLDINFO_UPDATED: 'wu', CHAT_CHANGED: 'cc', APP_READY: 'ar' },
+        SlashCommandParser: { addCommandObject: c => commands.push(c) },
+        SlashCommand: { fromProps: p => p }, SlashCommandArgument: { fromProps: p => p }, ARGUMENT_TYPE: { STRING: 'string' },
+    }),
+};
+
+// ---------------------------------------------------------------- Lumiverse side
+const known = new Set(['keys', 'key', 'secondary_keys', 'keysecondary', 'content', 'comment', 'name', 'enabled', 'disabled', 'disable',
+    'insertion_order', 'order_value', 'order', 'displayIndex', 'position', 'depth', 'role', 'selective', 'constant', 'case_sensitive', 'caseSensitive',
+    'match_whole_words', 'matchWholeWords', 'group', 'group_name', 'group_override', 'groupOverride', 'group_weight', 'groupWeight', 'probability',
+    'scan_depth', 'scanDepth', 'automation_id', 'automationId', 'selectiveLogic', 'selective_logic', 'useProbability', 'use_probability', 'use_regex',
+    'useRegex', 'prevent_recursion', 'preventRecursion', 'exclude_recursion', 'excludeRecursion', 'delay_until_recursion', 'delayUntilRecursion',
+    'priority', 'sticky', 'cooldown', 'delay', 'id', 'entry', 'uid', 'vectorized', 'extensions', 'outlet_name', 'outletName', 'wi_marker', 'wiMarker',
+    'wi_marker_side', 'wiMarkerSide']);
+/** A SillyTavern book as Lumiverse's import stores it (world-books.service.ts normalizeImportedEntryInput). */
+function asLumiverse(book, bookId) {
+    return Object.values(book.entries).map(raw => {
+        const extras = {};
+        for (const [k, v] of Object.entries(raw)) if (!known.has(k)) extras[k] = v;
+        const extensions = { ...raw.extensions, ...extras };
+        if (mode === 'exact') extensions.mha_st = { uid: raw.uid, order: raw.order };
+        const order = raw.displayIndex ?? raw.insertion_order ?? raw.order_value ?? raw.order;
+        return {
+            id: `${bookId}:${Math.random().toString(36).slice(2)}${raw.uid}`, world_book_id: bookId, comment: raw.comment || '', content: raw.content || '',
+            disabled: raw.disable === true, constant: !!raw.constant, extensions, key: raw.key ?? [], keysecondary: raw.keysecondary ?? [],
+            position: 1, depth: raw.depth ?? 4, role: null, priority: 10, probability: raw.probability ?? 100, use_probability: raw.useProbability ?? true,
+            order_value: order, group_name: raw.group || '', selective: !!raw.selective, _uid: raw.uid,
+        };
+    });
+}
+const lumiBooks = Object.fromEntries(Object.values(names).map(n => [n, asLumiverse(books[n], `book-${n}`)]));
+const lumiEntries = Object.values(lumiBooks).flat();
+const lumiById = new Map(lumiEntries.map(e => [e.id, e]));
+
+const sp = { wi: null, prompt: null, front: null, on: {}, sent: [], toasts: [], meta: {} };
+globalThis.spindle = {
+    log: { info: () => {}, warn: () => {}, error: m => console.error('[port]', m) },
+    userStorage: { getJson: async () => structuredClone(saved), setJson: async () => {} },
+    chats: { get: async id => ({ id, metadata: sp.meta }), update: async (id, input) => { sp.meta = input.metadata; return { id, metadata: sp.meta }; }, getActive: async () => ({ id: 'chat-1' }) },
+    world_books: { list: async () => ({ data: [], total: 0 }), get: async id => ({ id, name: id.replace('book-', '') }), entries: { list: async () => ({ data: [], total: 0 }) } },
+    registerWorldInfoInterceptor: h => { sp.wi = h; },
+    registerInterceptor: h => { sp.prompt = h; },
+    onFrontendMessage: h => { sp.front = h; },
+    on: (name, h) => { sp.on[name] = h; },
+    sendToFrontend: payload => sp.sent.push(payload),
+    toast: { info: (...a) => sp.toasts.push(a) },
+    generate: { dryRun: async () => ({}) },
+};
+
+const quiet = console.log; console.log = () => {};
+await import(pathToFileURL(path.join(extDir, 'index.js')).href);
+await import(pathToFileURL(path.join(here, '../dist/backend.js')).href);
+await new Promise(r => setTimeout(r, 700));
+console.log = quiet;
+
+/** What SillyTavern sends per book: the routed entries in its insertion order (sortFn then unshift). */
+function stRun(chat, meta) {
+    stChat = chat; stMeta = meta;
+    for (const k of Object.keys(extensionPrompts)) delete extensionPrompts[k];
+    const copy = (book, world) => Object.values(book.entries).map(({ uid, ...rest }) => ({ uid, world, ...rest }));
+    for (const fn of handlers.gs ?? []) fn('normal', {}, false);
+    globalThis.mhaStoryRouterInterceptor(chat, 200000, () => {}, 'normal');
+    const lists = { globalLore: Object.entries(books).flatMap(([name, book]) => copy(book, name)), characterLore: [], chatLore: [], personaLore: [] };
+    const t = Date.now();
+    for (const fn of handlers.wel) fn(lists);
+    const ms = Date.now() - t;
+    for (const fn of handlers.ge ?? []) fn();
+    const all = [...lists.globalLore].sort((a, b) => b.order - a.order).reverse();
+    const out = {};
+    for (const [kind, name] of Object.entries(names)) {
+        const original = new Map(Object.values(books[name].entries).map(e => [e.uid, e]));
+        const routed = all.filter(e => e.world === name && e.constant && !(original.get(e.uid).constant && !e.extensions?.mha_story) && !e.disable);
+        out[kind] = routed.map(e => e.content).join('\n');
+        out[`${kind}Titles`] = routed.map(e => e.comment);
+    }
+    out.menu = extensionPrompts.mha_story_router_menu?.value ?? '';
+    out.ms = ms;
+    return out;
+}
+
+/** What the port sends per book: the carrier's text, and the note the prompt interceptor adds. */
+async function portRun(chat, meta) {
+    sp.meta = meta;
+    const ctx = {
+        chatId: 'chat-1', characterId: 'char-1', userId: 'user-1', chatTurn: chat.length, chatMetadata: meta,
+        activationSettings: { globalScanDepth: null, maxRecursionPasses: 3 },
+        entries: lumiEntries.map(e => ({ ...e })),
+        messages: chat.map((m, i) => ({ id: `m${i}`, role: m.is_user ? 'user' : 'assistant', content: m.mes, is_user: !!m.is_user, is_greeting: i === 0, swipe_id: 0, index_in_chat: i })),
+    };
+    const t = Date.now();
+    const answer = await sp.wi(ctx);
+    const ms = Date.now() - t;
+    const out = { ms };
+    const disabled = new Set(answer?.disabled ?? []);
+    const mutated = new Map((answer?.mutated ?? []).map(m => [m.id, m.content]));
+    for (const [kind, name] of Object.entries(names)) {
+        const carrier = (answer?.forced ?? []).map(id => lumiById.get(id)).find(e => e.world_book_id === `book-${name}`);
+        out[kind] = carrier ? mutated.get(carrier.id) : '';
+        out[`${kind}Disabled`] = lumiBooks[name].filter(e => disabled.has(e.id)).length;
+    }
+    const prompt = [{ role: 'system', content: 'SYSTEM' }, ...chat.map(m => ({ role: m.is_user ? 'user' : 'assistant', content: m.mes, __isChatHistory: true }))];
+    const res = await sp.prompt(prompt, { chatId: 'chat-1', userId: 'user-1', generationType: 'normal', isDryRun: true });
+    const added = Array.isArray(res) ? null : res.messages[res.breakdown[0].messageIndex];
+    out.menu = added?.content ?? '';
+    out.menuAt = Array.isArray(res) ? -1 : res.breakdown[0].messageIndex;
+    return out;
+}
+
+const rows = [];
+for (const file of chatFiles) {
+    const lines = fs.readFileSync(path.join(chatDir, file), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+    const meta = lines[0]?.chat_metadata ?? {};
+    // SillyTavern gets the chat as it is, hidden messages (is_system) included; Lumiverse's interceptor gets every
+    // message too, but without a hidden flag. HIDDEN=visible drops the hidden ones on both sides instead.
+    const all = lines.slice(1).map(m => ({ mes: String(m.mes ?? ''), is_user: !!m.is_user, is_system: !!m.is_system }));
+    const msgs = process.env.HIDDEN === 'visible' ? all.filter(m => !m.is_system) : all;
+    const cuts = [];
+    for (let i = 1; i < msgs.length; i++) if (msgs[i].is_user && !msgs[i].is_system) cuts.push(i + 1);
+    const step = Math.max(1, Math.floor(cuts.length / perChat));
+    const picked = cuts.filter((_c, i) => i % step === step - 1).slice(-perChat);
+    if (cuts.length && !picked.includes(cuts[cuts.length - 1])) picked.push(cuts[cuts.length - 1]);
+    for (const cut of picked) {
+        const chat = msgs.slice(0, cut);
+        const st = stRun(chat, structuredClone(meta));
+        const lu = await portRun(chat.map(({ mes, is_user }) => ({ mes, is_user })), structuredClone(meta));
+        const row = { file: file.replace('My Hero Academia RPG - The Living World - ', '').slice(0, 26), turn: cut, stMs: st.ms, luMs: lu.ms };
+        for (const kind of Object.keys(names)) {
+            row[kind] = st[kind] === lu[kind] ? 'same' : (new Set(st[kind].split('\n')).size === new Set(lu[kind].split('\n')).size && st[kind].split('\n').sort().join('\n') === lu[kind].split('\n').sort().join('\n') ? 'order' : 'DIFF');
+            if (row[kind] === 'DIFF') row[`${kind}Info`] = { st: st[kind].length, lu: lu[kind].length, titles: st[`${kind}Titles`].slice(0, 40) };
+        }
+        row.menu = st.menu === lu.menu ? 'same' : 'DIFF';
+        row.menuAt = lu.menuAt;
+        rows.push(row);
+        if (process.env.DUMP && row[process.env.DUMP] === 'DIFF') {
+            fs.writeFileSync(path.join(here, `dump-st-${rows.length}.txt`), st[process.env.DUMP] ?? '');
+            fs.writeFileSync(path.join(here, `dump-lu-${rows.length}.txt`), lu[process.env.DUMP] ?? '');
+        }
+    }
+}
+let bad = 0;
+for (const r of rows) {
+    const flags = ['story', 'characters', 'world', 'menu'].map(k => `${k} ${r[k]}`).join(' | ');
+    if (/DIFF/.test(flags)) bad++;
+    console.log(`${r.file.padEnd(27)} #${String(r.turn).padStart(4)}  ${flags}  (ST ${r.stMs} ms, port ${r.luMs} ms)`);
+    for (const k of ['story', 'characters', 'world']) if (r[`${k}Info`]) console.log(`      ${k}: ST ${r[`${k}Info`].st} chars, port ${r[`${k}Info`].lu} chars`);
+}
+console.log(`\nmode ${mode}: ${rows.length} turns, ${bad} with a difference`);
