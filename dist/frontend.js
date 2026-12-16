@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.1.0. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.1.1. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 /**
  * MHA - Helper Bot Extension — Lumiverse (Spindle) frontend: one drawer tab with the settings, this chat's era,
  * pins, facts, what-if branches and dossier requests, and what the router picked for the last reply.

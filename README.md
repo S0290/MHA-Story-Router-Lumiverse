@@ -10,7 +10,7 @@ for the era, the place, the Quirks of the people in the scene, and a few situati
 stays out of the prompt. It also shows the bot a short menu of the era's scenes and of the states people can move
 to, and sends your story's facts with every reply. Other lorebooks are not touched.
 
-The routing is the SillyTavern extension's own code (router 1.25.10), unchanged: `lib/` holds its four logic files
+The routing is the SillyTavern extension's own code (router 1.25.11), unchanged: `lib/` holds its four logic files
 as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
