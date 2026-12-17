@@ -8,9 +8,12 @@ Before each reply it reads the era, scene, location, cast and state codes from t
 then picks from the three books what fits the moment: the canon scenes, each present person's portrait and state
 for the era, the place, the Quirks of the people in the scene, and a few situation notes. The rest of those books
 stays out of the prompt. It also shows the bot a short menu of the era's scenes and of the states people can move
-to, and sends your story's facts with every reply. Other lorebooks are not touched.
+to, and sends your story's facts with every reply. During an event fought on several fronts at once (U.S.J.,
+Kamino, Deika, the war at Gunga and Jaku, the final war, the films' climaxes) it also tells the bot what is
+happening on the fronts you are not on, and moves those fronts on step by step, so the rest of the battle does not
+wait for you. Other lorebooks are not touched.
 
-The routing is the SillyTavern extension's own code (router 1.25.11), unchanged: `lib/` holds its four logic files
+The routing is the SillyTavern extension's own code (router 1.26.0), unchanged: `lib/` holds its five logic files
 as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -25,7 +28,8 @@ same text, same scene menu on every turn tried), but not yet inside a running Lu
   `books` folder of this release). They are the same books as the SillyTavern ones, with each entry's SillyTavern
   number and order kept in the entry: Lumiverse's import drops both, and the rules use them to break ties. The
   SillyTavern files work too, but some character and world picks then come out slightly differently; the status
-  says so when a book lacks the numbers.
+  says so when a book lacks the numbers. The other fronts of a battle need the story book from 17 December 2026
+  or later, which holds the timetables.
 
 ## Install
 
@@ -41,7 +45,8 @@ same text, same scene menu on every turn tried), but not yet inside a running Lu
      manager.
 2. **Permissions.** Allow the four it asks for:
    - `generation` — to see the lorebook entries just before each reply and pick from them;
-   - `interceptor` — to add the scene menu, the state menu and your facts to the prompt;
+   - `interceptor` — to add the scene menu, the state menu, the other fronts of a battle and your facts to the
+     prompt;
    - `chats` — to keep this chat's era, pins and facts in the chat;
    - `world_books` — read only: to read the MHA books ahead of your first reply and show their names.
      Without it everything still works, but the first reply after Lumiverse starts may come without routing
@@ -62,7 +67,7 @@ Everything the SillyTavern panel and slash commands did is in the tab:
 | Facts box, `/mha-fact` | **Facts of this story**, one per line |
 | What-if checkboxes | **What-if branches** |
 | `/mha-dossier Mirko` | **Send a dossier with the next reply** (asking in your message, "Show me the full dossier on Mirko", works as before) |
-| `/mha-story`, status | **Last scan**, and **Check now** to look at the chat without sending anything |
+| `/mha-story`, status | **Last scan**, and **Check now** to look at the chat without sending anything (during a battle it also shows the event, its step and the fronts sent) |
 
 Era, pins, facts and what-if branches belong to the chat and are kept in its data, as in SillyTavern.
 

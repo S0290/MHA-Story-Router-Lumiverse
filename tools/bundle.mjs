@@ -1,5 +1,5 @@
 // Builds dist/backend.js and dist/frontend.js from lib/ and src/ without any bundler to install.
-// The backend's modules (lib/core.js, lib/embedded.js, lib/world.js, lib/characters.js, src/backend.js) are joined
+// The backend's modules (lib/core.js, lib/embedded.js, lib/world.js, lib/characters.js, lib/fronts.js, src/backend.js) are joined
 // into one script, each in its own function scope; their imports become reads of the earlier modules' exports.
 // Usage: node tools/bundle.mjs
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 const version = JSON.parse(read('spindle.json')).version;
 
-const modules = ['lib/core.js', 'lib/embedded.js', 'lib/world.js', 'lib/characters.js', 'src/backend.js'];
+const modules = ['lib/core.js', 'lib/embedded.js', 'lib/world.js', 'lib/characters.js', 'lib/fronts.js', 'src/backend.js'];
 const nameOf = rel => `__mha_${path.basename(rel, '.js').replace(/\W/g, '_')}`;
 
 function wrap(rel) {

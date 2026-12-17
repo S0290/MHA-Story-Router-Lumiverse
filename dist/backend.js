@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.1.1. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.2.0. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 'use strict';
 // ---- lib/core.js ----
 const __mha_core = (() => {
@@ -391,6 +391,25 @@ function readProgress(messages, era) {
         }
     }
     return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak } : null;
+}
+
+/**
+ * Every reply of the bot, oldest first, with the period and the scene its routing comment names: the clock of the
+ * other fronts of a battle (see fronts.js). A reply with no routing comment has `era` null; one that names no scene
+ * of the book has `code` null.
+ * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
+ * @returns {{era: string|null, code: string|null}[]}
+ */
+function sceneTrail(messages) {
+    const trail = [];
+    for (const m of messages ?? []) {
+        if (!m || m.is_user) continue;
+        const mes = String(m.mes ?? '');
+        const current = mes.includes('MHA_CURRENT') ? lastMatch(RE_CURRENT, mes) : null;
+        const choice = current ? parseSceneChoice(current[2]) : null;
+        trail.push({ era: current ? normalizeEra(current[1]) : null, code: choice?.code ?? null });
+    }
+    return trail;
 }
 
 function splitSceneLine(value) {
@@ -1758,7 +1777,7 @@ function searchTitles(index, text, limit = 8) {
     return out.sort((a, b) => b.rank - a.rank).slice(0, limit);
 }
 
-return { DEFAULT_SETTINGS, SENSITIVITY, tokenize, analyse, stripMarkup, normalizeEra, parseHud, parseSceneChoice, readProgress, readState, buildQuery, FACTS_LIMIT, cleanFacts, formatFacts, readTracker, dayOfYear, readSkip, disclosureText, disclosureCall, ELSEWHERE_NOTE, sceneIsElsewhere, scenesElsewhere, compareEras, buildIndex, rankScenes, followingEra, formatMenu, select, searchTitles };
+return { DEFAULT_SETTINGS, SENSITIVITY, tokenize, analyse, stripMarkup, normalizeEra, parseHud, parseSceneChoice, readProgress, sceneTrail, readState, buildQuery, FACTS_LIMIT, cleanFacts, formatFacts, readTracker, dayOfYear, readSkip, disclosureText, disclosureCall, ELSEWHERE_NOTE, sceneIsElsewhere, scenesElsewhere, compareEras, buildIndex, rankScenes, followingEra, formatMenu, select, searchTitles };
 })();
 
 // ---- lib/embedded.js ----
@@ -4069,11 +4088,194 @@ function isCharactersBook(index, entries) {
 return { CHARACTER_DEFAULTS, normalizeName, buildCharacterIndex, dossierPagesToKeep, dossierPageExtras, findDossier, findDossierRequests, findMentions, findSceneLineMentions, splitRecord, addRecordInfo, addStartingStates, cutRecord, formatStateMenu, selectCharacters, isCharactersBook };
 })();
 
+// ---- lib/fronts.js ----
+const __mha_fronts = (() => {
+const { normalizeEra } = __mha_core;
+const { normalizeName } = __mha_characters;
+/**
+ * MHA - Helper Bot Extension — the other fronts of a battle.
+ *
+ * Pure logic with no SillyTavern, DOM or network dependencies, so it can be unit-tested in Node.
+ *
+ * When an event splits into fronts that run at the same time (U.S.J., Deika, the war at Gunga and Jaku), the story
+ * book plays the front the player is on, and the others would wait for the player. The story book holds a
+ * timetable for each such event: entries with `extensions.mha_story.kind === 'timetable'`, switched off so that
+ * SillyTavern never loads them, whose `extensions.mha_story.timetable` lines the fronts up step by step:
+ *
+ *   { id, era, title, pace: 'battle'|'days', ends: ['10', '09.07'],
+ *     fronts: [{ id, label, people: [names] }],
+ *     steps: [{ label, at: { front: ['03.01'] }, now: { front: 'line' }, far: { front: 'line' } }] }
+ *
+ * The step the event is at comes from the scene codes the bot names in its routing comments: the furthest step
+ * whose scenes it has named. A battle also moves one step on by itself every few replies in which it did not move,
+ * so that the world goes on while the player stays in one place or leaves the book's scenes. It never goes back.
+ * Each reply, the bot is sent the lines of the current step for every front that the player is not on.
+ */
+
+
+
+const FRONTS_DEFAULTS = Object.freeze({
+    // Send the bot what is happening on the other fronts of a battle at this moment.
+    otherFronts: true,
+    // In a battle, how many replies in a row without the event moving before it moves one step on by itself.
+    frontsEvery: 3,
+});
+
+const RE_CODE = /^\d\d\.\d\d$/;
+const asText = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+
+/**
+ * Reads the timetables of a story book.
+ * @param {{uid: number, meta: any}[]} entries The book's entries whose `extensions.mha_story.kind` is 'timetable'
+ * @returns {Map<string, any[]>} The timetables of each period, in book order
+ */
+function readTimetables(entries) {
+    const byEra = new Map();
+    for (const e of entries ?? []) {
+        const t = e?.meta?.timetable;
+        if (!t || typeof t !== 'object') continue;
+        const era = normalizeEra(t.era);
+        if (!era || !Array.isArray(t.fronts) || !Array.isArray(t.steps)) continue;
+        const fronts = t.fronts
+            .filter(f => f && asText(f.id) && asText(f.label))
+            .map(f => ({ id: asText(f.id), label: asText(f.label), people: new Set((Array.isArray(f.people) ? f.people : []).map(normalizeName).filter(Boolean)) }));
+        const known = new Set(fronts.map(f => f.id));
+        const codeStep = new Map();
+        const steps = t.steps.filter(s => s && typeof s === 'object').map((s, i) => {
+            for (const [front, codes] of Object.entries(s.at ?? {})) {
+                if (!known.has(front) || !Array.isArray(codes)) continue;
+                for (const code of codes) if (RE_CODE.test(code) && !codeStep.has(code)) codeStep.set(code, { step: i, front });
+            }
+            const lines = field => Object.fromEntries(Object.entries(s[field] ?? {}).map(([k, v]) => [k, asText(v)]).filter(([k, v]) => known.has(k) && v));
+            return { label: asText(s.label), now: lines('now'), far: lines('far') };
+        });
+        if (fronts.length < 2 || steps.length < 1 || !codeStep.size) continue;
+        const arc = {
+            uid: e.uid,
+            id: asText(t.id) || String(e.uid),
+            era,
+            title: asText(t.title) || 'An event on several fronts',
+            pace: t.pace === 'days' ? 'days' : 'battle',
+            // Where the event is over: a whole chapter ("10"), or a scene and the rest of its chapter ("09.07").
+            ends: (Array.isArray(t.ends) ? t.ends : []).map(x => /^(\d{1,2})(?:\.(\d{1,2}))?$/.exec(String(x).trim())).filter(Boolean)
+                .map(m => ({ chapter: Number(m[1]), from: m[2] === undefined ? 0 : Number(m[2]) })),
+            fronts,
+            steps,
+            codeStep,
+        };
+        if (!byEra.has(era)) byEra.set(era, []);
+        byEra.get(era).push(arc);
+    }
+    return byEra;
+}
+
+/**
+ * Where one event stands, read from every reply of the bot.
+ * @param {ReturnType<typeof readTimetables> extends Map<any, (infer A)[]> ? A : any} arc
+ * @param {{era: string|null, code: string|null}[]} trail Every reply of the bot, oldest first (see sceneTrail in core.js)
+ * @param {number} every Replies without movement after which a battle moves one step on by itself; 0 for never
+ * @returns {{step: number, ended: boolean, front: string|null, last: number, moved: number}|null} null while the
+ *   bot has named none of the event's scenes. `front` is the front of the last of its scenes the bot named, `last`
+ *   the reply that named it, `moved` how many steps the event has moved by itself since a scene was last named
+ */
+function arcProgress(arc, trail, every) {
+    let step = -1, ticks = 0, started = false, ended = false, front = null, last = -1, moved = 0;
+    const tick = () => {
+        if (!started || ended || arc.pace !== 'battle' || !(every > 0)) return;
+        if (++ticks < every) return;
+        ticks = 0;
+        if (step < arc.steps.length - 1) { step++; moved++; }
+    };
+    (trail ?? []).forEach((r, i) => {
+        // A reply in another period (a film, a flashback period) leaves this event's clock alone.
+        if (r.era && r.era !== arc.era) return;
+        const hit = r.code ? arc.codeStep.get(r.code) : null;
+        if (hit) {
+            started = true;
+            ended = false;
+            front = hit.front;
+            last = i;
+            moved = 0;
+            if (hit.step > step) {
+                step = hit.step;
+                ticks = 0;
+            } else {
+                tick();
+            }
+            return;
+        }
+        // A scene from the event's aftermath: it is over.
+        if (started && r.code && arc.ends.some(x => x.chapter === Number(r.code.slice(0, 2)) && Number(r.code.slice(3)) >= x.from)) {
+            ended = true;
+            return;
+        }
+        tick();
+    });
+    return started ? { step, ended, front, last, moved } : null;
+}
+
+/**
+ * What is happening on the other fronts at this moment.
+ * @param {Map<string, any[]>|null} timetables From readTimetables
+ * @param {{era: string|null, code: string|null}[]} trail Every reply of the bot, oldest first
+ * @param {string|null} era The current period
+ * @param {Set<string>} present Every normalised name of everyone in the current scene
+ * @param {{frontsEvery?: number}} cfg
+ * @returns {{arc: string, uid: number, title: string, pace: string, step: number, steps: number, label: string, moved: number,
+ *   here: string[], shown: string[], text: string}|null} null when no event of the period is under way. `here` are the
+ *   labels of the fronts left out because the player is on them, `shown` those sent, `text` the note ('' when
+ *   every front with a line is one the player is on)
+ */
+function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS) {
+    const arcs = era ? timetables?.get(era) : null;
+    if (!arcs?.length) return null;
+    const every = Math.max(0, Math.round(Number(cfg.frontsEvery ?? FRONTS_DEFAULTS.frontsEvery)) || 0);
+    // Of the events under way, the one whose scenes the bot named last.
+    let best = null;
+    for (const arc of arcs) {
+        const progress = arcProgress(arc, trail, every);
+        if (progress && !progress.ended && (!best || progress.last > best.progress.last)) best = { arc, progress };
+    }
+    if (!best) return null;
+    const { arc, progress } = best;
+    const step = arc.steps[progress.step];
+    // The player is on the front of the scene the bot last named, and on any front whose people are in the scene.
+    const here = new Set(progress.front ? [progress.front] : []);
+    for (const f of arc.fronts) if ([...f.people].some(n => present?.has(n))) here.add(f.id);
+    const lines = [];
+    const far = [];
+    for (const f of arc.fronts) {
+        if (here.has(f.id)) continue;
+        if (step.now[f.id]) lines.push(`- ${f.label}: ${step.now[f.id]}`);
+        if (step.far[f.id]) far.push(step.far[f.id]);
+    }
+    const shown = arc.fronts.filter(f => !here.has(f.id) && step.now[f.id]).map(f => f.label);
+    const text = lines.length ? formatFronts(arc.title, lines, far) : '';
+    return {
+        arc: arc.id, uid: arc.uid, title: arc.title, pace: arc.pace,
+        step: progress.step, steps: arc.steps.length, label: step.label, moved: progress.moved,
+        here: arc.fronts.filter(f => here.has(f.id)).map(f => f.label), shown, text,
+    };
+}
+
+/** The note itself. */
+function formatFronts(title, lines, far) {
+    return [
+        `[Elsewhere right now: ${title}. What is happening at this moment on the fronts the current scene is not on. Background for the narrator: nobody in the current scene knows any of it unless they can see or hear it from where they are, or word reaches them. Where the story has already changed what happened to these people, where they are or whether they came at all, the story wins.]`,
+        ...lines,
+        ...(far.length ? [`Seen or heard from a distance: ${far.join(' ')}`] : []),
+    ].join('\n');
+}
+
+return { FRONTS_DEFAULTS, readTimetables, arcProgress, frontsNow, formatFronts };
+})();
+
 // ---- src/backend.js ----
 const __mha_backend = (() => {
-const { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } = __mha_core;
+const { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } = __mha_core;
 const { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } = __mha_characters;
 const { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, matchTextOf, hideLaterLines, periodNumber } = __mha_world;
+const { FRONTS_DEFAULTS, readTimetables, frontsNow } = __mha_fronts;
 const { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } = __mha_embedded;
 /**
  * MHA - Helper Bot Extension — Lumiverse (Spindle) backend.
@@ -4097,17 +4299,18 @@ const { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } = 
 
 
 
+
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.25.11';
+const ROUTER_VERSION = '1.26.0';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.1.1';
+const PORT_VERSION = '0.2.0';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
 const SITUATION_ERA = 'WORLD';
 const SITUATION_MIN_SCORE = 35;
-const ALL_DEFAULTS = Object.freeze({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS });
+const ALL_DEFAULTS = Object.freeze({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS, ...FRONTS_DEFAULTS });
 
 /**
  * Order of the story book's entry kinds when a book carries no insertion order of its own (see the header):
@@ -4118,14 +4321,14 @@ const STORY_KIND_ORDER = { reference: 200, scene: 210, interlude: 210, aftermath
 /** What the settings may be set to from the drawer tab. */
 const SETTING_RULES = {
     enabled: 'bool', neighbourEras: 'bool', sceneMenu: 'bool', holdAhead: 'bool', playedScenes: 'bool', skipHint: 'bool',
-    leadOnMatch: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', disclosures: 'bool',
+    leadOnMatch: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', otherFronts: 'bool', disclosures: 'bool',
     trackerPresence: 'bool', creaturesPresent: 'bool', notify: 'bool', routeCharacters: 'bool', mentionEntries: 'bool',
     mentionCards: 'bool', stateMenu: 'bool', menuNeedFirst: 'bool', standInStates: 'bool', bookStarts: 'bool',
     backstory: 'bool', mannerWhenThin: 'bool', namedCountsAsPresent: 'bool', routeWorld: 'bool', ownOrganisation: 'bool',
     hideLater: 'bool',
     maxScenes: [0, 12], readDepth: [1, 10], lookahead: [0, 3], menuNext: [0, 8], menuOthers: [0, 12], chosenLookahead: [0, 3],
     menuDepth: [0, 6], aheadChapters: [0, 20], maxPeople: [0, 60], maxMentions: [0, 60], maxQuirks: [0, 60], maxWorld: [0, 30],
-    maxSituations: [0, 6], maxRules: [0, 6], maxTheory: [0, 6],
+    maxSituations: [0, 6], maxRules: [0, 6], maxTheory: [0, 6], frontsEvery: [0, 20],
     sensitivity: ['strict', 'balanced', 'high', 'loose'], dossiers: ['off', 'request', 'always'],
 };
 
@@ -4285,10 +4488,14 @@ function bookFor(bookId, list) {
     if (known && known.key === key) return known;
     const started = now();
     const { exact, entries } = normalizeBook(list);
-    const info = { key, name: bookNames.get(bookId) ?? '', kind: 'other', source: '', entries, byId: new Map(entries.map(e => [e.id, e])), rules: null, story: null, situations: null, places: null, dated: new Map(), exact };
+    const info = { key, name: bookNames.get(bookId) ?? '', kind: 'other', source: '', entries, byId: new Map(entries.map(e => [e.id, e])), rules: null, story: null, timetables: null, situations: null, places: null, dated: new Map(), exact };
     if (entries.some(isStoryEntry)) {
         info.kind = 'story';
-        info.story = buildIndex(entries.filter(isStoryEntry).map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: e.extensions.mha_story })));
+        // The timetables of the events fought on several fronts are not scenes: they are read apart (see lib/fronts.js).
+        const isTimetable = e => e.extensions.mha_story.kind === 'timetable';
+        const stories = entries.filter(isStoryEntry);
+        info.story = buildIndex(stories.filter(e => !isTimetable(e)).map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: e.extensions.mha_story })));
+        info.timetables = readTimetables(stories.filter(isTimetable).map(e => ({ uid: e.uid, meta: e.extensions.mha_story })));
     } else if (hasEmbeddedRules(entries, 'characters')) {
         const facts = charactersFactsFromEntries(entries);
         facts.dossierKeepsPage = dossierPagesToKeep(entries);
@@ -4430,9 +4637,15 @@ function decide(worlds, messages, cfg, prefs, dossierAsk) {
         });
     }
 
+    // What is happening on the other fronts of a battle at this moment, for the fronts the player is not on. Who is
+    // on a front is read from the Cast line (and a scene tracker) only: someone the reply merely mentions is not.
+    const timetables = cfg.enabled && cfg.otherFronts ? books.get(worlds.story[0])?.timetables : null;
+    const fronts = timetables?.size ? frontsNow(timetables, sceneTrail(messages), era, new Set(cast?.physical ?? []), cfg) : null;
+
     return {
         at: Date.now(),
         ms: now() - started,
+        fronts,
         worlds,
         sources: Object.fromEntries([...worlds.characters, ...worlds.world].map(w => [w, books.get(w)?.source ?? ''])),
         storyOn: !!cfg.enabled,
@@ -4487,7 +4700,9 @@ function noteOf(decision, cfg, prefs) {
     const states = cfg.routeCharacters && cfg.stateMenu ? decision?.characters?.[0]?.result?.stateMenuText : '';
     const facts = decision ? formatFacts(prefs.facts) : '';
     if (decision) decision.facts = facts ? { lines: prefs.facts.length, chars: facts.length } : null;
-    return [facts, menu?.text, states].filter(Boolean).join('\n');
+    // What is happening on the other fronts of a battle goes before the menu, whose instructions stay last.
+    const fronts = cfg.enabled && cfg.otherFronts ? decision?.fronts?.text : '';
+    return [facts, fronts, menu?.text, states].filter(Boolean).join('\n');
 }
 
 /** SillyTavern puts lorebook text in insertion order, lowest first; equal orders come out last-listed first. */
@@ -4704,6 +4919,12 @@ function choiceText(result) {
     return line ? line + progressText(result) : line;
 }
 
+/** One line on where an event on several fronts stands. */
+function frontsHead(f) {
+    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself` : '';
+    return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${by}: ${f.label}`;
+}
+
 const bookLabel = (id, kind) => books.get(id)?.name || bookNames.get(id) || `${kind[0].toUpperCase()}${kind.slice(1)} book`;
 
 function statusHtml(state, cfg) {
@@ -4745,6 +4966,13 @@ function statusHtml(state, cfg) {
         if (r.nearMisses.length) {
             lines.push(`<details><summary>Closest scenes not picked</summary>${r.nearMisses.map(n => `<div class="mha-dim">${escapeHtml(`${n.era} · ${n.title}`)} — score ${n.score.toFixed(0)}, ${escapeHtml(n.hits.slice(0, 5).join(', '))}</div>`).join('')}</details>`);
         }
+    }
+    if (d.fronts) {
+        const f = d.fronts;
+        lines.push(`<div class="mha-pick"><b>${escapeHtml(frontsHead(f))}</b></div>`);
+        if (f.here.length) lines.push(`<div class="mha-dim">${escapeHtml(`Left out, the player is there: ${f.here.join('; ')}`)}</div>`);
+        if (f.text && d.menuShown) lines.push(`<details><summary>Sent to the bot (${f.shown.length} ${f.shown.length === 1 ? 'front' : 'fronts'})</summary><div class="mha-menu">${escapeHtml(f.text)}</div></details>`);
+        else if (!f.text) lines.push('<div class="mha-dim">Every front with a line at this step is one the player is on: nothing to send.</div>');
     }
     if (d.duplicateBooks) lines.push('<div class="mha-warn">Two copies of the same MHA lorebook are attached. Only the first is used; detach the other.</div>');
 

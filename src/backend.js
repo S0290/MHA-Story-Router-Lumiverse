@@ -15,22 +15,23 @@
  * number (uid) or its insertion order, which the rules use to break ties. A book whose entries carry
  * extensions.mha_st = { uid, order } gives both back exactly; without it the import's display order stands in.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from '../lib/core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from '../lib/core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } from '../lib/characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, matchTextOf, hideLaterLines, periodNumber } from '../lib/world.js';
+import { FRONTS_DEFAULTS, readTimetables, frontsNow } from '../lib/fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from '../lib/embedded.js';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.25.11';
+const ROUTER_VERSION = '1.26.0';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.1.1';
+const PORT_VERSION = '0.2.0';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
 const SITUATION_ERA = 'WORLD';
 const SITUATION_MIN_SCORE = 35;
-const ALL_DEFAULTS = Object.freeze({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS });
+const ALL_DEFAULTS = Object.freeze({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS, ...FRONTS_DEFAULTS });
 
 /**
  * Order of the story book's entry kinds when a book carries no insertion order of its own (see the header):
@@ -41,14 +42,14 @@ const STORY_KIND_ORDER = { reference: 200, scene: 210, interlude: 210, aftermath
 /** What the settings may be set to from the drawer tab. */
 const SETTING_RULES = {
     enabled: 'bool', neighbourEras: 'bool', sceneMenu: 'bool', holdAhead: 'bool', playedScenes: 'bool', skipHint: 'bool',
-    leadOnMatch: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', disclosures: 'bool',
+    leadOnMatch: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', otherFronts: 'bool', disclosures: 'bool',
     trackerPresence: 'bool', creaturesPresent: 'bool', notify: 'bool', routeCharacters: 'bool', mentionEntries: 'bool',
     mentionCards: 'bool', stateMenu: 'bool', menuNeedFirst: 'bool', standInStates: 'bool', bookStarts: 'bool',
     backstory: 'bool', mannerWhenThin: 'bool', namedCountsAsPresent: 'bool', routeWorld: 'bool', ownOrganisation: 'bool',
     hideLater: 'bool',
     maxScenes: [0, 12], readDepth: [1, 10], lookahead: [0, 3], menuNext: [0, 8], menuOthers: [0, 12], chosenLookahead: [0, 3],
     menuDepth: [0, 6], aheadChapters: [0, 20], maxPeople: [0, 60], maxMentions: [0, 60], maxQuirks: [0, 60], maxWorld: [0, 30],
-    maxSituations: [0, 6], maxRules: [0, 6], maxTheory: [0, 6],
+    maxSituations: [0, 6], maxRules: [0, 6], maxTheory: [0, 6], frontsEvery: [0, 20],
     sensitivity: ['strict', 'balanced', 'high', 'loose'], dossiers: ['off', 'request', 'always'],
 };
 
@@ -208,10 +209,14 @@ function bookFor(bookId, list) {
     if (known && known.key === key) return known;
     const started = now();
     const { exact, entries } = normalizeBook(list);
-    const info = { key, name: bookNames.get(bookId) ?? '', kind: 'other', source: '', entries, byId: new Map(entries.map(e => [e.id, e])), rules: null, story: null, situations: null, places: null, dated: new Map(), exact };
+    const info = { key, name: bookNames.get(bookId) ?? '', kind: 'other', source: '', entries, byId: new Map(entries.map(e => [e.id, e])), rules: null, story: null, timetables: null, situations: null, places: null, dated: new Map(), exact };
     if (entries.some(isStoryEntry)) {
         info.kind = 'story';
-        info.story = buildIndex(entries.filter(isStoryEntry).map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: e.extensions.mha_story })));
+        // The timetables of the events fought on several fronts are not scenes: they are read apart (see lib/fronts.js).
+        const isTimetable = e => e.extensions.mha_story.kind === 'timetable';
+        const stories = entries.filter(isStoryEntry);
+        info.story = buildIndex(stories.filter(e => !isTimetable(e)).map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: e.extensions.mha_story })));
+        info.timetables = readTimetables(stories.filter(isTimetable).map(e => ({ uid: e.uid, meta: e.extensions.mha_story })));
     } else if (hasEmbeddedRules(entries, 'characters')) {
         const facts = charactersFactsFromEntries(entries);
         facts.dossierKeepsPage = dossierPagesToKeep(entries);
@@ -353,9 +358,15 @@ function decide(worlds, messages, cfg, prefs, dossierAsk) {
         });
     }
 
+    // What is happening on the other fronts of a battle at this moment, for the fronts the player is not on. Who is
+    // on a front is read from the Cast line (and a scene tracker) only: someone the reply merely mentions is not.
+    const timetables = cfg.enabled && cfg.otherFronts ? books.get(worlds.story[0])?.timetables : null;
+    const fronts = timetables?.size ? frontsNow(timetables, sceneTrail(messages), era, new Set(cast?.physical ?? []), cfg) : null;
+
     return {
         at: Date.now(),
         ms: now() - started,
+        fronts,
         worlds,
         sources: Object.fromEntries([...worlds.characters, ...worlds.world].map(w => [w, books.get(w)?.source ?? ''])),
         storyOn: !!cfg.enabled,
@@ -410,7 +421,9 @@ function noteOf(decision, cfg, prefs) {
     const states = cfg.routeCharacters && cfg.stateMenu ? decision?.characters?.[0]?.result?.stateMenuText : '';
     const facts = decision ? formatFacts(prefs.facts) : '';
     if (decision) decision.facts = facts ? { lines: prefs.facts.length, chars: facts.length } : null;
-    return [facts, menu?.text, states].filter(Boolean).join('\n');
+    // What is happening on the other fronts of a battle goes before the menu, whose instructions stay last.
+    const fronts = cfg.enabled && cfg.otherFronts ? decision?.fronts?.text : '';
+    return [facts, fronts, menu?.text, states].filter(Boolean).join('\n');
 }
 
 /** SillyTavern puts lorebook text in insertion order, lowest first; equal orders come out last-listed first. */
@@ -627,6 +640,12 @@ function choiceText(result) {
     return line ? line + progressText(result) : line;
 }
 
+/** One line on where an event on several fronts stands. */
+function frontsHead(f) {
+    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself` : '';
+    return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${by}: ${f.label}`;
+}
+
 const bookLabel = (id, kind) => books.get(id)?.name || bookNames.get(id) || `${kind[0].toUpperCase()}${kind.slice(1)} book`;
 
 function statusHtml(state, cfg) {
@@ -668,6 +687,13 @@ function statusHtml(state, cfg) {
         if (r.nearMisses.length) {
             lines.push(`<details><summary>Closest scenes not picked</summary>${r.nearMisses.map(n => `<div class="mha-dim">${escapeHtml(`${n.era} · ${n.title}`)} — score ${n.score.toFixed(0)}, ${escapeHtml(n.hits.slice(0, 5).join(', '))}</div>`).join('')}</details>`);
         }
+    }
+    if (d.fronts) {
+        const f = d.fronts;
+        lines.push(`<div class="mha-pick"><b>${escapeHtml(frontsHead(f))}</b></div>`);
+        if (f.here.length) lines.push(`<div class="mha-dim">${escapeHtml(`Left out, the player is there: ${f.here.join('; ')}`)}</div>`);
+        if (f.text && d.menuShown) lines.push(`<details><summary>Sent to the bot (${f.shown.length} ${f.shown.length === 1 ? 'front' : 'fronts'})</summary><div class="mha-menu">${escapeHtml(f.text)}</div></details>`);
+        else if (!f.text) lines.push('<div class="mha-dim">Every front with a line at this step is one the player is on: nothing to send.</div>');
     }
     if (d.duplicateBooks) lines.push('<div class="mha-warn">Two copies of the same MHA lorebook are attached. Only the first is used; detach the other.</div>');
 

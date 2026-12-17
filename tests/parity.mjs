@@ -170,6 +170,7 @@ for (const file of chatFiles) {
             if (row[kind] === 'DIFF') row[`${kind}Info`] = { st: st[kind].length, lu: lu[kind].length, titles: st[`${kind}Titles`].slice(0, 40) };
         }
         row.menu = st.menu === lu.menu ? 'same' : 'DIFF';
+        row.fronts = st.menu.includes('[Elsewhere right now') ? (lu.menu.includes('[Elsewhere right now') ? 'both' : 'ST only') : (lu.menu.includes('[Elsewhere right now') ? 'port only' : '');
         row.menuAt = lu.menuAt;
         rows.push(row);
         if (process.env.DUMP && row[process.env.DUMP] === 'DIFF') {
@@ -186,3 +187,4 @@ for (const r of rows) {
     for (const k of ['story', 'characters', 'world']) if (r[`${k}Info`]) console.log(`      ${k}: ST ${r[`${k}Info`].st} chars, port ${r[`${k}Info`].lu} chars`);
 }
 console.log(`\nmode ${mode}: ${rows.length} turns, ${bad} with a difference`);
+console.log(`other fronts of a battle in the note: ${rows.filter(r => r.fronts === 'both').length} turns on both sides, ${rows.filter(r => r.fronts && r.fronts !== 'both').length} on one side only`);
