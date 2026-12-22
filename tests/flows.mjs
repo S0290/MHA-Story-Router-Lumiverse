@@ -108,6 +108,10 @@ fs.writeFileSync(path.join(here, 'status-sample.html'), `<meta charset="utf-8"><
 
 out = await front({ type: 'set', key: 'maxScenes', value: 99 });
 assert.equal(sp.saved.maxScenes, 12, 'clamped to the range');
+await front({ type: 'set', key: 'contactsPresent', value: false });
+assert.equal(sp.saved.contactsPresent, false, 'people who call or write can be switched off');
+await front({ type: 'set', key: 'contactsPresent', value: true });
+assert.equal(sp.saved.contactsPresent, true);
 out = await front({ type: 'set', key: 'sensitivity', value: 'bogus' });
 assert.equal(sp.saved.sensitivity, 'high', 'unknown choice falls back to the default');
 out = await front({ type: 'set', key: 'notARealSetting', value: 1 });

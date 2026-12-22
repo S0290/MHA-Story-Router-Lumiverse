@@ -15,7 +15,7 @@
  * number (uid) or its insertion order, which the rules use to break ties. A book whose entries carry
  * extensions.mha_st = { uid, order } gives both back exactly; without it the import's display order stands in.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from '../lib/core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from '../lib/core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } from '../lib/characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, matchTextOf, hideLaterLines, periodNumber } from '../lib/world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow } from '../lib/fronts.js';
@@ -23,9 +23,9 @@ import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } f
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.26.1';
+const ROUTER_VERSION = '1.27.0';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.2.1';
+const PORT_VERSION = '0.3.0';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -43,7 +43,7 @@ const STORY_KIND_ORDER = { reference: 200, scene: 210, interlude: 210, aftermath
 const SETTING_RULES = {
     enabled: 'bool', neighbourEras: 'bool', sceneMenu: 'bool', holdAhead: 'bool', playedScenes: 'bool', skipHint: 'bool',
     leadOnMatch: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', otherFronts: 'bool', disclosures: 'bool',
-    trackerPresence: 'bool', creaturesPresent: 'bool', notify: 'bool', routeCharacters: 'bool', mentionEntries: 'bool',
+    trackerPresence: 'bool', creaturesPresent: 'bool', contactsPresent: 'bool', notify: 'bool', routeCharacters: 'bool', mentionEntries: 'bool',
     mentionCards: 'bool', stateMenu: 'bool', menuNeedFirst: 'bool', standInStates: 'bool', bookStarts: 'bool',
     backstory: 'bool', mannerWhenThin: 'bool', namedCountsAsPresent: 'bool', routeWorld: 'bool', ownOrganisation: 'bool',
     hideLater: 'bool',
@@ -299,9 +299,25 @@ async function activeChatId(userId) {
 function decide(worlds, messages, cfg, prefs, dossierAsk) {
     const started = now();
     const current = messages.map(m => ({ mes: m.mes, is_user: m.is_user }));
-    const state = readState(current, { readDepth: cfg.readDepth });
-    const era = normalizeEra(prefs.eraOverride) ?? state.era;
-    const tracker = readTracker(messages);
+    // The reply that ends a flashback is written in the present again: read the chat as it stood before it.
+    const backNow = cfg.enabled && cfg.sceneMenu && !normalizeEra(prefs.eraOverride) ? afterFlashback(current) : null;
+    const read = backNow ?? current;
+    const state = readState(read, { readDepth: cfg.readDepth });
+    if (backNow) state.eraSource = 'return from flashback';
+    let era = normalizeEra(prefs.eraOverride) ?? state.era;
+    // The years long before the story are periods of their own. The bot hears of them when the moment calls for
+    // it, and a story with no period yet starts in the one the player's message describes.
+    const storyBook = cfg.enabled && cfg.sceneMenu ? books.get(worlds.story[0])?.story : null;
+    // A memory of those years comes along as one scene, while the story stays where it is.
+    const before = read.slice(0, -1).filter(m => m.is_user).pop()?.mes ?? '';
+    const memory = storyBook ? memoryScene(storyBook, era, state, before) : null;
+    let earlier = storyBook ? earlierYears(storyBook, era, state, messages.filter(m => m && !m.is_user).length, memory) : null;
+    if (!era && earlier?.guess) {
+        era = state.era = earlier.guess;
+        state.eraSource = 'your message';
+        earlier = earlierYears(storyBook, era, state);
+    }
+    const tracker = readTracker(backNow ?? messages);
     const chatTexts = () => messages.map(m => String(m.mes ?? ''));
     const routed = { ...state, era, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present, chatTexts, facts: prefs.facts ?? [] };
     const rulesOf = id => books.get(id)?.rules ?? null;
@@ -314,6 +330,10 @@ function decide(worlds, messages, cfg, prefs, dossierAsk) {
             if (!index) continue;
             const progress = cfg.sceneMenu ? readProgress(messages, era) : null;
             const result = select(index, state, cfg, { ...prefs, progress });
+            if (memory && index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
+                const { uid, id: sceneId, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;
+                result.picks.push({ uid, id: sceneId, era: from, kind, title, chapterTitle, chapter, position, chars: chars + MEMORY_NOTE.length + 1, reason: 'a memory in your message', score: memory.score, memory: true });
+            }
             result.picks = result.picks.filter(p => !seenIds.has(p.id));
             for (const p of result.picks) seenIds.add(p.id);
             out.push({ world: id, result, total: books.get(id).entries.filter(isStoryEntry).length });
@@ -367,6 +387,9 @@ function decide(worlds, messages, cfg, prefs, dossierAsk) {
         at: Date.now(),
         ms: now() - started,
         fronts,
+        earlier,
+        // The period a flashback has just been left for, which the bot's own last replies do not carry.
+        backTo: backNow && era ? era : null,
         worlds,
         sources: Object.fromEntries([...worlds.characters, ...worlds.world].map(w => [w, books.get(w)?.source ?? ''])),
         storyOn: !!cfg.enabled,
@@ -423,7 +446,9 @@ function noteOf(decision, cfg, prefs) {
     if (decision) decision.facts = facts ? { lines: prefs.facts.length, chars: facts.length } : null;
     // What is happening on the other fronts of a battle goes before the menu, whose instructions stay last.
     const fronts = cfg.enabled && cfg.otherFronts ? decision?.fronts?.text : '';
-    return [facts, fronts, menu?.text, states].filter(Boolean).join('\n');
+    const earlier = cfg.enabled && cfg.sceneMenu ? decision?.earlier?.text : '';
+    const back = cfg.enabled && cfg.sceneMenu && decision?.backTo ? `[The flashback is over and the scene is back in ${decision.backTo}: write that code in the HUD's Scene line and in the MHA_CURRENT comment again, with the people and the states of the present.]` : '';
+    return [facts, fronts, earlier, back, menu?.text, states].filter(Boolean).join('\n');
 }
 
 /** SillyTavern puts lorebook text in insertion order, lowest first; equal orders come out last-listed first. */
@@ -472,6 +497,7 @@ function answerFor(decision, cfg) {
             }
             let text = e.content;
             if (pick.text) text = pick.text;
+            else if (pick.memory) text = `${MEMORY_NOTE}\n${e.content}`;
             else if (pick.elsewhere) {
                 text = `${ELSEWHERE_NOTE}\n${e.content}`;
                 pick.chars = text.length;
@@ -640,6 +666,11 @@ function choiceText(result) {
     return line ? line + progressText(result) : line;
 }
 
+/** One line on the periods long before the story that the bot is told of. */
+function earlierLine(e) {
+    return `Years long before the story, shown to the bot with their codes: ${e.periods.map(p => `${p.era} ${p.title}`).join(', ')}. To go there yourself, write "Set stage ${e.periods[0].era}." in your message.`;
+}
+
 /** One line on where an event on several fronts stands. */
 function frontsHead(f) {
     const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself${f.held ? ', as far as it goes until the bot names a later scene' : ''}` : '';
@@ -675,6 +706,7 @@ function statusHtml(state, cfg) {
             const away = p.elsewhere ? ' <span class="mha-dim">(marked: elsewhere)</span>' : '';
             lines.push(`<div class="mha-pick"><span class="mha-tag">${escapeHtml(p.reason)}</span> ${escapeHtml(p.era ? `${p.era} · ` : '')}${escapeHtml(p.title)}${away}${detail}${skipped}</div>`);
         }
+        if (d.earlier) lines.push(`<div class="mha-dim">${escapeHtml(earlierLine(d.earlier))}</div>`);
         const sceneCount = r.picks.filter(p => p.era && p.kind !== 'overview').length;
         if (r.eraKnown && !sceneCount) lines.push('<div class="mha-dim">No canon scene matches this moment closely enough.</div>');
         if (r.menu?.text) {
@@ -987,7 +1019,7 @@ function noteIndex(messages, depth) {
 }
 
 function notify(decision, userId) {
-    const scenes = decision.books.flatMap(b => b.result.picks).filter(p => p.reason.startsWith('matches') || p.reason.startsWith('chosen') || p.reason === 'pinned' || p.reason === 'next beat');
+    const scenes = decision.books.flatMap(b => b.result.picks).filter(p => p.reason.startsWith('matches') || p.reason.startsWith('chosen') || p.reason === 'pinned' || p.reason === 'next beat' || p.memory);
     const people = decision.characters.flatMap(c => c.result.people ?? []).filter(p => p.entries?.length).map(p => p.label);
     const topics = decision.atlas.flatMap(a => a.result.picks).length;
     const lines = [];

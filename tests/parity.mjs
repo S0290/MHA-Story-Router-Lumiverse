@@ -4,9 +4,11 @@
 // Usage: node tests/parity.mjs [exact|plain] [turnsPerChat]
 //   exact  the books carry extensions.mha_st = {uid, order} (the Lumiverse edition)
 //   plain  the books as shared today (Lumiverse's import drops the entry numbers and insertion order)
+// WRITTEN=1 plays the written scenes of written.mjs instead of recorded chats.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { written } from './written.mjs';
 
 const mode = process.argv[2] ?? 'exact';
 const perChat = Number(process.argv[3] ?? 12);
@@ -19,7 +21,7 @@ const extDir = process.env.EXT_DIR ?? path.join(root, 'extensions/MHA-Story-Rout
 const names = { story: 'mha_3_story_progression_slim', characters: 'mha_1_characters_progression_slim', world: 'mha_2_world_progression_tiered' };
 const books = Object.fromEntries(Object.values(names).map(n => [n, JSON.parse(fs.readFileSync(path.join(root, 'worlds', `${n}.json`), 'utf8'))]));
 const saved = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')).extension_settings.mha_story_router;
-const chatFiles = process.env.CHATS ? process.env.CHATS.split('|') : recentChats(6);
+const chatFiles = process.env.WRITTEN ? [] : process.env.CHATS ? process.env.CHATS.split('|') : recentChats(6);
 
 // ---------------------------------------------------------------- SillyTavern side
 let stChat = [];
@@ -178,6 +180,17 @@ for (const file of chatFiles) {
             fs.writeFileSync(path.join(here, `dump-lu-${rows.length}.txt`), lu[process.env.DUMP] ?? '');
         }
     }
+}
+for (const [name, scene] of process.env.WRITTEN ? Object.entries(written) : []) {
+    const st = stRun(scene.chat, {});
+    const lu = await portRun(scene.chat, {});
+    const row = { file: name, turn: scene.chat.length, stMs: st.ms, luMs: lu.ms, menuAt: lu.menuAt, fronts: '' };
+    for (const kind of [...Object.keys(names), 'menu']) row[kind] = st[kind] === lu[kind] ? 'same' : 'DIFF';
+    // The scene has to have brought up what it is there for, or the comparison says nothing.
+    const all = `${lu.menu}\n${lu.story}`;
+    if (scene.want && !scene.want.test(all)) row.menu = 'DIFF (what the scene is for did not come up)';
+    if (scene.person && !st.charactersTitles.some(t => t.includes(scene.person) && !/mention/i.test(t))) row.characters = `DIFF (no entries for ${scene.person})`;
+    rows.push(row);
 }
 let bad = 0;
 for (const r of rows) {

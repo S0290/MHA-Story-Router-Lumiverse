@@ -11,9 +11,13 @@ stays out of the prompt. It also shows the bot a short menu of the era's scenes 
 to, and sends your story's facts with every reply. During an event fought on several fronts at once (U.S.J.,
 Kamino, Deika, the war at Gunga and Jaku, the final war, the films' climaxes) it also tells the bot what is
 happening on the fronts you are not on, and moves those fronts on step by step. By themselves they go at most two
-steps past the last scene the bot named (a setting), so a long talk cannot run a battle to its end. Other lorebooks are not touched.
+steps past the last scene the bot named (a setting), so a long talk cannot run a battle to its end. People who call or
+write messages get their full entries like everyone in the scene. The years long before the story (All For One and
+Yoichi, Nana, the Shimura and Todoroki houses, other early lives) are periods of their own; a memory of them during a
+present scene brings the one scene it is about, and "Return from flashback" goes back to the present. Other lorebooks
+are not touched.
 
-The routing is the SillyTavern extension's own code (router 1.26.1), unchanged: `lib/` holds its five logic files
+The routing is the SillyTavern extension's own code (router 1.27.0), unchanged: `lib/` holds its five logic files
 as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -28,8 +32,8 @@ same text, same scene menu on every turn tried), but not yet inside a running Lu
   `books` folder of this release). They are the same books as the SillyTavern ones, with each entry's SillyTavern
   number and order kept in the entry: Lumiverse's import drops both, and the rules use them to break ties. The
   SillyTavern files work too, but some character and world picks then come out slightly differently; the status
-  says so when a book lacks the numbers. The other fronts of a battle need the story book from 17 December 2026
-  or later, which holds the timetables.
+  says so when a book lacks the numbers. The years long before the story, and memories of them, need all three books
+  from 22 December 2026 or later; the other fronts of a battle need the story book from 17 December 2026 or later.
 
 ## Install
 
@@ -107,7 +111,7 @@ node tools/bundle.mjs
 node tools/lumiverse-books.mjs MHA_STORY.json books/MHA_STORY.json
 ```
 
-`tests/` compares the port with the SillyTavern extension on recorded chats (`parity.mjs`) and checks the tab and
+`tests/` compares the port with the SillyTavern extension on recorded chats and, with `WRITTEN=1`, on written scenes (`parity.mjs`) and checks the tab and
 its requests (`flows.mjs`); both need a SillyTavern folder with the books, the extension and MHA chats
 (`ST_USER_DIR`).
 

@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.2.1. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.3.0. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 /**
  * MHA - Helper Bot Extension — Lumiverse (Spindle) frontend: one drawer tab with the settings, this chat's era,
  * pins, facts, what-if branches and dossier requests, and what the router picked for the last reply.
@@ -22,6 +22,7 @@ const HINTS = {
     routeCharacters: 'People in the scene get the portrait for the current era and the state the bot assigned. People only talked about get their short entry. A limit of 0 means everyone.',
     mentionCards: 'People talked about who have no short entry for the period get a card: the basic-info lines of their portrait, about 50 tokens, marked as talked about and not in the scene. Up to ten a turn.',
     trackerPresence: 'Some setups have the bot end each reply with a hidden World_Update block that tracks who is in the scene. With this on, people it places in the scene get their entries too. Without such a block this does nothing.',
+    contactsPresent: 'The bot often leaves whoever is on the phone or writing messages out of the Cast line, and they then count as merely talked about. With this on, someone the bot\'s latest reply shows speaking over a phone, a radio or an earpiece, or writing in a chat, gets their portrait and state like everyone else in the scene. Up to four people a turn.',
     creaturesPresent: 'A creature page (Nomu, High-End Nomu, the Monster Cat) loads when the bot\'s latest reply or the HUD\'s Scene line names it. About 100 to 250 tokens each.',
     backstory: 'When your message or the bot\'s last reply turns to the past, each person in the scene whom they name gets the Backstory section of their long record (up to three people, about 200 to 800 tokens each). It stops before the period being played, and before anything that would give a secret away unless the story or your facts have already brought it up.',
     mannerWhenThin: 'People with only a short entry in some periods also get Speech style, then Mannerisms, then Personality from their long record, until they have about 1,500 tokens. Up to four people per turn.',
@@ -71,6 +72,7 @@ const FORM = [
     { key: 'mentionCards', type: 'check', label: 'A short card for people talked about who have no short entry' },
     { key: 'trackerPresence', type: 'check', label: 'Count people a scene tracker places in the scene' },
     { key: 'creaturesPresent', type: 'check', label: 'Count creatures the bot\'s reply names (Nomu, High-Ends)' },
+    { key: 'contactsPresent', type: 'check', label: 'Count people who are calling or texting as present' },
     { key: 'backstory', type: 'check', label: 'Add a person\'s backstory when the scene turns to their past' },
     { key: 'mannerWhenThin', type: 'check', label: 'Add how a person speaks and behaves when little else is loaded for them' },
     { key: 'stateMenu', type: 'check', label: 'State menu: let the bot move people on to their next state' },
