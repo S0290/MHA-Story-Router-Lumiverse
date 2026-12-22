@@ -23,9 +23,9 @@ import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } f
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.26.0';
+const ROUTER_VERSION = '1.26.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.2.0';
+const PORT_VERSION = '0.2.1';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -49,7 +49,7 @@ const SETTING_RULES = {
     hideLater: 'bool',
     maxScenes: [0, 12], readDepth: [1, 10], lookahead: [0, 3], menuNext: [0, 8], menuOthers: [0, 12], chosenLookahead: [0, 3],
     menuDepth: [0, 6], aheadChapters: [0, 20], maxPeople: [0, 60], maxMentions: [0, 60], maxQuirks: [0, 60], maxWorld: [0, 30],
-    maxSituations: [0, 6], maxRules: [0, 6], maxTheory: [0, 6], frontsEvery: [0, 20],
+    maxSituations: [0, 6], maxRules: [0, 6], maxTheory: [0, 6], frontsEvery: [0, 20], frontsAhead: [0, 20],
     sensitivity: ['strict', 'balanced', 'high', 'loose'], dossiers: ['off', 'request', 'always'],
 };
 
@@ -642,7 +642,7 @@ function choiceText(result) {
 
 /** One line on where an event on several fronts stands. */
 function frontsHead(f) {
-    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself` : '';
+    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself${f.held ? ', as far as it goes until the bot names a later scene' : ''}` : '';
     return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${by}: ${f.label}`;
 }
 

@@ -10,10 +10,10 @@ for the era, the place, the Quirks of the people in the scene, and a few situati
 stays out of the prompt. It also shows the bot a short menu of the era's scenes and of the states people can move
 to, and sends your story's facts with every reply. During an event fought on several fronts at once (U.S.J.,
 Kamino, Deika, the war at Gunga and Jaku, the final war, the films' climaxes) it also tells the bot what is
-happening on the fronts you are not on, and moves those fronts on step by step, so the rest of the battle does not
-wait for you. Other lorebooks are not touched.
+happening on the fronts you are not on, and moves those fronts on step by step. By themselves they go at most two
+steps past the last scene the bot named (a setting), so a long talk cannot run a battle to its end. Other lorebooks are not touched.
 
-The routing is the SillyTavern extension's own code (router 1.26.0), unchanged: `lib/` holds its five logic files
+The routing is the SillyTavern extension's own code (router 1.26.1), unchanged: `lib/` holds its five logic files
 as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
