@@ -17,10 +17,10 @@ Yoichi, Nana, the Shimura and Todoroki houses, other early lives) are periods of
 present scene brings the one scene it is about, and "Return from flashback" goes back to the present. What your story
 changes about people (a lasting injury, a power that comes early, a death that did not happen) is noted by the bot once
 and goes back to it with every reply. If you play a canon character your own way, your version takes the place of
-canon's. The OVAs and the Team-Up Missions can be played as side stories. Other lorebooks are not touched, and
+canon's. The OVAs, the Team-Up Missions and the School Briefs novels can be played as side stories. Other lorebooks are not touched, and
 a chat that has nothing to do with MHA gets nothing from these books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.31.1), unchanged: `lib/` holds its five logic files
+The routing is the SillyTavern extension's own code (router 1.31.2), unchanged: `lib/` holds its five logic files
 as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 

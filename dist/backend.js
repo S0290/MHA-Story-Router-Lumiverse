@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.4.0. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.4.1. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 'use strict';
 // ---- lib/core.js ----
 const __mha_core = (() => {
@@ -1782,6 +1782,7 @@ function sidesOnOffer(eraIndex, from, progress, text) {
     if (from && isSide(from) && eraIndex.sides.some(d => d.chapter === from.chapter && d.position > from.position)) return [];
     const begun = new Set([...(progress?.played ?? []).map(code => Number(code.split('.')[0])), ...(progress?.shared ?? [])]);
     const at = from ? eraIndex.ordered.indexOf(from) : -1;
+    const stand = sideStand(eraIndex, from, progress)?.at ?? at;
     const offer = [], kin = [];
     for (const doc of eraIndex.sides) {
         if (doc.position !== 1 || begun.has(doc.chapter)) continue;
@@ -1791,10 +1792,11 @@ function sidesOnOffer(eraIndex, from, progress, text) {
         const near = at >= 0 && place >= 0 && at >= place && at - place < (doc.until ? 1 : SIDE_NEAR);
         const anyOfThem = saysAny(text, doc.kin).length > 0;
         if (asked || near) offer.push({ doc, asked: asked || anyOfThem, meant: asked, byName });
-        else if (anyOfThem) kin.push({ doc, asked: true, meant: false, byName });
+        else if (anyOfThem) kin.push({ doc, asked: true, meant: false, byName, far: Math.abs(place - stand) });
     }
-    // Those at home in this period first. Who names one mission means that one, whatever else is on offer.
-    if (!offer.some(x => x.meant)) offer.push(...kin.sort((a, b) => !!a.doc.visiting - !!b.doc.visiting).slice(0, Math.max(0, SIDE_KIN - offer.length)));
+    // Those at home in this period first, and of these the nearest to where the story stands: one winter holds a dozen
+    // stories, from Christmas to March. Who names one mission means that one, whatever else is on offer.
+    if (!offer.some(x => x.meant)) offer.push(...kin.sort((a, b) => !!a.doc.visiting - !!b.doc.visiting || a.far - b.far).slice(0, Math.max(0, SIDE_KIN - offer.filter(x => x.asked).length)));
     return offer.sort((a, b) => b.asked - a.asked);
 }
 
@@ -5693,9 +5695,9 @@ const { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } = 
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.31.1';
+const ROUTER_VERSION = '1.31.2';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.4.0';
+const PORT_VERSION = '0.4.1';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
