@@ -17,11 +17,12 @@ Yoichi, Nana, the Shimura and Todoroki houses, other early lives) are periods of
 present scene brings the one scene it is about, and "Return from flashback" goes back to the present. What your story
 changes about people (a lasting injury, a power that comes early, a death that did not happen) is noted by the bot once
 and goes back to it with every reply. If you play a canon character your own way, your version takes the place of
-canon's. The OVAs, the Team-Up Missions and the School Briefs novels can be played as side stories. Other lorebooks are not touched, and
+canon's. Where your story has left canon for good (Magne lives, Mr. Compress keeps his arm), 30 what-ifs give those people
+pages that fit it, and a gender swap makes anybody from canon a girl or a boy, with another name if you like. The OVAs, the Team-Up Missions and the School Briefs novels can be played as side stories. Other lorebooks are not touched, and
 a chat that has nothing to do with MHA gets nothing from these books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.31.2), unchanged: `lib/` holds its five logic files
-as they are. Only the connection to the app is new. How the routing works is explained in the
+The routing is the SillyTavern extension's own code (router 1.32.1), unchanged: `lib/` holds its seven logic files
+and one table of words as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
 **This is a test version.** It has been checked against the SillyTavern extension on recorded chats (same entries,
@@ -37,7 +38,9 @@ same text, same scene menu on every turn tried), but not yet inside a running Lu
   SillyTavern files work too, but some character and world picks then come out slightly differently; the status
   says so when a book lacks the numbers. The years long before the story, and memories of them, need all three books
   from 22 December 2026 or later; the other fronts of a battle need the story book from 17 December 2026 or later. The
-  side stories, and the states of everyone who got them since, need the books of 23 December 2026.
+  side stories, and the states of everyone who got them since, need the books of 23 December 2026. The what-ifs need the
+  three books that are shared together with this version; the gender swap works with older ones too, but Shoto was gone
+  through sentence by sentence only for these.
 
 ## Install
 
@@ -81,11 +84,17 @@ Everything the SillyTavern panel and slash commands did is in the tab:
 | `/mha-pin`, `/mha-unpin` | **Find a scene to pin**, then **Pin** / **Unpin** |
 | Facts box, `/mha-fact` | **Facts of this story**, one per line |
 | `/mha-changed` | The list under the facts: whom you play and what your story has changed, as the bot has noted it, with **Not right**, **Strike out** and **Restore** |
-| What-if checkboxes | **What-if branches** |
+| Gender swap field, `/mha-swap Shoto Todoroki = Shoko` | **Gender swap (one person per line)**, with **In every chat**; what your persona, your facts or the chat say of somebody is listed under it, with **Remove** and **Undo** |
+| What-ifs, `/mha-whatif Magne lives` | **What-ifs**: those that hold and where each comes from, with **Remove** and **Undo**, and a menu to add one. They switch themselves on when the chat shows them; that can be turned off there |
 | `/mha-dossier Mirko` | **Send a dossier with the next reply** (asking in your message, "Show me the full dossier on Mirko", works as before) |
 | `/mha-story`, status | **Last scan**, and **Check now** to look at the chat without sending anything (during a battle it also shows the event, its step and the fronts sent) |
 
-Era, pins, facts and what-if branches belong to the chat and are kept in its data, as in SillyTavern.
+Era, pins, facts, what-ifs and gender swaps belong to the chat and are kept in its data, as in SillyTavern. With **In every
+chat** ticked, the lines of the gender swap are kept with your settings and count in every chat that has none of its own.
+
+How the two work is explained in the SillyTavern extension's README under
+[What-ifs](https://github.com/S0290/MHA-Story-Router#what-ifs) and
+[Gender swap](https://github.com/S0290/MHA-Story-Router#gender-swap).
 
 ## Differences from SillyTavern
 
@@ -108,7 +117,7 @@ Era, pins, facts and what-if branches belong to the chat and are kept in its dat
 - **Hidden messages** count when the extension reads the last few messages (Lumiverse gives extensions every
   message without saying which are hidden). In SillyTavern they are skipped there. They count in both apps when it
   looks at how far the story has come.
-- Every reply, Lumiverse hands the extension all ~14,500 entries of the three books; expect a fraction of a second
+- Every reply, Lumiverse hands the extension all ~15,000 entries of the three books; expect a fraction of a second
   for that on each reply.
 
 ## Reporting problems

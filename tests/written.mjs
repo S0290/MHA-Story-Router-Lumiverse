@@ -1,7 +1,7 @@
 // Written scenes for what recorded chats may not contain: a phone call, a text thread, a memory during a present
 // scene, a flashback that is played out and left again, and stories that begin long before U.A.
 // parity.mjs plays them with WRITTEN=1. `want` is what the note or the story text has to hold for the scene to
-// have been a test of anything.
+// have been a test of anything; `meta` are choices made in the panel, and `never` is what no text that goes out may hold.
 const greet = { is_user: false, mes: 'Welcome to the Living World. Every arc is yours to walk into. Choose a stage, a role and a place.' };
 const me = mes => ({ is_user: true, mes });
 const bot = (era, place, scene, prose, cast, code, states = '') => ({ is_user: false, mes: `### WORLD STATE ###\n**Time:** Evening\n**Location:** ${place}\n**Scene:** ${era} — ${scene}\n***\n\n${prose}\n\n<!-- MHA_CURRENT ${era} | Scene=${code}; ${states}Cast: ${cast} -->` });
@@ -44,5 +44,12 @@ export const written = {
     'a sentence with the plain word': { who: { name: 'Robin', text: '', card: 'A narrator for any story.' + LONG }, chat: [{ is_user: false, mes: 'What shall we play?' }, me('Without Quirks, you are nobody in this town. I never got one.')], want: /Whom the player plays/ },
     'a few short English sentences': { who: { name: 'Robin', text: '', card: 'A baker in a small town by the sea.' + LONG }, chat: [{ is_user: false, mes: '*The bell over the door rings.* "Good morning! Fresh bread?"' }, me('I go on. I go on. I go on.')], nothing: true },
     'another card, but the chat is of this world': { who: { name: 'Robin', text: 'A gardener.', card: 'A narrator for any story.' }, chat: [{ is_user: false, mes: 'What shall we play?' }, me('Let us play My Hero Academia. I am a first-year at U.A.')], want: /Whom the player plays/, not: /Nothing here says yet/ },
+    'a girl by the field': { meta: { swaps: ['Shoto Todoroki = Shoko'] }, chat: [...start, dorm('*Shoko sets down her tea.*', 'Shoko Todoroki, Izuku Midoriya, Momo Yaoyorozu'), me('*I sit down across from Shoko.* "How is your sister?"')], want: /Shoko/, never: /\bShoto\b/ },
+    'a girl by the persona': { who: { name: 'Shoko Todoroki', text: 'Shoko Todoroki is a female Shoto Todoroki, with long hair, half white and half red. She is in Class 1-A.' }, chat: [...start, dorm('*The others are already at the table.*', 'Izuku Midoriya, Momo Yaoyorozu, Endeavor'), me('*I sit down.*')], want: /Shoko/, never: /\bShoto\b/ },
+    'a girl in a flashback': { meta: { swaps: ['Shoto Todoroki = Shoko'] }, chat: [...lead, flash, past, me('*I scream at him, and I throw myself at the baby.*')], want: /MHA-VIG-FB-06/, never: /\bShoto\b/ },
+    'a boy called something else': { meta: { swaps: ['Ochaco Uraraka = Ochiro', 'Izuku Midoriya'] }, chat: [...start, dorm('*Ochiro waves from the couch.*', 'Ochiro Uraraka, Izuku Midoriya, Tenya Iida'), me('"Ochiro, scoot over."')], want: /Ochiro/, never: /\bOchaco\b/ },
+    'a what-if from the panel': { meta: { branches: ['COMPRESS_ARM', 'MAGNE_ALIVE'] }, chat: [...start, bot('MHA-16', 'the League\'s hideout', 'an evening with the League', '*Mr. Compress shuffles his cards. Magne leans on the bar.*', 'Mr. Compress, Magne, Tomura Shigaraki', 'none'), me('*I watch the cards.*')], want: /still has both of his own arms/, person: 'Magne' },
+    'what-ifs from the facts': { meta: { facts: ['Magne is alive.', 'Twice is alive.', 'Mirko still has both her arms.'] }, chat: [...start, bot('MHA-20', 'the hideout in the woods', 'after the war at Gunga', '*Magne and Twice are arguing about breakfast.*', 'Magne, Twice, Himiko Toga', 'none'), me('*I look from one to the other.*')], want: /Magne/, person: 'Twice' },
+    'both at once': { meta: { swaps: ['Mr. Compress = Atsuko'], branches: ['COMPRESS_ARM'] }, chat: [...start, bot('MHA-17', 'the villa', 'an evening with the Front', '*Compress bows, hat in both hands.*', 'Mr. Compress, Himiko Toga, Spinner', 'none'), me('*I clap.*')], want: /both of h(?:er|is) own arms/, never: /\bAtsuhiro\b/ },
     'an ordinary beginning': { chat: [greet, me('I am a first-year in Class 1-A on the first day at U.A.')] },
 };

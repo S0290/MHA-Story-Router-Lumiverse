@@ -1,6 +1,6 @@
 // Builds dist/backend.js and dist/frontend.js from lib/ and src/ without any bundler to install.
-// The backend's modules (lib/core.js, lib/embedded.js, lib/world.js, lib/characters.js, lib/fronts.js, src/backend.js) are joined
-// into one script, each in its own function scope; their imports become reads of the earlier modules' exports.
+// The backend's modules (see `modules` below) are joined into one script, each in its own function scope; their imports
+// become reads of the earlier modules' exports, and an imported .json file is written into the script as text.
 // Usage: node tools/bundle.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 const version = JSON.parse(read('spindle.json')).version;
 
-const modules = ['lib/core.js', 'lib/embedded.js', 'lib/world.js', 'lib/characters.js', 'lib/fronts.js', 'src/backend.js'];
+const modules = ['lib/whatif.js', 'lib/core.js', 'lib/embedded.js', 'lib/world.js', 'lib/characters.js', 'lib/fronts.js', 'lib/recast.js', 'src/backend.js'];
 const nameOf = rel => `__mha_${path.basename(rel, '.js').replace(/\W/g, '_')}`;
 
 function wrap(rel) {
@@ -25,6 +25,12 @@ function wrap(rel) {
             return b ? `${a.trim()}: ${b.trim()}` : a.trim();
         });
         imports.push(`const { ${list.join(', ')} } = ${nameOf(target)};`);
+        return '';
+    });
+    // import TABLE from './x.json';
+    code = code.replace(/^import\s+([A-Za-z_$][\w$]*)\s+from\s*'([^']+\.json)';?[ \t]*$/gm, (_m, name, from) => {
+        const text = JSON.stringify(JSON.parse(read(path.posix.normalize(path.posix.join(path.posix.dirname(rel), from)))));
+        imports.push(`const ${name} = JSON.parse(${JSON.stringify(text)});`);
         return '';
     });
     if (/^\s*import\s/m.test(code)) throw new Error(`${rel}: an import this script does not understand is left`);

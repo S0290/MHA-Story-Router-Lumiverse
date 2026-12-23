@@ -5,6 +5,7 @@
 //   exact  the books carry extensions.mha_st = {uid, order} (the Lumiverse edition)
 //   plain  the books as shared today (Lumiverse's import drops the entry numbers and insertion order)
 // WRITTEN=1 plays the written scenes of written.mjs instead of recorded chats.
+// Pages that are left to their own keys are compared too: which ones stay in the scan, and the text of those that were changed.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -127,7 +128,15 @@ function stRun(chat, meta) {
     }
     out.menu = extensionPrompts.mha_story_router_menu?.value ?? '';
     out.ms = ms;
+    // What stays in the scan by its own keys, and how it reads. (An always-on page is always sent, on either side.)
+    out.kept = keptOf(lists.globalLore.filter(e => !e.disable && !(e.constant && !isOwn(e.world, e.uid)?.constant)).map(e => [e.world, e.uid, e.content]));
     return out;
+}
+const ownEntries = new Map(Object.entries(books).flatMap(([name, book]) => Object.values(book.entries).map(e => [`${name}:${e.uid}`, e])));
+const isOwn = (world, uid) => ownEntries.get(`${world}:${uid}`);
+function keptOf(list) {
+    const own = list.filter(([world, uid]) => !isOwn(world, uid).extensions?.mha_story || !isOwn(world, uid).constant);
+    return { ids: own.map(([world, uid]) => `${world}:${uid}`).sort().join(' '), changed: own.filter(([world, uid, text]) => text !== isOwn(world, uid).content).map(([world, uid, text]) => `${world}:${uid}\n${text}`).sort().join('\n\n') };
 }
 
 /** What the port sends per book: the carrier's text, and the note the prompt interceptor adds. */
@@ -150,12 +159,23 @@ async function portRun(chat, meta) {
         out[kind] = carrier ? mutated.get(carrier.id) : '';
         out[`${kind}Disabled`] = lumiBooks[name].filter(e => disabled.has(e.id)).length;
     }
+    const forced = new Set(answer?.forced ?? []);
+    out.kept = keptOf(lumiEntries.filter(e => !e.disabled && !disabled.has(e.id) && !forced.has(e.id)).map(e => [e.world_book_id.replace('book-', ''), e._uid, mutated.get(e.id) ?? e.content]));
     const prompt = [{ role: 'system', content: 'SYSTEM' }, ...chat.map(m => ({ role: m.is_user ? 'user' : 'assistant', content: m.mes, __isChatHistory: true }))];
     const res = await sp.prompt(prompt, { chatId: 'chat-1', userId: 'user-1', generationType: 'normal', isDryRun: true });
     const added = Array.isArray(res) ? null : res.messages[res.breakdown[0].messageIndex];
     out.menu = added?.content ?? '';
     out.menuAt = Array.isArray(res) ? -1 : res.breakdown[0].messageIndex;
     return out;
+}
+
+/** The pages left to their own keys: the same ones, reading the same. */
+function keptSame(st, lu) {
+    if (st.kept.ids !== lu.kept.ids) { const a = new Set(st.kept.ids.split(' ')), b = new Set(lu.kept.ids.split(' ')); return `DIFF (only ST: ${[...a].filter(x => !b.has(x)).slice(0, 5)}; only port: ${[...b].filter(x => !a.has(x)).slice(0, 5)})`; }
+    if (st.kept.changed === lu.kept.changed) return st.kept.changed ? 'same, changed' : 'same';
+    const pages = x => new Map(x.split(/\n\n(?=mha_\d)/).filter(Boolean).map(t => [t.slice(0, t.indexOf('\n')), t]));
+    const a = pages(st.kept.changed), b = pages(lu.kept.changed);
+    return `DIFF (text of ${[...new Set([...a.keys(), ...b.keys()])].filter(k => a.get(k) !== b.get(k)).slice(0, 4).map(k => `${k}: ${!a.has(k) ? 'changed in the port only' : !b.has(k) ? 'changed in SillyTavern only' : 'changed differently'}`).join('; ')})`;
 }
 
 const rows = [];
@@ -182,6 +202,7 @@ for (const file of chatFiles) {
             if (row[kind] === 'DIFF') row[`${kind}Info`] = { st: st[kind].length, lu: lu[kind].length, titles: st[`${kind}Titles`].slice(0, 40) };
         }
         row.menu = st.menu === lu.menu ? 'same' : 'DIFF';
+        row.kept = keptSame(st, lu);
         row.fronts = st.menu.includes('[Elsewhere right now') ? (lu.menu.includes('[Elsewhere right now') ? 'both' : 'ST only') : (lu.menu.includes('[Elsewhere right now') ? 'port only' : '');
         row.menuAt = lu.menuAt;
         rows.push(row);
@@ -193,8 +214,9 @@ for (const file of chatFiles) {
 }
 for (const [name, scene] of process.env.WRITTEN ? Object.entries(written) : []) {
     who = { name: 'User', text: '', card: 'My Hero Academia RPG', ...scene.who };
-    const st = stRun(scene.chat, {});
-    const lu = await portRun(scene.chat, {});
+    const meta = () => (scene.meta ? { mha_story_router: structuredClone(scene.meta) } : {});
+    const st = stRun(scene.chat, meta());
+    const lu = await portRun(scene.chat, meta());
     const row = { file: name, turn: scene.chat.length, stMs: st.ms, luMs: lu.ms, menuAt: lu.menuAt, fronts: '' };
     for (const kind of [...Object.keys(names), 'menu']) row[kind] = st[kind] === lu[kind] ? 'same' : 'DIFF';
     // The scene has to have brought up what it is there for, or the comparison says nothing.
@@ -203,12 +225,15 @@ for (const [name, scene] of process.env.WRITTEN ? Object.entries(written) : []) 
     if (scene.nothing && Object.values(names).some((_n, i) => lu[`${Object.keys(names)[i]}Disabled`] < 1000)) row.story = 'DIFF (entries left in the scan)';
     if (scene.not && scene.not.test([all, ...st.charactersTitles, ...st.worldTitles, lu.characters, lu.world].join('\n'))) row.menu = 'DIFF (what should stay out came up)';
     if (scene.want && !scene.want.test(all)) row.menu = 'DIFF (what the scene is for did not come up)';
+    row.kept = keptSame(st, lu);
+    const left = scene.never?.exec([lu.story, lu.characters, lu.world, lu.kept.changed].join('\n'));
+    if (left) row.characters = `DIFF (still says ${left[0]}: ${left.input.slice(Math.max(0, left.index - 60), left.index + 60).replace(/\n/g, ' ')})`;
     if (scene.person && !st.charactersTitles.some(t => t.includes(scene.person) && !/mention/i.test(t))) row.characters = `DIFF (no entries for ${scene.person})`;
     rows.push(row);
 }
 let bad = 0;
 for (const r of rows) {
-    const flags = ['story', 'characters', 'world', 'menu'].map(k => `${k} ${r[k]}`).join(' | ');
+    const flags = ['story', 'characters', 'world', 'menu', 'kept'].map(k => `${k} ${r[k]}`).join(' | ');
     if (/DIFF/.test(flags)) bad++;
     console.log(`${r.file.padEnd(27)} #${String(r.turn).padStart(4)}  ${flags}  (ST ${r.stMs} ms, port ${r.luMs} ms)`);
     for (const k of ['story', 'characters', 'world']) if (r[`${k}Info`]) console.log(`      ${k}: ST ${r[`${k}Info`].st} chars, port ${r[`${k}Info`].lu} chars`);

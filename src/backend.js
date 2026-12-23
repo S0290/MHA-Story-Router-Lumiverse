@@ -1,15 +1,15 @@
 /**
  * MHA - Helper Bot Extension — Lumiverse (Spindle) backend.
  *
- * A port of the SillyTavern extension's index.js. The routing itself is the same code (lib/core.js,
- * lib/characters.js, lib/world.js, lib/embedded.js, unchanged); only the glue to the app is new:
+ * A port of the SillyTavern extension's index.js. The routing itself is the same code (everything in lib/,
+ * unchanged); only the glue to the app is new:
  *   - a world info interceptor, which runs just before Lumiverse activates its lorebooks: it reads the era, scene,
  *     cast and state codes from the chat, picks what fits from the three MHA books, sends the picks of each book
  *     as one entry and leaves the rest of those books out of the scan. Other lorebooks are untouched;
  *   - a prompt interceptor, which adds the scene menu, the state menu and the player's facts for the story as a
  *     note inside the chat history (SillyTavern's "extension prompt");
  *   - messages to and from the drawer tab (frontend.js), which replaces SillyTavern's settings panel and the slash
- *     commands /mha-story, /mha-pin, /mha-era, /mha-fact, /mha-changed and /mha-dossier.
+ *     commands /mha-story, /mha-pin, /mha-era, /mha-fact, /mha-changed, /mha-whatif, /mha-swap and /mha-dossier.
  * Whom the player plays and what the card is about are read through Lumiverse's own macros ({{persona}}, {{description}}
  * and so on), which needs no permission.
  *
@@ -17,23 +17,30 @@
  * number (uid) or its insertion order, which the rules use to break ties. A book whose entries carry
  * extensions.mha_st = { uid, order } gives both back exactly; without it the import's display order stands in.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, readChanges, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from '../lib/core.js';
-import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, namesSomeone, normalizeName, addRecordInfo, addStartingStates, cutRecord } from '../lib/characters.js';
-import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from '../lib/world.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, readChanges, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from '../lib/core.js';
+import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, namesSomeone, normalizeName, addRecordInfo, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from '../lib/characters.js';
+import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from '../lib/world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow } from '../lib/fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from '../lib/embedded.js';
+import { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, allowed, applyEdits } from '../lib/whatif.js';
+import { canonNames, formatSwaps, pageOwners, parseSwaps, peopleTable, personOf, recastText, renameIn, swapsNow } from '../lib/recast.js';
+// What was worked out line by line for people whose pages are often read in the other sex (see recastText in lib/recast.js).
+import WORD_TABLES from '../lib/shoto-girl.json';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.31.2';
+const ROUTER_VERSION = '1.32.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.4.1';
+const PORT_VERSION = '0.5.0';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
 const SITUATION_ERA = 'WORLD';
 const SITUATION_MIN_SCORE = 35;
-const ALL_DEFAULTS = Object.freeze({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS, ...FRONTS_DEFAULTS });
+const ALL_DEFAULTS = Object.freeze({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS, ...FRONTS_DEFAULTS, ...WHATIF_DEFAULTS,
+    // The lines of the "Gender swap" field that count in every chat that has none of its own.
+    swapsEverywhere: Object.freeze([]),
+});
 
 /**
  * Order of the story book's entry kinds when a book carries no insertion order of its own (see the header):
@@ -47,7 +54,7 @@ const SETTING_RULES = {
     leadOnMatch: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', otherFronts: 'bool', disclosures: 'bool',
     trackerPresence: 'bool', creaturesPresent: 'bool', contactsPresent: 'bool', notify: 'bool', routeCharacters: 'bool', mentionEntries: 'bool',
     mentionCards: 'bool', stateMenu: 'bool', menuNeedFirst: 'bool', standInStates: 'bool', bookStarts: 'bool',
-    storyChanges: 'bool', playerCharacter: 'bool',
+    storyChanges: 'bool', playerCharacter: 'bool', autoWhatIfs: 'bool',
     backstory: 'bool', mannerWhenThin: 'bool', namedCountsAsPresent: 'bool', routeWorld: 'bool', ownOrganisation: 'bool',
     hideLater: 'bool',
     maxScenes: [0, 12], readDepth: [1, 10], lookahead: [0, 3], menuNext: [0, 8], menuOthers: [0, 12], chosenLookahead: [0, 3],
@@ -120,8 +127,18 @@ function prefsFrom(metadata) {
         facts: cleanFacts(Array.isArray(saved.facts) ? saved.facts : []),
         // Changes the bot has noted (see readChanges in lib/core.js) that the player has struck out.
         struck: Array.isArray(saved.struck) ? saved.struck.map(String) : [],
+        // What-ifs the player has switched off: nothing in the chat switches them on again (see lib/whatif.js).
+        off: Array.isArray(saved.off) ? saved.off.map(String) : [],
+        // Who is of the other sex or goes by another name here, line by line (see lib/recast.js); null: whoever is in every chat.
+        swaps: Array.isArray(saved.swaps) ? saved.swaps.map(String) : null,
+        swapsOff: Array.isArray(saved.swapsOff) ? saved.swapsOff.map(String) : [],
+        // How often the bot was asked about a turning point that this chat had behind it before it could be asked.
+        asked: saved.asked && typeof saved.asked === 'object' && !Array.isArray(saved.asked) ? { ...saved.asked } : {},
     };
 }
+
+/** The lines of the "Gender swap" field that count in this chat. */
+const swapLines = (cfg, prefs) => prefs.swaps ?? (Array.isArray(cfg.swapsEverywhere) ? cfg.swapsEverywhere.map(String) : []);
 
 /** What a struck-out change is remembered by: the same note under the same name, wherever it stands in the chat. */
 const changeKey = c => `${c.name}|${c.text}`;
@@ -206,6 +223,7 @@ function normalizeBook(list) {
             comment: String(e.comment ?? ''),
             content: String(e.content ?? ''),
             extensions: e.extensions ?? {},
+            key: Array.isArray(e.key) ? e.key.map(String) : [],
             disable: !!e.disabled,
             constant: !!e.constant,
             group: String(e.group_name ?? ''),
@@ -383,9 +401,40 @@ function isThisWorld(worlds, era, prefs, dossiers, messages, who) {
     return isTooLittle([who.card, ...messages.map(m => String(m.mes ?? ''))]) ? 'unsure' : false;
 }
 
+/** What the player opened the chat with. */
+const firstWords = messages => messages.filter(m => m?.is_user).slice(0, 2).map(m => String(m.mes ?? '').slice(0, 6000)).join('\n');
+
+/**
+ * Who is of the other sex in this chat, or goes by another name (index.js's whoIsRecast, see lib/recast.js).
+ * @returns {{swaps: object[], names: ((text: string) => string)|null, say: (text: string, owner?: string) => string}} `names`
+ *   puts the names of the books back into what the chat says, `say` turns a text of the books into this story's
+ */
+function whoIsRecast(people, cfg, prefs, messages, persona) {
+    const none = { swaps: [], names: null, say: text => text };
+    if (!people?.byName || !people.eras) return none;
+    try {
+        const raw = readChanges(messages);
+        const setup = firstWords(messages);
+        const played = cfg.playerCharacter ? whoIsPlayed(people, raw.players, persona, setup) : null;
+        const swaps = swapsNow(people, { set: parseSwaps(swapLines(cfg, prefs)), off: prefs.swapsOff, facts: prefs.facts, persona, setup, played, notes: [...raw.players, ...raw.notes] });
+        if (!swaps.length) return none;
+        const table = peopleTable(people);
+        return { swaps, names: canonNames(swaps, table), say: (text, owner) => recastText(text, swaps, table, { kind: owner ? 'characters' : 'story', owners: owner ? pageOwners(table, [owner]) : undefined }, WORD_TABLES) };
+    } catch (error) {
+        log.error('could not work out who is of the other sex here', error);
+        return none;
+    }
+}
+
 function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
     const started = now();
-    const current = messages.map(m => ({ mes: m.mes, is_user: m.is_user }));
+    // Who is of the other sex here, or goes by another name. The chat calls them by that name and the books do not, so
+    // everything below reads it with the name of the books.
+    const people = books.get(worlds.characters[0])?.rules ?? null;
+    const recast = whoIsRecast(people, cfg, prefs, messages, { name: who?.name ?? '', text: who?.text ?? '' });
+    const chat = recast.names ? messages.map(m => ({ ...m, mes: recast.names(m.mes) })) : messages;
+    const me = recast.names ? { name: recast.names(who?.name ?? ''), text: recast.names(who?.text ?? '') } : { name: who?.name ?? '', text: who?.text ?? '' };
+    const current = chat.map(m => ({ mes: m.mes, is_user: m.is_user }));
     // The reply that ends a flashback is written in the present again: read the chat as it stood before it.
     const backNow = cfg.enabled && cfg.sceneMenu && !normalizeEra(prefs.eraOverride) ? afterFlashback(current) : null;
     const read = backNow ?? current;
@@ -398,7 +447,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
     // A memory of those years comes along as one scene, while the story stays where it is.
     const before = read.slice(0, -1).filter(m => m.is_user).pop()?.mes ?? '';
     const memory = storyBook ? memoryScene(storyBook, era, state, before) : null;
-    let earlier = storyBook ? earlierYears(storyBook, era, state, messages.filter(m => m && !m.is_user).length, memory) : null;
+    let earlier = storyBook ? earlierYears(storyBook, era, state, chat.filter(m => m && !m.is_user).length, memory) : null;
     // A period guessed from "I was a child" and an everyday name says nothing about the world the chat is set in.
     const settled = era ?? (earlier?.sure ? earlier.guess : null);
     const here = isThisWorld(worlds, settled, prefs, dossierAsk, messages, who);
@@ -414,17 +463,21 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
         at: Date.now(), ms: now() - started, otherWorld: true, worlds, sources: {},
         storyOn: !!cfg.enabled, charactersOn: !!cfg.routeCharacters, worldOn: !!cfg.routeWorld,
         books: [], characters: [], atlas: [], present: [],
-        fronts: null, earlier: null, backTo: null, tracker: null, removed: null, changed: null, player: null,
+        fronts: null, earlier: null, backTo: null, tracker: null, removed: null, changed: null, player: null, on: new Set(), whatIfs: [], asked: [], swaps: [], swapNote: '',
         state: { era: null, eraSource: state.eraSource, sceneTitle: '', beat: '', location: '', cast: [] },
         duplicateBooks: false,
     };
-    const tracker = readTracker(backNow ?? messages);
-    const chatTexts = () => messages.map(m => String(m.mes ?? ''));
-    const changes = cfg.storyChanges || cfg.playerCharacter ? readChanges(messages) : null;
+    const tracker = readTracker(backNow ?? chat);
+    const chatTexts = () => chat.map(m => String(m.mes ?? ''));
+    const changes = cfg.storyChanges || cfg.playerCharacter || cfg.autoWhatIfs ? readChanges(chat) : null;
     if (changes) changes.struck = prefs.struck;
-    const setup = messages.filter(m => m?.is_user).slice(0, 2).map(m => String(m.mes ?? '').slice(0, 6000)).join('\n');
-    const routed = { ...state, era, changes, persona: { name: who?.name ?? '', text: who?.text ?? '' }, setup, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present, chatTexts, facts: prefs.facts ?? [] };
+    const routed = { ...state, era, changes, persona: me, setup: firstWords(chat), askedBefore: prefs.asked, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present, chatTexts, facts: prefs.facts ?? [] };
     const rulesOf = id => books.get(id)?.rules ?? null;
+    // What-ifs: where this story has left canon for good, from the player's choices and from what the chat shows.
+    const whatIfs = cfg.autoWhatIfs ? whatIfsNow(people, routed, prefs)
+        : new Map([...prefs.branches.map(id => [id, 'you']), ...(state.branches ?? []).filter(id => !prefs.off.includes(id) && !prefs.branches.includes(id)).map(id => [id, 'the bot'])]);
+    routed.whatIfs = whatIfs;
+    const on = new Set(whatIfs.keys());
 
     const out = [];
     if (cfg.enabled) {
@@ -432,8 +485,9 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
         for (const id of worlds.story) {
             const index = books.get(id)?.story;
             if (!index) continue;
-            const progress = cfg.sceneMenu ? readProgress(messages, era) : null;
-            const result = select(index, state, cfg, { ...prefs, progress });
+            const progress = cfg.sceneMenu ? readProgress(chat, era) : null;
+            const result = select(storyView(index, on), state, cfg, { ...prefs, active: [...on], progress });
+            if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id: sceneId, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;
                 result.picks.push({ uid, id: sceneId, era: from, kind, title, chapterTitle, chapter, position, chars: chars + MEMORY_NOTE.length + 1, reason: 'a memory in your message', score: memory.score, memory: true });
@@ -453,6 +507,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
             if (!rules) return;
             const result = i === 0 ? { ...cast } : selectCharacters(rules, routed, cfg);
             if (i > 0) result.picks = [];
+            if (result.stateMenuText) result.stateMenuText = result.stateMenuText.split('\n').map(line => recast.say(line, /^([^:[]{2,60}?)(?: \([^)]*\))?:/.exec(line)?.[1])).join('\n');
             characters.push({ world: id, result });
         });
     }
@@ -464,11 +519,11 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
             const rules = book?.rules;
             if (!rules) return;
             const eraIdx = era ? rules.eraIndex.get(era) : undefined;
-            const result = selectWorld(rules, routed, cfg, { presentPeople: cast?.presentPeople ?? [], places: book.places });
+            const result = selectWorld(worldView(rules, on), routed, cfg, { presentPeople: cast?.presentPeople ?? [], places: book.places });
             const situations = book.situations;
             if (result.active && situations && cfg.maxSituations > 0) {
                 const matching = rankScenes(situations, SITUATION_ERA, state, { ...cfg, neighbourEras: false })
-                    .filter(x => x.passes && x.combined >= SITUATION_MIN_SCORE && ((rules.byUid.get(x.doc.uid).def >> BigInt(eraIdx)) & 1n) === 1n);
+                    .filter(x => x.passes && x.combined >= SITUATION_MIN_SCORE && allowed(rules.byUid.get(x.doc.uid).whatIf, on) && ((rules.byUid.get(x.doc.uid).def >> BigInt(eraIdx)) & 1n) === 1n);
                 const progress = cfg.holdAhead ? out.find(b => b.result?.progress)?.result.progress : null;
                 const tooFar = x => { const ch = rules.byUid.get(x.doc.uid).chapters?.[era]; return !!progress && ch !== undefined && ch > progress.limit; };
                 if (progress) progress.heldNotes = matching.slice(0, cfg.maxSituations).filter(tooFar).length;
@@ -485,7 +540,11 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
     // What is happening on the other fronts of a battle at this moment, for the fronts the player is not on. Who is
     // on a front is read from the Cast line (and a scene tracker) only: someone the reply merely mentions is not.
     const timetables = cfg.enabled && cfg.otherFronts ? books.get(worlds.story[0])?.timetables : null;
-    const fronts = timetables?.size ? frontsNow(timetables, sceneTrail(messages), era, new Set(cast?.physical ?? []), cfg) : null;
+    const fronts = timetables?.size ? frontsNow(timetables, sceneTrail(chat), era, new Set(cast?.physical ?? []), cfg, on) : null;
+    if (fronts?.text) fronts.text = recast.say(fronts.text);
+    // The note on who is of the other sex goes into detail for people who are in the scene or spoken of.
+    const about = new Set(cast?.around ?? []), lately = `${state.userText ?? ''}\n${state.botText ?? ''}`;
+    const isHere = s => s.names.some(n => about.has(normalizeName(n)) || lately.includes(n));
 
     return {
         unsure: here === 'unsure',
@@ -505,6 +564,11 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
         tracker: tracker.used ? tracker.present.length : null,
         removed: null,
         changed: cast ? { list: cast.changes ?? [], text: cast.changesText ?? '' } : null,
+        // The what-ifs that hold, each with what switched it on, and who is of the other sex or goes by another name.
+        on, whatIfs: [...whatIfs],
+        asked: cast?.asked ?? [],
+        swaps: recast.swaps,
+        swapNote: formatSwaps(recast.swaps, isHere, era),
         player: cast?.player ? { ...cast.player, note: cast.playerText } : null,
         state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast },
         duplicateBooks: worlds.story.length > 1 || worlds.characters.length > 1 || worlds.world.length > 1,
@@ -559,13 +623,20 @@ function noteOf(decision, cfg, prefs) {
     const changed = cfg.enabled && cfg.storyChanges ? decision?.changed?.text : '';
     // Whom the player plays: the question, or their own version of a canon person.
     const played = cfg.enabled && cfg.playerCharacter ? decision?.player?.note : '';
-    const parts = [facts, played, changed, fronts, earlier, back, menu?.text, states].filter(Boolean);
+    // Who is of the other sex here goes with every reply, right after the player's facts. The other notes call them by their
+    // new name; the facts are the player's own words and stay as they are.
+    const pairs = (decision?.swaps ?? []).flatMap(s => s.rename);
+    const named = [played, changed, fronts, earlier, back, menu?.text, states].map(x => (x && pairs.length ? renameIn(x, pairs) : x));
+    const parts = [facts, decision?.swapNote, ...named].filter(Boolean);
     if (decision?.unsure && parts.length) parts.unshift(NOT_SURE_NOTE);
     return parts.join('\n');
 }
 
 /** An entry with no mark of its own, such as the characters book's always-on page, says in its title that it is one of these ("MHA — ...", or a period's code). */
 const SAYS_MHA = /^\s*MHA(?: Story)?\s*[—–-]|\bMHA-(?:FILM-|VIG-(?:FB-)?)?\d\d(?!\d)/;
+
+/** Whether an entry of one of these books is a page of theirs. A player's own entries, merged into the same lorebook, are not. */
+const isOurs = (e, rules) => isStoryEntry(e) || !!e.extensions?.mha_router || !!e.extensions?.mha_atlas || (!!rules && rules.byUid.get(e.uid)?.comment === e.comment) || SAYS_MHA.test(e.comment ?? '');
 
 /** The answer for a chat from another world: every MHA entry left out (index.js's takeOut). */
 function takeOut(decision, cfg) {
@@ -574,14 +645,61 @@ function takeOut(decision, cfg) {
     const kinds = [...(cfg.enabled ? ['story'] : []), ...(cfg.routeCharacters ? ['characters'] : []), ...(cfg.routeWorld ? ['world'] : [])];
     for (const kind of kinds) for (const id of decision.worlds[kind]) {
         const { entries, rules } = books.get(id);
-        const ours = e => isStoryEntry(e) || !!e.extensions?.mha_router || !!e.extensions?.mha_atlas || (!!rules && rules.byUid.get(e.uid)?.comment === e.comment) || SAYS_MHA.test(e.comment ?? '');
         for (const e of entries) {
-            if (!ours(e)) continue;
+            if (!isOurs(e, rules)) continue;
             removed[kind]++;
             if (!e.disable) disabled.push(e.id);
         }
     }
     return { disabled, forced: [], mutated: [], sent: [], removed };
+}
+
+/** Pages already read for the people who are of the other sex, for the last few sets of such people: the same pages go out reply after reply. */
+const turnedPages = new Map();
+function pagesFor(table, swaps) {
+    const who = JSON.stringify(swaps.map(s => [s.id, s.to, s.rename]));
+    const known = turnedPages.get(who);
+    const kept = known?.table === table ? known : { table, pages: new Map() };
+    turnedPages.delete(who);
+    turnedPages.set(who, kept);
+    while (turnedPages.size > 4) turnedPages.delete(turnedPages.keys().next().value);
+    return kept.pages;
+}
+
+/**
+ * Every page reads as this story has it: the what-ifs that hold, then who is of the other sex or has another name
+ * (index.js's asHere).
+ */
+function readerFor(decision) {
+    const table = decision.swaps.length ? peopleTable(books.get(decision.worlds.characters[0]).rules) : null;
+    const pages = table ? pagesFor(table, decision.swaps) : null;
+    return (e, text, edited = false) => {
+        const out = edited ? text : applyEdits(text, (e.extensions?.mha_story || e.extensions?.mha_router)?.edits, decision.on);
+        if (!table) return out;
+        const kind = isStoryEntry(e) ? 'story' : e.extensions?.mha_router?.book === 'world' ? 'world' : 'characters';
+        const label = String(e.comment ?? '').split(/\s+[—–]\s+/)[0];
+        const owners = kind === 'characters' ? [label, ...label.split(/\s+\/\s+/)] : kind === 'world' ? books.get(e.world)?.rules?.byUid.get(e.uid)?.owners ?? [] : [];
+        const key = `${e.world}.${e.uid}`, kept = pages.get(key);
+        if (kept?.from === out) return kept.text;
+        const ids = pageOwners(table, owners);
+        const read = recastText(out, decision.swaps, table, { kind, owners: ids.size > 2 ? undefined : ids, ownerSex: ids.size === 1 ? table.get(normalizeName(label))?.sex : '' }, WORD_TABLES);
+        if (pages.size >= 600) pages.clear();
+        pages.set(key, { from: out, text: read });
+        return read;
+    };
+}
+
+/**
+ * Whether Lumiverse may find a page by itself: its keys are looked for in the latest messages here, because turning all
+ * the long pages that have keys for every reply would take seconds (index.js's mayFire).
+ */
+function mayFireIn(messages, who) {
+    const latest = ` ${(messages ?? []).slice(-20).map(m => m.mes).join('\n')}\n${who?.text ?? ''} `, latestLow = latest.toLowerCase();
+    return e => e.constant || e.key.some(k => {
+        const re = /^\/(.+)\/([a-z]*)$/s.exec(k);
+        if (!re) return latestLow.includes(k.toLowerCase());
+        try { return new RegExp(re[1], re[2].replace(/[gy]/g, '')).test(latest); } catch { return true; }
+    });
 }
 
 /** SillyTavern puts lorebook text in insertion order, lowest first; equal orders come out last-listed first. */
@@ -592,13 +710,23 @@ const byInsertion = (a, b) => a.order - b.order || b.uid - a.uid;
  * entry (the "carrier") in SillyTavern's order, and every other entry of the book its rules cover left out.
  * Joining keeps the book's text together and in order, and makes sure Lumiverse's entry groups cannot drop a pick.
  */
-function answerFor(decision, cfg) {
+function answerFor(decision, cfg, messages, who) {
     const disabled = [];
     const forced = [];
     const mutated = [];
     const sent = [];
     const removed = { story: 0, characters: 0, world: 0 };
     const period = cfg.hideLater ? periodNumber(decision.state?.era) : null;
+
+    const asHere = readerFor(decision);
+    const mayFire = mayFireIn(messages, who);
+    // A page that keeps its own keys reads as this story has it too, if Lumiverse may find it. What the player has written
+    // in a lorebook of their own already says it their way, and stays as it is.
+    const keptPage = (e, rules) => {
+        if (!(decision.on.size || decision.swaps.length) || !e.content || e.disable || !isOurs(e, rules) || !mayFire(e)) return;
+        const content = asHere(e, e.content);
+        if (content !== e.content) mutated.push({ id: e.id, content });
+    };
 
     const carry = (bookId, parts, counter) => {
         if (!parts.length) return;
@@ -619,20 +747,28 @@ function answerFor(decision, cfg) {
         result.picks.filter(p => p.era && p.kind !== 'overview').forEach((p, i) => rank.set(p.uid, i));
         const parts = [];
         for (const e of book.entries) {
-            if (!isStoryEntry(e)) continue;
+            if (!isStoryEntry(e)) {
+                keptPage(e, null);
+                continue;
+            }
             const pick = picks.get(e.uid);
-            if (native.has(e.uid) && !pick) continue;
+            // A reference page that was not chosen keeps its own keys.
+            if (native.has(e.uid) && !pick) {
+                keptPage(e, null);
+                continue;
+            }
             if (!pick || e.disable) {
                 if (pick) pick.skipped = 'disabled in the lorebook';
                 removed.story++;
                 if (!e.disable) disabled.push(e.id);
                 continue;
             }
-            let text = e.content;
-            if (pick.text) text = pick.text;
-            else if (pick.memory) text = `${MEMORY_NOTE}\n${e.content}`;
+            // (The text of a page cut to fit the moment has its what-ifs in already, see storyView.)
+            let text = asHere(e, pick.text ?? e.content, !!pick.text);
+            if (pick.text) pick.chars = text.length;
+            else if (pick.memory) text = `${MEMORY_NOTE}\n${text}`;
             else if (pick.elsewhere) {
-                text = `${ELSEWHERE_NOTE}\n${e.content}`;
+                text = `${ELSEWHERE_NOTE}\n${text}`;
                 pick.chars = text.length;
             }
             const order = rank.has(e.uid) ? SCENE_BASE_ORDER + rank.get(e.uid) / 100 : e.order;
@@ -646,17 +782,26 @@ function answerFor(decision, cfg) {
         if (!result.active) continue;
         const rules = books.get(world).rules;
         const picks = new Map(result.picks.map(p => [p.uid, p]));
-        tables.push({ world, rules, picks, counter: 'characters', covers: e => rules.byUid.get(e.uid)?.comment === e.comment && (rules.routable.has(e.uid) || picks.has(e.uid)) });
+        tables.push({ world, rules, picks, counter: 'characters', covers: e => { const rule = rules.byUid.get(e.uid); return rule?.comment === e.comment && (rules.routable.has(e.uid) || picks.has(e.uid) || !!rule.whatIf?.when.length); }, whatIfOf: e => rules.byUid.get(e.uid)?.whatIf });
     }
     for (const { world, result } of decision.atlas) {
         if (!result.active) continue;
         const rules = books.get(world).rules;
-        tables.push({ world, rules, picks: new Map(result.picks.map(p => [p.uid, p])), counter: 'world', covers: e => rules.byUid.get(e.uid)?.comment === e.comment });
+        tables.push({ world, rules, picks: new Map(result.picks.map(p => [p.uid, p])), counter: 'world', covers: e => rules.byUid.get(e.uid)?.comment === e.comment, whatIfOf: () => null });
     }
     for (const table of tables) {
         const parts = [];
         for (const e of books.get(table.world).entries) {
-            if (!table.covers(e)) continue;
+            if (!table.covers(e)) {
+                // One that tells canon's course of somebody whose course is another here stays out as well.
+                if (!allowed(table.whatIfOf(e), decision.on)) {
+                    removed[table.counter]++;
+                    if (!e.disable) disabled.push(e.id);
+                } else {
+                    keptPage(e, table.rules);
+                }
+                continue;
+            }
             const pick = table.picks.get(e.uid);
             if (!pick || e.disable) {
                 if (pick) pick.skipped = 'disabled in the lorebook';
@@ -664,9 +809,10 @@ function answerFor(decision, cfg) {
                 if (!e.disable) disabled.push(e.id);
                 continue;
             }
-            let text = e.content;
+            let text;
             if (pick.cut) {
-                text = cutRecord(table.rules, e.content, pick.cut);
+                // (What a dossier leaves out of its page is read once for all chats, so it is turned afterwards.)
+                text = pick.cut.besideDossier ? asHere(e, cutRecord(table.rules, e.content, pick.cut)) : cutRecord(table.rules, asHere(e, e.content), pick.cut);
                 if (!text) {
                     pick.skipped = 'nothing of it may go out yet';
                     removed[table.counter]++;
@@ -674,6 +820,8 @@ function answerFor(decision, cfg) {
                     continue;
                 }
                 pick.chars = text.length;
+            } else {
+                text = asHere(e, e.content);
             }
             // A Quirk page of a later period, for someone who has those powers already in this story.
             if (pick.ahead) {
@@ -694,6 +842,11 @@ function answerFor(decision, cfg) {
             parts.push({ entry: e, text, order: e.order, uid: e.uid });
         }
         carry(table.world, parts, table.counter);
+    }
+    // Books that are not routed, or not yet because no period is known: whatever comes up by its own keys.
+    const routed = new Set([...decision.books.map(b => b.world), ...tables.map(t => t.world)]);
+    for (const id of [...decision.worlds.story, ...decision.worlds.characters, ...decision.worlds.world]) {
+        if (!routed.has(id)) for (const e of books.get(id).entries) keptPage(e, books.get(id).rules);
     }
     return { disabled, forced, mutated, sent, removed };
 }
@@ -752,7 +905,7 @@ async function route(chatId, userId, worlds, messages, metadata, who) {
     const decision = decide(worlds, messages, cfg, prefs, state.dossierAsk, state.who);
     notePeople(decision, cfg);
     markElsewhere(decision, cfg);
-    const answer = decision.otherWorld ? takeOut(decision, cfg) : answerFor(decision, cfg);
+    const answer = decision.otherWorld ? takeOut(decision, cfg) : answerFor(decision, cfg, messages, state.who);
     decision.removed = answer.removed;
     decision.sent = answer.sent;
     decision.later = countLater(decision, cfg);
@@ -834,6 +987,25 @@ function frontsHead(f) {
 /** Whom the player plays, as the bot has said it. */
 const playedLine = p => (!p ? '' : p.kind === 'custom' ? `You play ${p.name}, not as in canon: ${p.text}` : p.kind === 'canon' ? `You play ${p.name}, as in canon.` : p.kind === 'own' ? 'You play a character of your own.' : p.name ? `You play ${p.name}, by the name of your persona. The bot is asked what is different about them.` : 'The bot is asked whom you play.');
 
+/** Where a what-if or a swap comes from; what the player has set themself needs no word. */
+const comesFrom = from => (from === 'you' ? '' : ` (from ${from})`);
+const swapText = s => `${s.shown ?? s.label}${s.to !== s.sex ? ` is ${s.to === 'f' ? 'female' : 'male'}` : ''}${s.rename.length ? `${s.to !== s.sex ? ',' : ' is'} called ${s.rename.map(([, to]) => to).join(' ')}` : ''}${comesFrom(s.from)}`;
+/** A canon name as somebody may type it, for the lines of the "Gender swap" field. */
+const swapPerson = (people, line) => { const s = parseSwaps([line])[0]; return people?.byName && s ? personOf(people, s.name) : null; };
+
+/** The what-ifs the books in use have pages for, by code: their title and the period from which on they matter. */
+function whatIfsHere(people, story) {
+    const out = new Map();
+    const written = new Set([...(people?.whatIfs ?? []), ...(story?.whatIfs ?? []), ...(story?.branches.keys() ?? [])]);
+    const era = n => `MHA-${String(n).padStart(2, '0')}`;
+    for (const w of WHAT_IFS) if (written.has(w.id)) out.set(w.id, { title: w.title, era: era(w.war ? w.from + 1 : w.from) });
+    for (const [code, docs] of story?.branches ?? []) if (!out.has(code)) out.set(code, BRANCHES[code] ? { title: BRANCHES[code][0], era: era(BRANCHES[code][1]) } : { title: docs[0]?.chapterTitle ?? code, era: '' });
+    return out;
+}
+/** What a what-if is called; one from another version of the books goes by its code. */
+const whatIfTitle = (id, all) => BY_ID.get(id)?.title ?? all?.get(id)?.title ?? BRANCHES[id]?.[0] ?? id;
+const whatIfLine = (d, all) => `What-ifs that hold: ${d.whatIfs.map(([id, from]) => `${whatIfTitle(id, all)}${comesFrom(from)}`).join('; ')}.`;
+
 /** Said in the tab in a chat that shows no sign of this world. */
 const OTHER_WORLD = 'Nothing here points to My Hero Academia (not the character, not your persona, not the chat), so the MHA lorebooks stay out of this chat. If it is an MHA story after all, enter its era above.';
 const UNSURE = 'Nothing here points to My Hero Academia yet, but too little has been said to tell, so the MHA lorebooks stay in for now.';
@@ -861,6 +1033,8 @@ function statusHtml(state, cfg) {
     if (inexact.length) lines.push(`<div class="mha-warn">${escapeHtml(inexact.map(id => bookLabel(id, books.get(id).kind)).join(', '))}: ${inexact.length === 1 ? 'this book has' : 'these books have'} no stored entry numbers, so ties are broken by the import's display order. Use the books made for Lumiverse for the exact behaviour.</div>`);
 
     if (d.player && d.storyOn) lines.push(`<div class="mha-pick">${escapeHtml(playedLine(d.player))}</div>`);
+    for (const s of d.swaps ?? []) lines.push(`<div class="mha-pick">${escapeHtml(swapText(s))}</div>`);
+    if (d.whatIfs?.length) lines.push(`<div class="mha-pick">${escapeHtml(whatIfLine(d, whatIfsHere(books.get(d.worlds.characters[0])?.rules, books.get(d.worlds.story[0])?.story)))}</div>`);
     if (d.worlds.story.length && !d.storyOn) lines.push(off(d.worlds.story, 'story', 'Story'));
     for (const book of d.books) {
         const r = book.result;
@@ -982,6 +1156,34 @@ function charactersRulesOf(state, userId) {
     return null;
 }
 
+/** What the tab shows of the what-ifs: those that hold, those switched off, and the ones that can be added, by period. */
+function whatIfState(cfg, prefs, decision, people, story) {
+    const all = whatIfsHere(people, story);
+    const now = new Map((decision?.whatIfs ?? []).filter(([id]) => !prefs.off.includes(id)));
+    for (const id of prefs.branches) if (!now.has(id)) now.set(id, 'you');
+    const groups = new Map();
+    for (const [id, w] of all) if (!now.has(id) && !prefs.off.includes(id)) groups.set(w.era, [...(groups.get(w.era) ?? []), { id, title: w.title }]);
+    return {
+        any: all.size > 0,
+        auto: cfg.autoWhatIfs !== false,
+        on: [...now].map(([id, from]) => ({ id, label: `${whatIfTitle(id, all)}${comesFrom(from)}` })),
+        off: prefs.off.map(id => ({ id, label: `As in canon here: not "${whatIfTitle(id, all)}"` })),
+        add: [...groups].sort((a, b) => String(a[0]).localeCompare(String(b[0]))).map(([era, items]) => ({ label: [era, story?.eras.get(era)?.overview?.title].filter(Boolean).join(' · ') || 'Other', items })),
+    };
+}
+
+/** What the tab shows of who is of the other sex: the lines of the field, what the chat itself says, and what was taken back. */
+function swapState(cfg, prefs, decision, people) {
+    const lines = swapLines(cfg, prefs);
+    return {
+        lines,
+        everywhere: prefs.swaps === null && lines.length > 0,
+        found: (decision?.swaps ?? []).filter(s => s.from !== 'you').map(s => ({ id: s.id, label: swapText(s) })),
+        unknown: people?.byName ? lines.filter(line => line.trim() && !swapPerson(people, line)).map(line => `Not in the books: ${parseSwaps([line])[0]?.name ?? line}. Use the name canon has.`) : [],
+        off: prefs.swapsOff.map(id => ({ id, label: `As in canon here: ${(people?.byName ? personOf(people, id)?.label : null) ?? id}` })),
+    };
+}
+
 async function sendState(userId, chatId) {
     const cfg = await settingsFor(userId);
     const id = chatId ?? await activeChatId(userId);
@@ -1001,7 +1203,7 @@ async function sendState(userId, chatId) {
         const doc = index?.docs.get(Number(uid));
         return { uid: Number(uid), label: doc ? `${doc.era ?? ''} ${doc.title}`.trim() : `entry ${uid}` };
     });
-    const branches = index ? [...index.branches].map(([code, docs]) => ({ code, label: docs.find(d => d.kind === 'outcome')?.title ?? docs[0]?.chapterTitle ?? code, on: prefs.branches.includes(code) })) : null;
+    const people = charactersRulesOf(state, userId);
     const factsNote = formatFacts(prefs.facts);
     for (const w of [...(state?.worlds?.story ?? []), ...(state?.worlds?.characters ?? []), ...(state?.worlds?.world ?? [])]) await nameOf(w);
     spindle.sendToFrontend({
@@ -1014,7 +1216,8 @@ async function sendState(userId, chatId) {
         factsNote: prefs.facts.length ? `${prefs.facts.length} ${prefs.facts.length === 1 ? 'fact' : 'facts'}, about ${Math.round(factsNote.length / 4)} tokens with every reply.` : 'Nothing is sent while this is empty.',
         factsLimit: FACTS_LIMIT,
         pins,
-        branches,
+        whatIfs: whatIfState(cfg, prefs, state?.decision, people, index),
+        swaps: swapState(cfg, prefs, state?.decision, people),
         changed: (state?.decision?.changed?.list ?? []).map(c => ({ key: changeKey(c), label: `${c.name}: ${c.text}${c.era ? ` (since ${c.era})` : ''}` })),
         played: state?.decision?.player?.said ? { key: state.decision.player.said, label: playedLine(state.decision.player) } : null,
         struck: prefs.struck.length,
@@ -1122,9 +1325,39 @@ async function onFrontend(payload, userId) {
             await save(prefs => ({ pins: payload.all ? [] : prefs.pins.filter(x => Number(x) !== uid) }));
             break;
         }
-        case 'branch': {
-            const code = String(payload.code ?? '');
-            await save(prefs => ({ branches: payload.on ? [...new Set([...prefs.branches, code])] : prefs.branches.filter(x => x !== code) }));
+        case 'whatif': {
+            const id = String(payload.id ?? '');
+            if (!id) return;
+            // One that the chat itself has switched on stays off only if that is remembered.
+            const from = new Map(state.decision?.whatIfs ?? []).get(id);
+            await save(prefs => (payload.do === 'add' ? { branches: [...new Set([...prefs.branches, id])], off: prefs.off.filter(x => x !== id) }
+                : payload.do === 'undo' ? { off: prefs.off.filter(x => x !== id) }
+                    : { branches: prefs.branches.filter(x => x !== id), ...(from && from !== 'you' ? { off: [...new Set([...prefs.off, id])] } : {}) }));
+            break;
+        }
+        case 'swaps': {
+            // The lines of the field belong to this chat, or to every chat that has none of its own while the box is ticked.
+            const cfg = await settingsFor(userId);
+            const mine = String(payload.text ?? '').split('\n').map(l => l.trim()).filter(Boolean).slice(0, 40);
+            if (payload.everywhere || state.prefs.swaps === null) {
+                cfg.swapsEverywhere = payload.everywhere ? mine : [];
+                try {
+                    await saveSettings(userId, cfg);
+                } catch (error) {
+                    notice(userId, `The setting could not be saved (${error?.message ?? error}).`, 'error');
+                }
+            }
+            // Somebody written into the field again is meant.
+            const people = charactersRulesOf(state, userId);
+            const meant = new Set(mine.map(l => swapPerson(people, l)?.id));
+            await save(prefs => ({ swaps: payload.everywhere ? null : mine, swapsOff: prefs.swapsOff.filter(id => !meant.has(id)) }));
+            break;
+        }
+        case 'swap': {
+            // What the chat says of somebody, taken back or brought back.
+            const id = String(payload.id ?? '');
+            if (!id) return;
+            await save(prefs => ({ swapsOff: payload.do === 'undo' ? prefs.swapsOff.filter(x => x !== id) : [...new Set([...prefs.swapsOff, id])] }));
             break;
         }
         case 'strike': {
@@ -1250,7 +1483,17 @@ async function onPrompt(messages, context) {
         const state = chats.get(context?.chatId);
         if (!state?.decision || Date.now() - state.decidedAt > FRESH_MS) return messages;
         const cfg = await settingsFor(context.userId);
-        if (cfg.notify && !(context.isDryRun ?? context.dryRun) && context.generationType !== 'quiet') notify(state.decision, context.userId);
+        const real = !(context.isDryRun ?? context.dryRun) && context.generationType !== 'quiet';
+        if (cfg.notify && real) notify(state.decision, context.userId);
+        // A turning point this chat had long behind it is asked about a few times and no more, so that is counted.
+        const late = (state.decision.asked ?? []).filter(x => x.late);
+        if (real && state.note && late.length && !state.decision.counted) {
+            state.decision.counted = true;
+            setTimeout(() => {
+                savePrefs(context.chatId, userOf(context.userId), prefs => ({ asked: { ...prefs.asked, ...Object.fromEntries(late.map(x => [x.key, (prefs.asked[x.key] ?? 0) + 1])) } }))
+                    .catch(error => log.warn(`could not count a question to the bot (${error?.message ?? error})`));
+            }, 0);
+        }
         if (!state.note) return messages;
         const at = noteIndex(messages, Math.max(0, Math.round(Number(cfg.menuDepth)) || 0));
         const out = [...messages.slice(0, at), { role: 'system', content: state.note }, ...messages.slice(at)];
@@ -1339,11 +1582,24 @@ function onEnded(payload) {
 signUp.generation();
 signUp.interceptor();
 spindle.permissions?.onChanged?.(({ permission, granted }) => { if (granted && Object.hasOwn(signUp, permission)) signUp[permission](); });
+/** What the tab asks for, one after another: of two quick changes to the same field the last one stays. */
+const inLine = new Map();
+const IN_LINE_MS = 15000;
 spindle.onFrontendMessage((payload, userId) => {
-    onFrontend(payload, userId).catch(error => {
+    const before = inLine.get(userId);
+    const turn = (async () => {
+        if (before) {
+            // One that never comes back does not hold up the others for good.
+            let timer;
+            await Promise.race([before, new Promise(resolve => { timer = setTimeout(resolve, IN_LINE_MS); })]);
+            clearTimeout(timer);
+        }
+        await onFrontend(payload, userId);
+    })().catch(error => {
         log.error('could not handle a request from the tab', error);
         notice(userId, `Something went wrong: ${error?.message ?? error}`, 'error');
-    });
+    }).finally(() => { if (inLine.get(userId) === turn) inLine.delete(userId); });
+    inLine.set(userId, turn);
 });
 spindle.on('CHAT_SWITCHED', (payload, userId) => {
     sendState(userOf(userId), payload?.chatId ?? null).catch(() => {});

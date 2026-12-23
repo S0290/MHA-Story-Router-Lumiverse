@@ -1,5 +1,5 @@
 // Exercises the port's own parts on a stand-in Spindle API: reading the books ahead, the tab's requests (settings,
-// era, facts, find and pin, branches, dossiers), the note in the prompt, the carriers and entry groups, and the
+// era, facts, find and pin, what-ifs, gender swaps, dossiers), the note in the prompt, the carriers and entry groups, and the
 // drawer tab itself on a small stand-in DOM. Usage: node tests/flows.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +32,7 @@ const granted = new Set();
 const sp = { wi: null, prompt: null, front: null, on: {}, sent: [], toasts: [], meta: {}, saved: null, listCalls: 0 };
 globalThis.spindle = {
     log: { info: m => { if (process.env.VERBOSE) console.log('[port]', m); }, warn: m => console.log('[port warn]', m), error: m => console.error('[port error]', m) },
-    userStorage: { getJson: async (_p, o) => o.fallback, setJson: async (_p, v) => { sp.saved = structuredClone(v); } },
+    userStorage: { getJson: async (_p, o) => o.fallback, setJson: async (_p, v) => { const saved = structuredClone(v); if (sp.saveMs) await new Promise(r => setTimeout(r, sp.saveMs)); sp.saved = saved; } },
     chats: { get: async id => ({ id, metadata: id === 'chat-1' ? sp.meta : {} }), update: async (id, input) => { sp.meta = structuredClone(input.metadata); return { id }; }, getActive: async () => ({ id: sp.active ?? 'chat-1' }) },
     world_books: {
         list: async () => ({ data: Object.keys(lumiBooks).map(id => ({ id, name: id.replace('book-', '') })), total: Object.keys(lumiBooks).length }),
@@ -111,8 +111,9 @@ let out = await front({ type: 'hello' });
 let state = out.find(p => p.type === 'state');
 assert.ok(state && state.statusHtml.includes('mha-book'), 'status shown');
 assert.equal(state.settings.maxScenes, 5);
-assert.ok(Array.isArray(state.branches), 'branches listed');
-console.log(`status: ${state.statusHtml.length} chars of HTML, ${state.branches.length} what-if branches`);
+assert.ok(state.whatIfs.any && state.whatIfs.auto && Array.isArray(state.whatIfs.on) && state.whatIfs.add.length > 5, 'what-ifs listed by period');
+assert.deepEqual([state.swaps.lines, state.swaps.everywhere], [[], false], 'no gender swap yet');
+console.log(`status: ${state.statusHtml.length} chars of HTML, ${state.whatIfs.add.flatMap(g => g.items).length} what-ifs to add in ${state.whatIfs.add.length} groups`);
 fs.writeFileSync(path.join(here, 'status-sample.html'), `<meta charset="utf-8"><div style="font:13px sans-serif;max-width:420px">${state.statusHtml}</div>`);
 
 out = await front({ type: 'set', key: 'maxScenes', value: 99 });
@@ -157,11 +158,117 @@ assert.ok(/pinned/.test(state.statusHtml), 'the pinned scene is sent');
 await front({ type: 'unpin', uid: found.results[0].uid });
 assert.deepEqual(sp.meta.mha_story_router.pins, []);
 
-const branch = state.branches[0];
-await front({ type: 'branch', code: branch.code, on: true });
-assert.deepEqual(sp.meta.mha_story_router.branches, [branch.code]);
-await front({ type: 'branch', code: branch.code, on: false });
-assert.deepEqual(sp.meta.mha_story_router.branches, []);
+// 3a. What-ifs: added by hand and removed; one that the chat shows can be taken back and brought back.
+const mine = () => sp.meta.mha_story_router;
+const show = async () => (await front({ type: 'hello' })).find(p => p.type === 'state');
+const bot = (era, prose, cast, extra = '') => ({ id: 'b', role: 'assistant', is_user: false, is_greeting: false, swipe_id: 0, index_in_chat: 1, content: `*${prose}*\n<!-- MHA_CURRENT ${era} | Scene=none; ${extra}Cast: ${cast} -->` });
+const says = content => ({ id: 'u', role: 'user', is_user: true, is_greeting: false, swipe_id: 0, index_in_chat: 2, content });
+const hideout = [{ ...chat[0] }, says('I sit down with the League.'), bot('MHA-13', 'Mr. Compress shuffles his cards. Magne leans on the bar.', 'Mr. Compress, Magne, Shoto Todoroki'), says('*I nod to Mr. Compress and Magne.*')];
+/** What goes out for a chat: the note and the text of every book, routed or found by its own keys. */
+const goesOut = async (messages, meta = sp.meta, extra = {}) => {
+    const a = await sp.wi({ ...ctxFor(messages, meta), ...extra });
+    const p = await sp.prompt(prompt, { chatId: extra.chatId ?? 'chat-1', userId: 'user-1', generationType: extra.generationType ?? 'normal', isDryRun: extra.isDryRun ?? true });
+    return { a, text: a.mutated.map(m => m.content).join('\n'), note: Array.isArray(p) ? '' : p.messages[p.breakdown[0].messageIndex].content };
+};
+await front({ type: 'facts', text: '' });
+let g = await goesOut(hideout);
+assert.ok(/Overhaul[^.]*\barm\b|prosthetic|lost (?:his|the) left arm/i.test(g.text), 'canon: Compress has lost his arm');
+await front({ type: 'whatif', id: 'COMPRESS_ARM', do: 'add' });
+assert.deepEqual(mine().branches, ['COMPRESS_ARM']);
+g = await goesOut(hideout);
+assert.ok(!/lost (?:his|the) left arm|left arm (?:is )?(?:gone|missing)/i.test(g.text), 'and here he has not');
+assert.ok(/still has both of his own arms/.test(g.note), 'the note says so');
+state = await show();
+assert.deepEqual(state.whatIfs.on.map(x => x.id), ['COMPRESS_ARM']);
+assert.ok(!state.whatIfs.add.some(x => x.items.some(i => i.id === 'COMPRESS_ARM')), 'one that is on is not offered again');
+assert.ok(/What-ifs that hold: Mr\. Compress keeps his left arm\./.test(state.statusHtml), 'the status names it');
+await front({ type: 'whatif', id: 'COMPRESS_ARM', do: 'remove' });
+assert.deepEqual([mine().branches, mine().off], [[], []], 'one of the player\'s own is simply gone');
+await front({ type: 'facts', text: 'Magne is alive.' });
+await goesOut(hideout);
+state = await show();
+assert.deepEqual(state.whatIfs.on.map(x => x.id), ['MAGNE_ALIVE'], 'a fact switches one on');
+await front({ type: 'whatif', id: 'MAGNE_ALIVE', do: 'remove' });
+assert.deepEqual(mine().off, ['MAGNE_ALIVE'], 'and it stays off once taken back');
+await goesOut(hideout);
+state = await show();
+assert.deepEqual([state.whatIfs.on.length, state.whatIfs.off.map(x => x.id)], [0, ['MAGNE_ALIVE']]);
+await front({ type: 'whatif', id: 'MAGNE_ALIVE', do: 'undo' });
+await front({ type: 'set', key: 'autoWhatIfs', value: false });
+await goesOut(hideout);
+state = await show();
+assert.deepEqual([state.whatIfs.auto, state.whatIfs.on.length, state.whatIfs.off.length], [false, 0, 0], 'nothing switches itself on when that is off');
+await front({ type: 'set', key: 'autoWhatIfs', value: true });
+await front({ type: 'facts', text: '' });
+
+// 3a2. Gender swap: the lines of the field, in this chat or in every chat; what the chat itself says; names nobody has.
+g = await goesOut(hideout);
+assert.ok(/\bShoto\b/.test(g.text), 'canon: Shoto');
+await front({ type: 'swaps', text: 'Shoto Todoroki = Shoko\n Nobody Atall ', everywhere: false });
+assert.deepEqual(mine().swaps, ['Shoto Todoroki = Shoko', 'Nobody Atall']);
+g = await goesOut(hideout);
+assert.ok(/\bShoko\b/.test(g.text) && !/\bShoto\b/.test(g.text), 'every page that goes out calls her Shoko');
+assert.ok(/Shoko/.test(g.note), 'the note says who she is');
+state = await show();
+assert.equal(state.swaps.unknown.length, 1, 'a name that is not in the books is said to be unknown');
+assert.ok(/Shoko|female/.test(state.statusHtml), 'the status names her');
+// A lorebook of the player's own, or their own entry in one of the three books, stays as it was written.
+const written = allEntries.concat([{ id: 'own-shoto', world_book_id: 'book-mha_1_characters_progression_slim', comment: 'Ryo', content: 'Ryo loves Shoto Todoroki.', disabled: false, constant: true, extensions: {}, key: ['Ryo'], order_value: 1, group_name: '' }, { id: 'own-book', world_book_id: 'book-other', comment: 'Mine', content: 'Shoto lives next door.', disabled: false, constant: true, extensions: {}, key: [], order_value: 1, group_name: '' }]);
+g = await goesOut(hideout, sp.meta, { entries: written });
+assert.ok(!g.a.mutated.some(m => /^own/.test(m.id)) && !g.a.disabled.some(id => /^own/.test(id)), 'the player\'s own entries stay as they are');
+await front({ type: 'swaps', text: 'Shoto Todoroki = Shoko', everywhere: true });
+assert.deepEqual([mine().swaps, sp.saved.swapsEverywhere], [null, ['Shoto Todoroki = Shoko']], 'in every chat');
+g = await goesOut(hideout, {}, { chatId: 'chat-8' });
+assert.ok(/\bShoko\b/.test(g.text) && !/\bShoto\b/.test(g.text), 'and in one that has no lines of its own');
+await front({ type: 'swaps', text: 'Shoto Todoroki = Shoko', everywhere: false });
+assert.deepEqual([mine().swaps, sp.saved.swapsEverywhere], [['Shoto Todoroki = Shoko'], []], 'and back to this chat only');
+await front({ type: 'swaps', text: '', everywhere: false });
+assert.deepEqual(mine().swaps, []);
+await front({ type: 'facts', text: 'Izuku Midoriya is a girl.' });
+await goesOut(hideout);
+state = await show();
+assert.equal(state.swaps.found.length, 1, 'what the chat says of somebody is listed');
+const girl = state.swaps.found[0].id;
+await front({ type: 'swap', id: girl, do: 'remove' });
+await goesOut(hideout);
+state = await show();
+assert.deepEqual([state.swaps.found.length, state.swaps.off.map(x => x.id)], [0, [girl]], 'and can be taken back');
+await front({ type: 'swap', id: girl, do: 'undo' });
+assert.deepEqual(mine().swapsOff, []);
+await front({ type: 'facts', text: '' });
+
+// 3a3. With the routing of a book off its pages keep their own keys, and still read as the story has it.
+await front({ type: 'swaps', text: 'Shoto Todoroki = Shoko', everywhere: false });
+await front({ type: 'set', key: 'routeWorld', value: false });
+g = await goesOut(hideout);
+assert.ok(!g.a.forced.some(id => /_2_world/.test(byId.get(id).world_book_id)) && !g.a.disabled.some(id => /_2_world/.test(byId.get(id).world_book_id)), 'the world book is left to its keys');
+assert.ok(!g.a.mutated.some(m => /\bShoto\b/.test(m.content)), 'nothing turned by halves');
+await front({ type: 'set', key: 'routeWorld', value: true });
+await front({ type: 'swaps', text: '', everywhere: false });
+
+// 3a4. How often the bot was asked about something long past is counted for real replies only.
+// Two quick changes to the same field, the first still being saved: the last one stays.
+sp.saveMs = 30;
+for (const everywhere of [false, true, false]) sp.front({ type: 'swaps', text: 'Shoto Todoroki = Shoko', everywhere }, 'user-1');
+await new Promise(r => setTimeout(r, 400));
+sp.saveMs = 0;
+await front({ type: 'hello' });
+assert.deepEqual(sp.saved.swapsEverywhere, [], 'not in every chat after all');
+assert.deepEqual(mine().swaps, ['Shoto Todoroki = Shoko'], 'but in this one');
+const late = [{ ...chat[0] }, says('I join the League.'), bot('MHA-11', 'Mr. Compress takes off his hat.', 'Mr. Compress'), says('*I bow.*'), ...Array.from({ length: 4 }, () => [bot('MHA-13', 'Mr. Compress deals the cards.', 'Mr. Compress'), says('*I pick up mine.*')]).flat()];
+g = await goesOut(late);
+assert.deepEqual(mine().asked ?? {}, {}, 'a dry run counts nothing');
+await goesOut(late, sp.meta, { isDryRun: false, generationType: 'quiet' });
+await new Promise(r => setTimeout(r, 30));
+assert.deepEqual(mine().asked ?? {}, {}, 'nor does a quiet one');
+await goesOut(late, sp.meta, { isDryRun: false });
+await new Promise(r => setTimeout(r, 30));
+assert.deepEqual(Object.values(mine().asked ?? {}), [1], 'a real one does');
+await goesOut(late, sp.meta, { isDryRun: false });
+await new Promise(r => setTimeout(r, 30));
+assert.deepEqual(Object.values(mine().asked ?? {}), [2], 'once per reply');
+console.log(`asked about turning points long past: ${JSON.stringify(mine().asked)}`);
+sp.meta = { ...sp.meta, mha_story_router: { ...mine(), asked: {} } };
 
 out = await front({ type: 'dossier', name: 'Mirko' });
 const note = out.find(p => p.type === 'notice');
@@ -379,7 +486,20 @@ backendHandler(state);
 let checks = 0; let numbers = 0; let selects = 0;
 tabRoot.walk(node => { if (node.tagName === 'input' && node.attrs.type === 'checkbox') checks++; if (node.attrs.type === 'number') numbers++; if (node.tagName === 'select') selects++; });
 console.log(`tab: ${checks} checkboxes, ${numbers} number boxes, ${selects} menus, status injected (${injected.at(-1).length} chars)`);
-assert.ok(checks >= 30 && numbers >= 15 && selects === 2);
+assert.ok(checks >= 30 && numbers >= 15 && selects === 3);
+const node = id => { let hit = null; tabRoot.walk(x => { if (x.attrs.id === id) hit = x; }); return hit; };
+node('mha-swaps').value = 'Shoto Todoroki = Shoko';
+node('mha-swaps').fire('change');
+assert.deepEqual(sentToBackend.at(-1), { type: 'swaps', text: 'Shoto Todoroki = Shoko', everywhere: false, chatId: 'chat-1' });
+const offered = []; node('mha-whatif-add').walk(x => { if (x.tagName === 'option' && x.attrs.value) offered.push(x); });
+assert.ok(offered.length >= 30 && offered.some(x => x.attrs.value === 'MAGNE_ALIVE' && /Magne lives/.test(x.textContent)), 'the what-ifs to add');
+node('mha-whatif-add').value = 'MAGNE_ALIVE';
+node('mha-whatif-add').fire('change');
+assert.deepEqual(sentToBackend.at(-1), { type: 'whatif', id: 'MAGNE_ALIVE', do: 'add', chatId: 'chat-1' });
+backendHandler({ ...state, whatIfs: { ...state.whatIfs, on: [{ id: 'MAGNE_ALIVE', label: 'Magne lives (from your facts)' }] }, swaps: { ...state.swaps, found: [{ id: 'x', label: 'Izuku Midoriya is female (from your facts)' }] } });
+const removes = []; tabRoot.walk(x => { if (x.tagName === 'button' && x.textContent === 'Remove') removes.push(x); });
+for (const b of removes) b.fire('click');
+assert.deepEqual(sentToBackend.slice(-2), [{ type: 'swap', id: 'x', do: 'remove', chatId: 'chat-1' }, { type: 'whatif', id: 'MAGNE_ALIVE', do: 'remove', chatId: 'chat-1' }]);
 let maxScenesBox = null;
 tabRoot.walk(node => { if (node.attrs.id === 'mha-set-maxScenes') maxScenesBox = node; });
 assert.equal(maxScenesBox.value, '5', 'settings shown');

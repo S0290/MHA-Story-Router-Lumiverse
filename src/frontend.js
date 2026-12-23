@@ -1,6 +1,6 @@
 /**
  * MHA - Helper Bot Extension — Lumiverse (Spindle) frontend: one drawer tab with the settings, this chat's era,
- * pins, facts, what-if branches and dossier requests, and what the router picked for the last reply.
+ * pins, facts, gender swaps, what-ifs and dossier requests, and what the router picked for the last reply.
  * Everything is decided in the backend; this file only shows it and sends the changes.
  */
 
@@ -154,7 +154,7 @@ export function setup(ctx) {
     };
     // What is pressed here is meant for the chat the tab is showing, which is not always the one just opened.
     let shownChat = null;
-    const OF_THE_CHAT = new Set(['era', 'facts', 'pin', 'unpin', 'branch', 'strike', 'restore', 'dossier']);
+    const OF_THE_CHAT = new Set(['era', 'facts', 'pin', 'unpin', 'whatif', 'swaps', 'swap', 'strike', 'restore', 'dossier']);
     const send = payload => ctx.sendToBackend(shownChat && OF_THE_CHAT.has(payload.type) ? { ...payload, chatId: shownChat } : payload);
 
     const root = el('div', { class: 'mha-root' });
@@ -188,6 +188,20 @@ export function setup(ctx) {
     const factsNote = el('small', { class: 'mha-hint', style: 'margin-left:0' });
     root.appendChild(factsNote);
 
+    const SWAPS_TITLE = 'One person per line, by the name canon has. "Shoto Todoroki" alone makes him a girl, "Shoto Todoroki = Shoko" gives her another name as well, and what stands after a colon is how she looks. Works for everybody in the books, both ways. The pages are read in the right words before they go to the bot; the lorebooks themselves stay as they are. What your persona, your facts or your first messages say about somebody counts without a line here.';
+    root.appendChild(el('label', { for: 'mha-swaps', title: SWAPS_TITLE }, 'Gender swap (one person per line)'));
+    const swaps = el('textarea', { id: 'mha-swaps', rows: '2', style: 'min-height:44px', placeholder: 'Shoto Todoroki = Shoko' });
+    root.appendChild(swaps);
+    const swapsAllLabel = el('label', { class: 'mha-check', title: 'On: these lines count in every MHA chat that has none of its own. Off: in this chat only.' });
+    const swapsAll = el('input', { type: 'checkbox' });
+    swapsAllLabel.append(swapsAll, el('span', {}, 'In every chat'));
+    root.appendChild(swapsAllLabel);
+    const sendSwaps = () => send({ type: 'swaps', text: swaps.value, everywhere: swapsAll.checked });
+    swaps.addEventListener('change', sendSwaps);
+    swapsAll.addEventListener('change', sendSwaps);
+    const swapList = el('div', { class: 'mha-list' });
+    root.appendChild(swapList);
+
     const dossierRow = el('div', { class: 'mha-row' });
     const dossierInput = el('input', { type: 'text', placeholder: 'Send a dossier with the next reply: a name' });
     const dossierButton = el('button', { type: 'button' }, 'Ask');
@@ -203,11 +217,21 @@ export function setup(ctx) {
     const changedBox = el('div', { class: 'mha-list' });
     root.appendChild(changedBox);
 
-    const branchBox = el('details');
-    branchBox.appendChild(el('summary', {}, 'What-if branches'));
-    const branches = el('div', { class: 'mha-list' });
-    branchBox.appendChild(branches);
-    root.appendChild(branchBox);
+    const whatIfBox = el('details');
+    const whatIfHead = el('summary', {}, 'What-ifs');
+    whatIfBox.appendChild(whatIfHead);
+    whatIfBox.appendChild(el('small', { class: 'mha-hint', style: 'margin-left:0' }, 'Where this story has left canon for good. The pages then tell it your way, and what canon did instead stays out.'));
+    const whatIfAutoLabel = el('label', { class: 'mha-check', title: 'On: a what-if is switched on when your facts, your persona, the bot\'s notes or the scenes so far show that it holds (Magne has gone on taking part after the period in which canon has her killed). Off: only what you add here, and what the bot has written into its branch comment.' });
+    const whatIfAuto = el('input', { type: 'checkbox' });
+    whatIfAuto.addEventListener('change', () => send({ type: 'set', key: 'autoWhatIfs', value: whatIfAuto.checked }));
+    whatIfAutoLabel.append(whatIfAuto, el('span', {}, 'Switch them on when the chat shows them'));
+    whatIfBox.appendChild(whatIfAutoLabel);
+    const whatIfList = el('div', { class: 'mha-list' });
+    whatIfBox.appendChild(whatIfList);
+    const whatIfAdd = el('select', { id: 'mha-whatif-add' });
+    whatIfAdd.addEventListener('change', () => { if (whatIfAdd.value) send({ type: 'whatif', id: whatIfAdd.value, do: 'add' }); });
+    whatIfBox.appendChild(whatIfAdd);
+    root.appendChild(whatIfBox);
 
     const noticeBox = el('div');
     root.appendChild(noticeBox);
@@ -304,33 +328,47 @@ export function setup(ctx) {
             pins.appendChild(row);
         }
 
-        changedBox.textContent = '';
-        const struckRow = (text, button, message) => {
+        /** A line of a list, with a button at its end. */
+        const listRow = (box, text, button, message) => {
             const row = el('div', { class: 'mha-item' });
             row.appendChild(el('span', {}, text));
-            const b = el('button', { type: 'button' }, button);
-            b.addEventListener('click', () => send(message));
-            row.appendChild(b);
-            changedBox.appendChild(row);
+            if (button) {
+                const b = el('button', { type: 'button' }, button);
+                b.addEventListener('click', () => send(message));
+                row.appendChild(b);
+            }
+            box.appendChild(row);
         };
+
+        if (document.activeElement !== swaps) swaps.value = (s.swaps?.lines ?? []).join('\n');
+        swapsAll.checked = !!s.swaps?.everywhere;
+        swapList.textContent = '';
+        for (const x of s.swaps?.found ?? []) listRow(swapList, x.label, 'Remove', { type: 'swap', id: x.id, do: 'remove' });
+        for (const text of s.swaps?.unknown ?? []) listRow(swapList, text);
+        for (const x of s.swaps?.off ?? []) listRow(swapList, x.label, 'Undo', { type: 'swap', id: x.id, do: 'undo' });
+
+        changedBox.textContent = '';
+        const struckRow = (text, button, message) => listRow(changedBox, text, button, message);
         if (s.played) struckRow(s.played.label, 'Not right', { type: 'strike', key: s.played.key });
         if (s.changed?.length) changedBox.appendChild(el('b', {}, `Changed in this story (${s.changed.length}), as the bot has noted it`));
         for (const c of s.changed ?? []) struckRow(c.label, 'Strike out', { type: 'strike', key: c.key });
         if (s.struck) struckRow(`${s.struck} struck out`, 'Restore', { type: 'restore' });
 
-        branches.textContent = '';
-        if (!s.branches) {
-            branches.appendChild(el('small', {}, 'The story book has no what-if entries loaded yet.'));
-        } else {
-            for (const b of s.branches) {
-                const label = el('label', { class: 'mha-check' });
-                const box = el('input', { type: 'checkbox' });
-                box.checked = !!b.on;
-                box.addEventListener('change', () => send({ type: 'branch', code: b.code, on: box.checked }));
-                label.append(box, el('span', {}, b.label));
-                branches.appendChild(label);
-            }
+        const w = s.whatIfs ?? { any: false, auto: true, on: [], off: [], add: [] };
+        whatIfHead.textContent = w.on.length ? `What-ifs (${w.on.length})` : 'What-ifs';
+        whatIfAuto.checked = !!w.auto;
+        whatIfList.textContent = '';
+        for (const x of w.on) listRow(whatIfList, x.label, 'Remove', { type: 'whatif', id: x.id, do: 'remove' });
+        for (const x of w.off) listRow(whatIfList, x.label, 'Undo', { type: 'whatif', id: x.id, do: 'undo' });
+        if (!w.any) whatIfList.appendChild(el('small', {}, 'No MHA lorebook with what-if pages has been read yet.'));
+        whatIfAdd.textContent = '';
+        whatIfAdd.appendChild(el('option', { value: '' }, w.any ? 'Add a what-if…' : 'Nothing to add yet'));
+        for (const g of w.add) {
+            const group = el('optgroup', { label: g.label });
+            for (const x of g.items) group.appendChild(el('option', { value: x.id }, x.title));
+            whatIfAdd.appendChild(group);
         }
+        whatIfAdd.value = '';
         showStatus(s.statusHtml ?? '');
         version.textContent = `Router ${s.routerVersion ?? ''} · Lumiverse port ${s.version ?? ''}`;
     };
