@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.3.0. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.4.0. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 'use strict';
 // ---- lib/core.js ----
 const __mha_core = (() => {
@@ -212,6 +212,17 @@ const TOKEN_LABEL_VALUES = new Set([
     ...Object.values(ALIASES).map(name => TOKEN_LABELS[name] ?? name[0].toUpperCase() + name.slice(1)),
 ]);
 const WORD = /[A-Za-z0-9]+/g;
+const MARKED_LETTERS = /[\u00c0-\u024f\u1e00-\u1eff]/g;
+/**
+ * The text with plain letters: "Kyōka Jirō" is Kyoka Jiro, "Café" is Cafe and "Pop☆Step" is Pop Step. The books write
+ * most names plain, players and bots do not always. Used wherever the chat is compared with the books, on both sides;
+ * nothing that is sent goes through it. Every letter stays one letter, so places in the text stay where they are.
+ */
+function plainLetters(text) {
+    const s = String(text ?? '');
+    if (!/[\u00c0-\u024f\u0300-\u036f\u1e00-\u1eff☆★]/.test(s)) return s;
+    return s.replace(/([A-Za-z])[\u0300-\u036f]+/g, '$1').replace(MARKED_LETTERS, c => c.normalize('NFD')[0]).replace(/[☆★]/g, ' ');
+}
 const SENTENCE_BREAK = /[.!?:;\n[\]()|—]|--/;
 
 /** Names the tokenizer produces itself; these always count as proper nouns. */
@@ -229,7 +240,7 @@ const ALWAYS_PROPER = new Set([
  * lower case; `word`: a readable form for the status panel
  */
 function analyse(text) {
-    let s = String(text ?? '').replace(/[‘’`]/g, '\'');
+    let s = plainLetters(text).replace(/[‘’`]/g, '\'');
     for (const [re, rep] of PHRASES_ANY_CASE) s = s.replace(re, rep);
     s = s.replace(/'s\b/gi, ' ').replace(/(\w)'(\w)/g, '$1$2');
     const out = [];
@@ -253,6 +264,98 @@ function analyse(text) {
     }
     return out;
 }
+
+/**
+ * What stands for this world however it is written: the title in its usual spellings and slips ("my-hero-academia" as a
+ * tag, "Hero Academy"), the places, and names no other story is likely to have. The first few are found inside longer
+ * words too ("KatsukiBakugo", "the Todorokis", "Bakugos Schwester").
+ */
+const RE_THIS_WORLD = /hero[\s_-]*ac+ad[aei]m|boku[\s_-]*no[\s_-]*hero|izuku|midoriya|bakugo|todoroki|uraraka|ochac?[ck]o|shigaraki|yaoyorozu|(?<![a-z])(?:(?:mha|bnha)(?:rpg|rp|ocs?|au|verse)?|my hero (?:rpg?|roleplay|ocs?|fic|au)|shiketsu|ketsubutsu|heights alliance|hero licen[sc]e|humarise|otheon|lemillion|suneater|chargebolt|kamui woods|wild wild pussycats|froppy|tentacole|musutafu|naruhata|quirkless|plus ultra|class[ -]?1-?[ab]|u\.a\. (?:high|academy)|ua (?:high|academy|students?|school|campus|teachers?|dorms?|entrance)|yuu?ei|hero(?:ics)? course|pro[- ]heroe?s?|league of villains|(?:paranormal|meta) liberation|hassaikai|nomu|kacchan|aizawa|eraser ?head|present mic|toshinori|tokoyami|kirishima|kaminari|ashido|mineta|jirou? kyouka|kyouka jirou?|kyoka jiro|tsuyu asui|asui tsuyu|tenya iida|iida tenya|mirio|togata|amajiki|nejire|shinsou?|monoma|tetsutetsu|himiko toga|toga himiko|dabi|kurogiri|gigantomachia|re-destro|bubaigawara|kai chisaki|chisaki kai|usagiyama|mirko|jeanist|edgeshot|nighteye|fat ?gum|gang orca|nezu|star and stripe|lady nagant|gran torino|m(?:oun)?t\.? lady|recovery girl|vlad king|cementoss|knuckleduster|haimawari|uravity|dynamight|all-?might)s?(?![a-z])/i;
+/** The title and the best-known names in other scripts and languages. */
+const RE_THIS_WORLD_ABROAD = /ヒーローアカデミア|ヒロアカ|雄英|緑谷|爆豪|轟焦凍|麗日お茶子|死柄木|オールマイト|히어로\s*아카데미아|나히아|미도리야|바쿠고|토도로키|시가라키|올마이트|英雄[学學]院|[绿綠]谷出久|геройск\S+\s+академ|геройськ\S+\s+академ|академи\S+\s+геро[еї]в|мидори[яеию]|мідорі[яї]|бакуго|изуку|ізуку|тодороки|шигараки|урарака|academia de hero[ei]s/i;
+/** Names that do only as they are written here: "all might be lost" is not All Might, hawks circle, and Zelda has a Deku Tree. */
+const RE_THIS_WORLD_AS_WRITTEN = /(?<![A-Za-z]|[A-Za-z]\.)U\.A\b(?!\.?[A-Z]\b)|\bRed Riot\b|\bEarphone Jack\b|\bAll Might\b|\bALL MIGHT\b(?! (?:BE|HAVE|AS)\b)/;
+/** Names that may turn up elsewhere too, but hardly do: in 202 chats with other bots a "UA" stood in none and one of these names in three. */
+const RE_THIS_WORLD_LIKELY = /\bOne [Ff]or All\b|\bAll [Ff]or One\b|\bHawks\b(?! (?:circle|circled|fly|flew|soar|soared|wheel|wheeled|glide|hunt|nest|scream|above|over|and|are|were|have)\b)|\b(?:Deku|DEKU)\b(?! (?:Tree|Shield|Nut|Stick|Baba|Scrub|Link|Leaf|Mask|Palace|Princess|Sprout)s?\b)|\bEndeavor\b(?! (?:to|of)\b)|(?<![A-Za-z'’])[a-z]+ Endeavors\b(?! (?:to|of)\b)|\bEndeavors (?!(?:to|of|and|or|in|with|for|are|were|have|include|such|that|which|as|at|on|like|will|can)\b)[A-Za-z]|\bSymbol of Peace\b|\bIngenium\b|\bCreati\b|\bToga\b[\s\S]{0,200}\b(?:blood|knife|knives|villains?|League)\b|\bkatsuki\b|\bdeku\b(?! (?:tree|shield|nut|stick|baba|scrub|link|leaf|mask|palace|princess|sprout)s?\b)|(?<!\b(?:we|you|they|it|that|this|these|those) )\ball might(?:['’]?s)?\b(?!\s+(?!(?:is|was|has|and|when|who|in|at|on|to|from|with|(?!as\b|always\b|sometimes\b|perhaps\b)[a-z]+[^s\W]s)\b)[a-z])|(?<!, ?)\bUA\b(?![- ]?\d)|\b(?:at|to|into|in|inside|outside|from|for|of|enter|attend) (?:ua|u\.a)\b(?![-@\d]|\.\w)|\b(?:himiko|kyou?ka|iida|hagakure|ojiro|natsuo|fuyumi|tou?ya|hatsume|shou?to|tomura|eijirou?|tsuyu|denki|fumikage|mashirao|keigo)(?:['’]?s)?\b|\b(?:Izuku|Ochac?[ck]o|Himiko|Momo|Kyou?ka|Hanta|Sero|Iida|Hagakure|Ojiro|Shou?ji|Koda|Natsuo|Fuyumi|Tou?ya|Itsuka|Setsuna|Ibara|Tamaki|Hatsume|Hosu|Katsuki|Shou?to|Tomura|Eijirou?|Tsuyu|Denki|Fumikage|Tenya|Mashirao|Keigo)\b/;
+/**
+ * "Quirk": the word for a power here. In those 202 chats the singular stood in none; what is left out is what a face does
+ * ("a quirk of his lips", "her brows quirk up"). "Quirks" heads many a list of habits, so it counts beside heroes or villains,
+ * as a name in the middle of a sentence ("in a world with Quirks") or where it is said to be a power.
+ */
+const RE_QUIRK = /(?<!\b(?:lips?|mouth|brows?|eyebrows?|smile) )\bquirk\b(?! of (?:his|her|their|my|your|the|an?) (?:lips?|mouth|brows?|eyebrows?)\b)(?! (?:up|upwards?|an? (?:eye)?brow)\b)/i;
+const HABITS = '\\b(?:Personality|Character|Behaviou?r(?:al|s)?|Speech|Physical|Habits?|Traits?|Mannerisms?|Flaws?|Likes|Dislikes|Hobb(?:y|ies)|Accent|Tics|Kinks?|Peeves|Facts|Preferences|Appearance|Unique|Little|Weird|Odd|Cute|Funny|Strange|Endearing|Notable|Random|Minor)\\b';
+/** "Quirks" as a name inside a sentence ("Without Quirks, you are nobody"), not in a heading about habits ("Personality Quirks and Habits"). */
+const RE_QUIRKS_NAMED = new RegExp('[a-z,%] ["“]?Quirks\\b(?!["”*]*\\s*(?:[:=([\\n–—-]|$))(?<!' + HABITS + '[^.:\\n]{0,40}Quirks)(?![^.:\\n]{0,40}' + HABITS + ')');
+const HERO_WORLD = String.raw`\b(?:heroes|villains?|pro[- ]?hero|hero (?:agency|school|student|training|society)|(?:number|no\.?) ?(?:one|1) hero|sidekick)\b`;
+const RE_QUIRKS = new RegExp(String.raw`\bquirks\b(?! (?:up|an? |his|her|their)\b)[\s\S]{0,150}${HERO_WORLD}|${HERO_WORLD}[\s\S]{0,150}\bquirks\b|\bborn with (?:\w+ )?quirks\b|\b(?:powers?|abilit(?:y|ies))\b,? (?:\w+ )?(?:called|known as|named) [\"“']?quirks\b`, 'i');
+/** Each of these alone is found in other stories as well; two different ones together are a sign. */
+const WEAK_SIGNS = /\b(?:Toga|Overhaul|Endeavor|Eri|Hero Killer|(?<=[a-z,] )(?:Twice|Stain))\b/g;
+/**
+ * Whether a text shows that a story is set in My Hero Academia. Generous on purpose: taking another chat for one of
+ * this world only leaves things as they were, while the reverse would keep the books out of a story that needs them.
+ * @param {string} text
+ * @param {boolean} [clearOnly] Only the title and names no other story has: for looking through a whole long chat, where
+ *   a single "Hawks" somewhere would otherwise decide
+ */
+function showsThisWorld(text, clearOnly = false) {
+    const s = plainLetters(String(text ?? '').normalize('NFC'));
+    if (RE_THIS_WORLD.test(s) || RE_THIS_WORLD_ABROAD.test(s) || RE_THIS_WORLD_AS_WRITTEN.test(s)) return true;
+    if (clearOnly) return false;
+    return RE_THIS_WORLD_LIKELY.test(s) || RE_QUIRKS_NAMED.test(s) || RE_QUIRK.test(s) || RE_QUIRKS.test(s) || new Set(s.match(WEAK_SIGNS) ?? []).size > 1;
+}
+
+/** Words hardly any English text of some length does without, and hardly any other language has. */
+const ENGLISH = new Set(('the and of with you your yours his her hers my that these those this are for she it its they them their from have what which who whose when where how why here there not but him our some would could should were being very too much many more never always about because'
+    + ' into onto out down off away around through toward towards behind near then than until while though again soon already almost maybe only please thanks ll didn doesn wasn isn aren couldn wouldn shouldn wanna gonna gotta cant didnt ive idk'
+    + ' does did goes going gone went gets getting got make makes making made takes took saw seen looking looked says said tell tells told asked know knows knew think thinks thought wants wanted need needs keep keeps kept gives finds found feels felt leaves sits sitting standing stood walk walks walking walked runs running turns turned holding opens opened wait waits waiting grabs pulls pushes try tries trying helps hear hears heard nod nods shrug shrugs sigh sighs laughs raise raises reaches watches wake wakes sleeps eats drinks buy buys draw draws throw throws picks talk talks writes'
+    + ' something nothing anything everything someone anyone nobody everyone today tonight tomorrow yesterday morning evening hours weeks two three five seven eight early good').split(' '));
+/** Small English words that other languages have too: two of them say English only where nothing says otherwise ("I go on."). */
+const SMALL = new Set('i a an in on is to at up me no so as or if all go can be do am by us we he just will was has had get let one'.split(' '));
+/** What a mere list is made of, where all of those may be missing: "Tall, dark hair. Quiet." One alone may be part of a hero's name in any language. */
+const TRAITS = new Set(('hair haired eyes eyed year years old young tall short height weight likes loves hates dislikes works lives wears wearing plays carries speaks owns girl boy woman female guy kid kids friend friends brother sister mother father brown quiet shy smart funny lazy brave calm clumsy clothes glasses job he'
+    + ' personality hobbies skills night day room house door money food coffee street town city car big small little cold hot loud dark black white blue green red grey gray tired happy nice great open run start stop play drink hands head face voice').split(' '));
+/**
+ * Little words of other languages, and what a description there is made of ("Haare: braun"), for a text too short to go by
+ * missing English ones: "When I was a child, Manami lived next door", "Pirate. Eyepatch. Parrot named Biscuit. Loud."
+ */
+const ABROAD = new Set(('ich und ist der das ein eine mit nicht sie je suis est les une dans mon mes et soy los una quiero ser es que como con eu sou uma com quero meu minha é io sono il che di mio jestem jest się nie moja chcę moje je být ik een het mijn wil jag är och min vill minun olen ja haluan én lenni ben bir ve aku saya dan yang ingin tôi là muốn și vreau să ako ang sa'
+    + ' jahre haare haar augen eigenart klasse ans nom taille caractère cheveux yeux fille años edad nombre pelo cabello ojos anos idade nome cabelo olhos anni capelli occhi ragazza lat wiek oczy klasa jaar leeftijd naam ogen meisje år namn navn hår ögon klass nimi ikä hiukset haj szem vlasy oči yaş saç göz tahun nama umur usia rambut kelas nume ani ochi godina kosa oči').split(' '));
+/**
+ * Whether a text is plainly not in English. The names of this world are written in many ways then ("Академия героев",
+ * "sa particularité"), and whether they are missing cannot be told.
+ * @param {string} text
+ * @param {boolean} [short] For a few words, or a persona that may be a mere list of them: asks for two of another language
+ */
+function isNotEnglish(text, short = false) {
+    const s = stripMarkup(String(text ?? '').slice(0, 60000)).normalize('NFC');
+    const written = s.match(/\p{L}+/gu) ?? [], words = written.map(w => w.toLowerCase());
+    const letters = words.join('');
+    if (letters.replace(/\p{Script=Latin}/gu, '').length * 4 > letters.length) return true;
+    if (words.filter(w => ENGLISH.has(w)).length >= words.length * 0.04) return false;
+    // A letter English does not have counts in small letters only: Zoë and Kyōko are names.
+    const abroad = words.filter((w, i) => ABROAD.has(w) || (/[^a-z]/.test(w) && /^\p{Ll}/u.test(written[i])));
+    if (short) return new Set(abroad).size > 1;
+    if (words.length < 8 || (!abroad.length && new Set(words.filter(w => SMALL.has(w))).size > 1)) return false;
+    // An English list of traits, unless there is more of another language in it than of English.
+    const traits = words.filter(w => TRAITS.has(w));
+    return new Set(traits).size < 2 || abroad.length >= traits.length;
+}
+
+/** Whether a player has said too little yet to go by its language: "Hello!" */
+const isFewWords = text => (stripMarkup(text).match(/\p{L}+/gu) ?? []).length < 8;
+
+/**
+ * Whether so little has been said, on the card and in the chat, that a missing sign means nothing. "i wake up late for my
+ * first day" to a card of two lines may be any world. In 163 chats with other bots there were 7,800 characters or more to go by
+ * at the first message already.
+ * @param {string[]} texts
+ */
+function isTooLittle(texts) {
+    let said = 0;
+    return !texts.some(x => (said += stripMarkup(x).length) >= 4000);
+}
+/** Goes in front of the note as long as that is so. A model that takes it for granted would write the MHA_CURRENT comment, and the chat would count as one of this world for good. */
+const NOT_SURE_NOTE = '[Nothing here says yet that this story is set in My Hero Academia. If it is set in another world, or in the ordinary one, leave the pages on My Hero Academia and the rest of this note aside, and write no MHA_CURRENT comment.]';
 
 /** Removes trackers, comments, tags and code so only narration and dialogue are compared. */
 function stripMarkup(text) {
@@ -342,27 +445,42 @@ function parseSceneChoice(rest) {
     if (!m) return null;
     // The value ends at a comma or at "Cast:" when the bot left the semicolon out.
     const raw = m[1].split(/\bCast\s*:/i)[0].split(',')[0].trim();
-    const code = /(\d{1,2})\s*[.:·]\s*(\d{1,2})(?!\d)/.exec(raw);
+    const code = /(\d{1,3})\s*[.:·]\s*(\d{1,2})(?!\d)/.exec(raw);
     if (code) return { raw, code: `${pad2(code[1])}.${pad2(code[2])}`, none: false };
     return { raw, code: null, none: /^(?:none|no|null|n\/?a|original|free\s*play|off[- ]?canon|[-—]*)$/i.test(raw) };
 }
 
 /**
+ * Chapters from this number on are side stories: a visit from another school, a match against another agency. They
+ * can be played or left out, and have no place in the order of the period. One comes up when the player asks for it or
+ * the story reaches its place; from its first scene its own scenes follow, and after the last one the story goes on
+ * where it had left off.
+ * From `SHARED_FROM` up the number is the same in the whole book, and the side story can be played in several periods: a
+ * Team-Up Mission has no fixed day. It is offered at its place in one of them, and in the others when asked for.
+ */
+const SIDE_FROM = 90;
+const SHARED_FROM = 100;
+const isSide = doc => doc.chapter >= SIDE_FROM;
+
+/**
  * How far the bot has taken the story inside an era, read from every routing comment in the chat: the highest
- * chapter it has named with a Scene code. Scenes it named in other eras do not count.
+ * chapter it has named with a Scene code. Scenes it named in other eras do not count, and a scene of a side story
+ * says nothing about how far the period has got: it is the latest scene, never the furthest.
  * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
  * @param {string|null} era The current era
- * @returns {{chapter: number, code: string|null, named: number, furthest: string|null, played: string[], latest: string|null, originals: number, streak: number}|null}
+ * @returns {{chapter: number, code: string|null, named: number, furthest: string|null, played: string[], latest: string|null, originals: number, streak: number, shared: number[]}|null}
  *   `furthest` is the code named in this era that lies furthest on in the book, `played` every code named in
  *   it in the order they were first named, `latest` the one named most recently, `originals` how many replies
  *   in this era answered the menu with no scene of the book, `streak` how many replies in a row up to the
- *   newest did so, whatever their era. null when no routing comment in
+ *   newest did so, whatever their era, `shared` the side stories without a fixed period that have been begun in any
+ *   era. null when no routing comment in
  *   the chat has a Scene field, which means the bot is not using the scene menu and nothing can be said about
  *   progress
  */
 function readProgress(messages, era) {
     let chapter = 0, code = null, named = 0, usesMenu = false, furthest = null, furthestAt = -1, latest = null, originals = 0, streak = 0;
     const played = [];
+    const shared = new Set();
     for (const m of messages ?? []) {
         if (!m || m.is_user) continue;
         const mes = String(m.mes ?? '');
@@ -373,6 +491,7 @@ function readProgress(messages, era) {
         usesMenu = true;
         // How many replies in a row, up to the newest and whatever their era, named no scene of the book.
         streak = choice.code ? 0 : streak + 1;
+        if (choice.code && Number(choice.code.split('.')[0]) >= SHARED_FROM) shared.add(Number(choice.code.split('.')[0]));
         if (normalizeEra(current[1]) !== era) continue;
         // A reply in this era that answered the menu with no scene of the book: Scene=none.
         if (!choice.code) {
@@ -383,6 +502,7 @@ function readProgress(messages, era) {
         if (!played.includes(choice.code)) played.push(choice.code);
         latest = choice.code;
         const [ch, pos] = choice.code.split('.').map(Number);
+        if (ch >= SIDE_FROM) continue;
         if (ch * 100 + pos > furthestAt) {
             furthestAt = ch * 100 + pos;
             furthest = choice.code;
@@ -392,7 +512,148 @@ function readProgress(messages, era) {
             code = choice.code;
         }
     }
-    return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak } : null;
+    return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak, shared: [...shared] } : null;
+}
+
+/** How many changes are kept in front of the bot, and how long one may be. */
+const CHANGES_LIMIT = Object.freeze({ lines: 30, chars: 220, player: 900 });
+const RE_CHANGED = /\bChanged\s*[:=]\s*/gi;
+const RE_HAPPENED = /\bHappened\s*[:=]\s*/gi;
+const RE_PLAYER = /\bPlayer\s*[:=]\s*/i;
+const RE_UNCHANGED = /^(?:back to (?:normal|canon)|as in canon|none|nothing|no change|cleared)\b[^a-z]*$/i;
+
+/**
+ * The "Changed" field of a routing comment: "Changed: Gran Torino (chest decayed, cannot fight), Victor (U.S.J.) (free)".
+ * The last bracket behind a name is what is true of that person; brackets before it belong to the name.
+ * @param {string} body What follows the era in the comment
+ * @returns {{name: string, text: string}[]} `text` is empty for someone who is back to normal
+ */
+function parseChanged(body) {
+    return readField(body, RE_CHANGED).map(x => ({ name: x.name, text: RE_UNCHANGED.test(x.text) ? '' : x.text }));
+}
+
+/**
+ * The "Happened" field: the bot's answer to whether a turning point of canon took place in this story,
+ * "Happened: Gran Torino (yes)" or "Happened: Gran Torino (no, he came away unhurt)".
+ * @param {string} body What follows the era in the comment
+ * @returns {{name: string, yes: boolean, text: string}[]}
+ */
+function parseHappened(body) {
+    const out = [];
+    for (const x of readField(body, RE_HAPPENED)) {
+        const m = /^(yes|no|not?\b|it did(?: not|n[’']t)?|did(?: not|n[’']t) happen)\b[\s,.;:–—-]*(.*)$/i.exec(x.text);
+        if (m) out.push({ name: x.name, yes: /^(?:yes|it did)$/i.test(m[1]), text: m[2].trim() });
+    }
+    return out;
+}
+
+/**
+ * The "Player" field: whom the player plays, as the bot reads it from the persona, the chat and the player's facts,
+ * "Player: Canon Name (what is different)", "Player: Izuku Midoriya (as in canon)" or
+ * "Player: own character".
+ * @param {string} body What follows the era in the comment
+ * @returns {{name: string, text: string}|null} `text` is empty when nothing stands behind the name
+ */
+function parsePlayer(body) {
+    const source = String(body ?? '');
+    const start = RE_PLAYER.exec(source);
+    if (!start) return null;
+    // Up to the next field of the comment. The answer itself may hold semicolons, inside brackets or without any.
+    let end = start.index + start[0].length, depth = 0;
+    for (; end < source.length; end++) {
+        if (source[end] === '(') depth++;
+        else if (source[end] === ')') depth = Math.max(0, depth - 1);
+        else if (source[end] === ';' && (!depth || !source.slice(end).includes(')')) && /^;\s*(?:(?:Cast|Changed|Happened|Scene)\s*[:=]|[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2})/i.test(source.slice(end))) break;
+    }
+    const said = source.slice(start.index + start[0].length, end).replace(/\s*-{2,}\s*$/, '').replace(/\s+/g, ' ').replace(/[\s;,.]+$/, '').trim();
+    // "Name (what is different)", or with a comma, a dash or a colon in place of the bracket.
+    const m = /^([^(,;:–—]{2,}?)\s*(?:\((.*?)\)?|(?:[,;:–—]|\s-\s)\s*(.+))?$/.exec(said);
+    return m ? { name: m[1].trim(), text: (m[2] ?? m[3] ?? '').trim().slice(0, CHANGES_LIMIT.player) } : null;
+}
+
+function readField(body, field) {
+    const out = [];
+    const source = String(body ?? '');
+    for (const start of source.matchAll(field)) {
+        let i = start.index + start[0].length;
+        while (i < source.length) {
+            const rest = source.slice(i);
+            // The next field of the comment: Cast, another Changed, or somebody's state code.
+            if (/^[\s;,|]*(?:Cast|Changed|Happened|Player|Scene)\s*[:=]/i.test(rest) || /^[\s;,|]*[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2}/.test(rest)) break;
+            const head = /^[\s;,|]*(?:and\s+)?([^;,|()]{2,60}?)\s*(?=\()/.exec(rest);
+            if (!head) {
+                // Written with a dash or a colon instead of brackets.
+                const plain = /^[\s;,|]*([^;,|():–—]{2,60}?)\s*(?:\s[-–—]\s|[:=–—])\s*([^;|]{2,300})/.exec(rest);
+                // Or as a sentence: "Gran Torino has a Decay wound over his chest".
+                const sentence = plain ? null : /^[\s;,|]*((?:\p{Lu}[\p{L}\p{M}\p{N}_.'’☆★-]*|\/)(?:\s+(?:\p{Lu}[\p{L}\p{M}\p{N}_.'’☆★-]*|\/))*)\s+([a-z][^;|]{2,300})/u.exec(rest);
+                const found = plain ?? sentence;
+                if (found) out.push({ name: found[1].trim(), text: found[2].trim() });
+                break;
+            }
+            let at = i + head[0].length;
+            const groups = [];
+            while (source[at] === '(') {
+                let depth = 0, end = at;
+                for (; end < source.length; end++) {
+                    if (source[end] === '(') depth++;
+                    else if (source[end] === ')' && --depth === 0) break;
+                }
+                groups.push(source.slice(at + 1, end).trim());
+                at = end + 1;
+                while (source[at] === ' ' && source.slice(at).trimStart()[0] === '(') at++;
+            }
+            const text = groups.pop() ?? '';
+            out.push({ name: [head[1].trim(), ...groups.map(g => `(${g})`)].join(' '), text });
+            i = at;
+        }
+    }
+    return out.map(x => ({ name: x.name, text: x.text.replace(/\s+/g, ' ').trim().slice(0, CHANGES_LIMIT.chars) })).filter(x => /[a-z\u3040-\u9fff]/i.test(x.name));
+}
+
+/**
+ * What this story has changed about people, as the bot has noted it over the whole chat, and every state code it has
+ * ever given anyone. A later note about the same person replaces the earlier one (characters.js knows which names
+ * are the same person). Both come from the messages themselves, so a deleted or swiped reply takes its note along.
+ * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
+ * @returns {{notes: {name: string, text: string, era: string|null, at: number, given: {names: string[], code: string}[]}[], codes: {names: string[], code: string, era: string|null, first: number, last: number}[],
+ *   answers: {name: string, yes: boolean, text: string, era: string|null, at: number}[], replies: {era: string|null, names: string[]}[]}}
+ *   `replies` is every reply with its period and the people in it; `first` and `last` are the oldest and the newest message
+ *   that give the code. `players` is whom the player plays (see parsePlayer), with the name the player wrote under then
+ */
+function readChanges(messages) {
+    const notes = [], codes = [], seen = new Map(), answers = [], replies = [], players = [];
+    let speaker = null;
+    (messages ?? []).forEach((m, i) => {
+        if (m?.is_user) speaker = m.name ?? null;
+        if (!m || m.is_user) return;
+        const mes = String(m.mes ?? '');
+        const current = mes.includes('MHA_CURRENT') ? lastMatch(RE_CURRENT, mes) : null;
+        if (!current) return;
+        const era = normalizeEra(current[1]), body = current[2] ?? '';
+        const given = [];
+        for (const part of body.split(/Cast:/i)[0].split(/[;,|]/)) {
+            const c = /^\s*([^=]{2,80}?)\s*=\s*([A-Z]{1,4}\d{2}[A-Z]{0,5})\b/.exec(part);
+            if (!c) continue;
+            given.push({ names: c[1].split('/').map(x => x.trim()).filter(Boolean), code: c[2] });
+            const before = seen.get(`${c[1]}|${c[2]}`);
+            if (before) {
+                before.last = i;
+                continue;
+            }
+            const entry = { ...given.at(-1), era, first: i, last: i };
+            seen.set(`${c[1]}|${c[2]}`, entry);
+            codes.push(entry);
+        }
+        // The codes given in the same reply stay with the note: one that only spells out a power that came early
+        // takes nobody off course.
+        for (const note of parseChanged(body)) notes.push({ ...note, era, at: i, given });
+        for (const answer of parseHappened(body)) answers.push({ ...answer, era, at: i });
+        const player = parsePlayer(body);
+        if (player) players.push({ ...player, era, at: i, speaker });
+        const cast = (/Cast:\s*([^;>]*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(x => x.trim()).filter(Boolean);
+        replies.push({ era, names: [...cast.flatMap(x => [x, x.replace(/\s*\([^)]*\)/g, '')]), ...given.flatMap(g => g.names)] });
+    });
+    return { notes, codes, answers, replies, players };
 }
 
 /**
@@ -427,6 +688,9 @@ function splitSceneLine(value) {
 
 const RECENCY = [1.0, 0.9, 0.5, 0.4, 0.3, 0.25, 0.2, 0.2, 0.15, 0.15];
 
+/** How many messages back the latest reply with a HUD or a routing comment is looked for. */
+const HUD_BACK = 40;
+
 /**
  * Works out where the story currently is from the visible chat.
  * @param {{mes: string, is_user?: boolean}[]} messages Visible messages, oldest first
@@ -443,6 +707,7 @@ function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
         cast: [], branches: [],
         /** Those of the cast the bot marked as talking from elsewhere: "Ochaco Uraraka (on the phone)". */
         castRemote: [],
+        castFull: [],
         assignments: [],
         castCarried: false,
         /** @type {{raw: string, code: string|null, none: boolean, era: string|null, age: number}|null} The bot's scene choice */
@@ -453,10 +718,13 @@ function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
         segments: [],
     };
     if (!Array.isArray(messages) || !messages.length) return state;
+    // Nothing below looks further back than this.
+    const readFrom = messages.length - Math.max(HUD_BACK, readDepth);
+    messages = messages.map((m, i) => (m && i >= readFrom ? { ...m, mes: plainLetters(m.mes) } : m));
 
     const newest = messages[messages.length - 1];
     let lastBot = null;
-    for (let i = messages.length - 1; i >= 0 && i >= messages.length - 40; i--) {
+    for (let i = messages.length - 1; i >= 0 && i >= messages.length - HUD_BACK; i--) {
         if (!messages[i].is_user && (RE_HUD_HEAD.test(messages[i].mes ?? '') || /MHA_CURRENT/.test(messages[i].mes ?? ''))) {
             lastBot = messages[i];
             break;
@@ -519,6 +787,9 @@ function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
             // scene menu allows it for visions and echoes). The name is what counts, and a comma inside the note
             // must not split it into two names.
             if (cast) for (const m of cast[1].matchAll(/([^,()[\]]+?)\s*[([]([^)\]]*)/g)) if (RE_REMOTE_NOTE.test(m[2])) state.castRemote.push(m[1].trim());
+            // Some people are only told apart by their bracket ("Victor (U.S.J.)", "Red (PLF adviser)"). The whole label is
+            // kept beside the short one; the characters book knows which of the two is a name.
+            if (cast) for (const m of cast[1].matchAll(/([^,()[\]]+?)\s*(\([^)]*\))/g)) state.castFull.push({ name: m[1].trim(), full: `${m[1].trim()} ${m[2]}` });
             if (cast) state.cast = cast[1].replace(/\([^)]*\)?|\[[^\]]*\]?/g, '').split(',').map(x => x.trim()).filter(Boolean);
             // Progression states the bot has assigned, e.g. "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07".
             // The card asks for semicolons between them; in practice the bot also uses commas.
@@ -1077,7 +1348,8 @@ function buildIndex(entries) {
         const meta = e.meta ?? {};
         const dossier = meta.dossier ?? {};
         const title = titleOf(e.comment);
-        const past = isPastPeriod(meta.era);
+        // Neither the years long before the story nor the side stories have a say in how rare a word is.
+        const past = isPastPeriod(meta.era) || Number(dossier.chapter ?? 0) >= SIDE_FROM;
         const seenIn = past ? pastWritten : written;
         const doc = {
             uid: e.uid,
@@ -1097,6 +1369,16 @@ function buildIndex(entries) {
             /** Chapter and position as the titles show them, e.g. "05.02": how the bot names a scene. */
             code: `${pad2(dossier.chapter ?? 0)}.${pad2(dossier.position ?? 0)}`,
             opens: dossier.opens ?? null,
+            // The scene of the period a side story comes after, where nothing else says how far the story has got.
+            after: dossier.after ?? null,
+            // Where it tells some of the next scenes in full, the last of them: the story goes on after that one.
+            until: dossier.until ?? null,
+            // What a player says who wants that side story by name ("Isami Academy"), and what may point to it ("zombie").
+            asks: Array.isArray(dossier.asks) ? dossier.asks : [],
+            hints: Array.isArray(dossier.hints) ? dossier.hints : [],
+            // What asks for any side story of its kind ("Team-Up Mission"), and the other periods it can be played in.
+            kin: Array.isArray(dossier.kin) ? dossier.kin : [],
+            also: Array.isArray(dossier.also) ? dossier.also : [],
             title,
             chapterTitle: dossier.title ?? '',
             chars: String(e.content ?? '').length,
@@ -1147,6 +1429,11 @@ function buildIndex(entries) {
             else eraIndex.docs.push(doc);
         }
     }
+    // A side story without a fixed period stands in each of its periods. Away from home it has no place of its own.
+    for (const doc of docs.values()) {
+        if (doc.chapter < SHARED_FROM) continue;
+        for (const era of doc.also) if (era !== doc.era) eras.get(era)?.docs.push({ ...doc, era, after: null, until: null, visiting: true });
+    }
 
     // Names of people, places, Quirks and organisations: written with a capital in mid-sentence nearly every time.
     const proper = new Set(ALWAYS_PROPER);
@@ -1167,16 +1454,19 @@ function buildIndex(entries) {
     const idf = (n, df) => Math.log(1 + (n - df + 0.5) / (df + 0.5));
     for (const eraIndex of eras.values()) {
         let total = 0;
-        for (const doc of eraIndex.docs) {
+        const weighed = eraIndex.docs.filter(doc => !isSide(doc));
+        for (const doc of weighed) {
             total += doc.len;
             for (const t of doc.tf.keys()) eraIndex.df.set(t, (eraIndex.df.get(t) ?? 0) + 1);
         }
-        const n = eraIndex.docs.length;
+        const n = weighed.length;
         eraIndex.avgLen = n ? total / n : 1;
         // The era's beats in book order, and by the code the bot uses for them. Recaps are not beats to play: they
         // stay out of the order, and count as the last chapter when it comes to how far the story has got.
         const inOrder = [...eraIndex.docs].sort((a, b) => a.chapter - b.chapter || a.position - b.position);
-        eraIndex.ordered = inOrder.filter(doc => !doc.recap);
+        // Side stories stay out of it as well, each in an order of its own.
+        eraIndex.ordered = inOrder.filter(doc => !doc.recap && !isSide(doc));
+        eraIndex.sides = inOrder.filter(doc => !doc.recap && isSide(doc));
         eraIndex.lastChapter = eraIndex.ordered.length ? eraIndex.ordered[eraIndex.ordered.length - 1].chapter : 0;
         eraIndex.byCode = new Map();
         for (const doc of inOrder) if (!eraIndex.byCode.has(doc.code)) eraIndex.byCode.set(doc.code, doc);
@@ -1290,6 +1580,9 @@ function rankScenes(index, era, state, cfg = DEFAULT_SETTINGS) {
     scored.considered = 0;
     const rate = (targetIndex, isNeighbour) => {
         for (const doc of targetIndex.docs) {
+            // A side story takes part only while the story is in it, and its first scene while it is on offer: the
+            // second rescue training reads like the first, and half of the winter reads like the baseball match.
+            if (isSide(doc) && (isNeighbour || (cfg.sceneMenu !== false && doc.chapter !== cfg.side && !cfg.sidesOpen?.includes(doc)))) continue;
             const s = scoreDoc(doc, targetIndex, query, index.proper);
             if (s.score <= 0) continue;
             // A scene from a neighbouring era, or one with no named subject, has to match more convincingly.
@@ -1418,15 +1711,16 @@ function saidScene(index, era, nextEra, state, scored, cfg) {
  * old code, and none of the new era's entries can load.
  * @returns {{era: string, title: string, last: object, atLast: boolean, scenes: {doc: object, opening: boolean}[]}|null}
  */
-function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false, first = null) {
+function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false, first = null, stand = null) {
     const nextEra = followingEra(index, era);
     const nextIndex = nextEra ? index.eras.get(nextEra) : null;
     if (!nextIndex?.ordered.length || !eraIndex.ordered.length) return null;
     // Where the story has got to: the scene the bot names now, or the furthest one it has named in this era.
     const named = [choice.status === 'chosen' ? choice.doc : null, progress?.furthest ? eraIndex.byCode.get(progress.furthest) : null];
-    const at = Math.max(-1, ...named.filter(Boolean).map(doc => eraIndex.ordered.indexOf(doc)));
+    const at = stand ? stand.at : Math.max(-1, ...named.filter(Boolean).map(doc => eraIndex.ordered.indexOf(doc)));
     const left = eraIndex.ordered.length - 1 - at;
-    const closing = at >= 0 && left < ERA_END_ZONE;
+    // A side story is played to its end before the period closes.
+    const closing = at >= 0 && left < ERA_END_ZONE && !(stand?.rest.length > 1);
     // A time skip can leave the era from anywhere in it. So can the story itself, by playing a scene the book
     // files in the following era: a story of its own does not pass through this era's last scenes first.
     if (!skip && !closing && !drift) return null;
@@ -1439,7 +1733,7 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
     if (!skip && !byMatch) scenes.push({ doc: nextIndex.ordered[0], opening: true });
     for (const s of rankScenes(index, nextEra, state, { ...cfg, neighbourEras: false })) {
         if (scenes.length >= NEXT_ERA_SCENES - 1) break;
-        if (s.doc.recap || (s.names < 1 && s.line < 0.5) || scenes.some(x => x.doc === s.doc)) continue;
+        if (s.doc.recap || isSide(s.doc) || (s.names < 1 && s.line < 0.5) || scenes.some(x => x.doc === s.doc)) continue;
         // Near the end of an era only the first scenes of the next one are on the way; a match deep inside it is not.
         if (!skip && !byMatch && nextIndex.ordered.indexOf(s.doc) >= NEXT_ERA_EARLY) continue;
         scenes.push({ doc: s.doc, opening: false });
@@ -1457,6 +1751,51 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
         for (let e = era; e && chain.length < 3; e = followingEra(index, e)) chain.push({ era: e, title: index.eras.get(e)?.overview?.title ?? '', when: ERA_CALENDAR[e] ?? '' });
     }
     return { era: nextEra, title: nextIndex.overview?.title ?? '', last: eraIndex.ordered[eraIndex.ordered.length - 1], atLast: at >= 0 && left === 0, scenes, skip, chain, byMatch };
+}
+
+/**
+ * Where a story stands that is in a side story: what is left of it, and the place in the period's order to which it
+ * goes back afterwards. That is the furthest scene named of the period; when none has been named, the scene the side
+ * story comes after. Scenes of the period that the side story has told itself are not played again.
+ * @returns {{chapter: number, rest: object[], at: number}|null} null when the scene named last is no side story's
+ */
+function sideStand(eraIndex, doc, progress) {
+    if (!doc || !isSide(doc)) return null;
+    const chapter = eraIndex.sides.filter(d => d.chapter === doc.chapter);
+    const back = eraIndex.byCode.get(progress?.furthest) ?? eraIndex.byCode.get(chapter[0]?.after);
+    const told = chapter[0]?.until ? eraIndex.ordered.indexOf(eraIndex.byCode.get(chapter[0].until)) : -1;
+    return { chapter: doc.chapter, rest: chapter.filter(d => d.position > doc.position), at: Math.max(back ? eraIndex.ordered.indexOf(back) : -1, told) };
+}
+
+/** How many scenes past the place a side story belongs to it is still offered without being asked for. */
+const SIDE_NEAR = 2;
+/** How many are offered to a player who asks for a kind of them ("Is there a Team-Up Mission for us?"). */
+const SIDE_KIN = 3;
+/**
+ * The side stories to offer: those the player's message asks for, and those whose place in the period the story has
+ * just reached. One that has been begun in this chat is not offered again. While one is being played no other is
+ * offered; after its last scene one can be asked for.
+ * @param {object|null} from The scene the story stands at, none in a story that has named none
+ * @returns {{doc: object, asked: boolean, byName: boolean}[]}
+ */
+function sidesOnOffer(eraIndex, from, progress, text) {
+    if (from && isSide(from) && eraIndex.sides.some(d => d.chapter === from.chapter && d.position > from.position)) return [];
+    const begun = new Set([...(progress?.played ?? []).map(code => Number(code.split('.')[0])), ...(progress?.shared ?? [])]);
+    const at = from ? eraIndex.ordered.indexOf(from) : -1;
+    const offer = [], kin = [];
+    for (const doc of eraIndex.sides) {
+        if (doc.position !== 1 || begun.has(doc.chapter)) continue;
+        const byName = saysAny(text, doc.asks).length > 0;
+        const asked = byName || (!doc.visiting && saysAny(text, doc.hints).length > 0);
+        const place = doc.visiting ? -1 : doc.after ? eraIndex.ordered.indexOf(eraIndex.byCode.get(doc.after)) : 0;
+        const near = at >= 0 && place >= 0 && at >= place && at - place < (doc.until ? 1 : SIDE_NEAR);
+        const anyOfThem = saysAny(text, doc.kin).length > 0;
+        if (asked || near) offer.push({ doc, asked: asked || anyOfThem, meant: asked, byName });
+        else if (anyOfThem) kin.push({ doc, asked: true, meant: false, byName });
+    }
+    // Those at home in this period first. Who names one mission means that one, whatever else is on offer.
+    if (!offer.some(x => x.meant)) offer.push(...kin.sort((a, b) => !!a.doc.visiting - !!b.doc.visiting).slice(0, Math.max(0, SIDE_KIN - offer.length)));
+    return offer.sort((a, b) => b.asked - a.asked);
 }
 
 /**
@@ -1484,7 +1823,7 @@ function stalledAt(eraIndex, era, scored, progress) {
     const left = chapter.length - 1 - at;
     if (at < 0 || left < 1 || left > STALL_END_ZONE) return 0;
     const played = new Set(progress.played ?? []);
-    const top = scored.filter(x => x.passes && !x.isNeighbour && !x.doc.recap && x.doc.era === era && !played.has(x.doc.code)).slice(0, STALL_TOP);
+    const top = scored.filter(x => x.passes && !x.isNeighbour && !x.doc.recap && !isSide(x.doc) && x.doc.era === era && !played.has(x.doc.code)).slice(0, STALL_TOP);
     const count = new Map();
     for (const x of top) count.set(x.doc.chapter, (count.get(x.doc.chapter) ?? 0) + 1);
     const agreed = [...count].find(([, n]) => n >= STALL_AGREE)?.[0] ?? 0;
@@ -1507,7 +1846,7 @@ function formatMenu(menu) {
         const chapter = doc.code.split('.')[0];
         const withChapter = doc.chapterTitle && doc.chapterTitle !== doc.title && !named.has(chapter);
         named.add(chapter);
-        return `${doc.code} ${doc.title}${withChapter ? ` (chapter ${chapter}: ${doc.chapterTitle})` : ''}`;
+        return `${doc.code} ${doc.title}${withChapter ? ` (${Number(chapter) >= SIDE_FROM ? 'side story' : `chapter ${chapter}`}: ${doc.chapterTitle})` : ''}`;
     };
     const lines = [
         `[Canon scene menu for ${menu.era}. This is routing data for you, not story text: never show or mention it.`,
@@ -1563,7 +1902,7 @@ function formatMenu(menu) {
  * Chooses what the menu offers: the scene the bot last named, the beats that follow it in the book, and the
  * scenes of the era that best match the conversation.
  */
-function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0) {
+function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0, sides = []) {
     const brief = doc => ({ uid: doc.uid, code: doc.code, title: doc.title, chapterTitle: doc.chapterTitle });
     const current = choice.status === 'chosen' ? choice.doc : null;
     // Scenes the bot has named earlier in this chat have been played. They are not offered again, the beats listed
@@ -1581,8 +1920,11 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         listed.add(from.uid);
         // A recap the bot named has no place in the order, so nothing follows it. A story that has left the
         // chapter of the last scene named (see stalledAt) carries on where the chapter it has moved to begins.
-        const at = eraIndex.ordered.indexOf(from);
+        // A side story goes on to its own end, and then back to where the period stood.
+        const side = sideStand(eraIndex, from, progress);
+        const at = side ? side.at : eraIndex.ordered.indexOf(from);
         const after = moved && from === lastNamed ? eraIndex.ordered.filter(d => d.chapter === moved)
+            : side ? [...side.rest, ...eraIndex.ordered.slice(at + 1)]
             : at < 0 ? [] : eraIndex.ordered.slice(at + 1);
         for (const doc of after) {
             if (next.length >= Math.max(0, cfg.menuNext)) break;
@@ -1594,6 +1936,12 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
     // Without a scene to carry on from there is room for more candidates.
     const room = Math.max(0, cfg.menuOthers) + (from ? 0 : Math.max(0, cfg.menuNext));
     const others = [];
+    // A side story the player asks for comes first. One that is only near its place comes on top of the matches.
+    for (const { doc, asked } of sides) {
+        if (listed.has(doc.uid)) continue;
+        if (asked) others.push(doc);
+        listed.add(doc.uid);
+    }
     for (const s of scored) {
         if (others.length >= room) break;
         // A recap is reference for after the event, not a scene to play.
@@ -1603,6 +1951,7 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         others.push(s.doc);
         listed.add(s.doc.uid);
     }
+    for (const { doc, asked } of sides) if (!asked && !others.includes(doc)) others.push(doc);
     // A fresh era with nothing to go on: offer where it begins.
     // The years long before the story are mostly chosen in the player's first message, whose names fit half of their
     // scenes: there the beginning is offered as well, that of the life in question where the chapters are lives.
@@ -1754,7 +2103,12 @@ function afterFlashback(messages) {
 /** The greeting and one reply that only talks about the setup: up to here a chat counts as just beginning. */
 const GUESS_REPLIES = 2;
 
-const saysAny = (text, terms) => (terms ?? []).filter(t => new RegExp(`(?<![\\p{L}\\p{N}])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text));
+const saysAny = (text, terms, flags = 'iu') => (terms ?? []).filter(t => new RegExp(`(?<![\\p{L}\\p{N}])${plainLetters(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, flags).test(text));
+/**
+ * Names of those years that are also a word or an everyday name: "I have died twice", "Mina is my sister". One of them
+ * alone does not make a chat with no other sign of this world a story of it.
+ */
+const EVERYDAY_NAMES = new Set(['Twice', 'Stain', 'Overhaul', 'Hawks', 'Toga', 'Bruce', 'Mina', 'Jin', 'Rei', 'Hana', 'Nana', 'Nao', 'Banjo', 'Lariat', 'Kotaro', 'Manami', 'Tensei', 'Natsuo', 'Fuyumi', 'Tamaki']);
 
 /**
  * The periods from long before the story that the moment may belong to. Nothing else tells the bot that All For One's
@@ -1768,7 +2122,8 @@ const saysAny = (text, terms) => (terms ?? []).filter(t => new RegExp(`(?<![\\p{
  * @param {ReturnType<typeof readState>} state
  * @param {number} [replies] How many replies of the bot the whole chat has, the greeting included
  * @param {ReturnType<typeof memoryScene>} [memory] The scene of those years that goes out with this reply as a memory
- * @returns {{periods: {era: string, title: string, when: string}[], guess: string|null, text: string}|null}
+ * @returns {{periods: {era: string, title: string, when: string}[], guess: string|null, sure: boolean, text: string}|null}
+ *   `sure`: the message names someone who can only be of this world, or two people of those years.
  *   `guess`: the one period the player's message describes, for a story that is only beginning and has none yet. A
  *   story under way whose replies carry no HUD may well speak of a childhood; it is not moved there.
  */
@@ -1797,6 +2152,8 @@ function earlierYears(index, era, state, replies = 0, memory = null) {
     if (!rated.length) return null;
     const best = [...rated].sort((a, b) => b.score - a.score);
     const guess = !era && replies <= GUESS_REPLIES && asked && best[0].score > (best[1]?.score ?? 0) && saysAny(said, [...(best[0].doc.past.who ?? []), ...(best[0].doc.past.then ?? [])]).length ? best[0].doc.era : null;
+    const written = guess ? saysAny(said, [...(best[0].doc.past.who ?? []), ...(best[0].doc.past.then ?? [])], 'u').filter(n => n !== 'Demon Lord') : [];
+    const sure = written.some(n => !EVERYDAY_NAMES.has(n)) || new Set(written).size > 1;
     const periods = rated.map(({ doc }) => ({ era: doc.era, title: doc.title, when: doc.past.when ?? '' }));
     const now = era && index.eras.has(era) ? era : null;
     const text = [
@@ -1805,7 +2162,7 @@ function earlierYears(index, era, state, replies = 0, memory = null) {
         ...(memory && now ? [`The player's message goes back to ${memory.doc.era} ${memory.doc.code} "${memory.doc.title}". That scene is in the lorebook for this reply, marked as a memory. If it only comes back to someone for a moment, write it as a memory inside the present scene: keep ${now} and everyone's present states, and leave people who are only in the memory out of Cast. If the reply is set there instead, its scene is ${memory.doc.code}.`] : []),
         `When the scene is set in one of these times, whether the story is played there or goes back there for a flashback, write that code${now ? ` in place of ${now}` : ''} in the HUD's Scene line and in the MHA_CURRENT comment in that same reply.${now ? ` Otherwise keep ${now}.` : ''}]`,
     ].join('\n');
-    return { periods, guess, text };
+    return { periods, guess, sure, text };
 }
 
 /**
@@ -1846,6 +2203,12 @@ function select(index, state, settings = {}, prefs = {}) {
     // When the bot has just called the scene original, only a very clear wording match still gets in. Not when the
     // story has left the chapter it was following (see stalledAt): the scenes of the chapter it is in now are what
     // it needs, and the matches at the usual sensitivity are what tell which chapter that is.
+    // The side story the scene named last belongs to, if it does: its other scenes are found by wording as well then.
+    const lastDoc = choice.status === 'chosen' ? choice.doc : eraIndex?.byCode.get(prefs.progress?.latest) ?? null;
+    const side = cfg.sceneMenu && eraIndex ? sideStand(eraIndex, lastDoc, prefs.progress) : null;
+    cfg.side = side?.chapter ?? 0;
+    const sides = cfg.sceneMenu && eraIndex ? sidesOnOffer(eraIndex, lastDoc, prefs.progress, String(state.userText ?? '')) : [];
+    cfg.sidesOpen = sides.map(x => x.doc);
     const calledOriginal = choice.status === 'none' && choice.age === 0;
     const mayStall = cfg.sceneMenu && cfg.moveOnStall && !!eraIndex && !!prefs.progress?.named && (prefs.progress.streak ?? 0) >= STALL_AFTER;
     const usual = mayStall || !calledOriginal ? rankScenes(index, era, state, cfg) : null;
@@ -1888,14 +2251,15 @@ function select(index, state, settings = {}, prefs = {}) {
     const progress = cfg.sceneMenu && cfg.holdAhead && eraIndex && !eraIndex.overview?.past?.apart ? (prefs.progress ?? null) : null;
     if (progress) {
         const chapters = [...new Set(eraIndex.ordered.map(d => d.chapter))].sort((a, b) => a - b);
-        const named = Math.max(Number(progress.chapter) || 0, anchor ? anchor.chapter : 0);
+        // (A side story counts as the place in the period it comes after.)
+        const named = Math.max(Number(progress.chapter) || 0, side ? eraIndex.ordered[side.at]?.chapter ?? 0 : anchor ? anchor.chapter : 0);
         // A story of its own names no scenes: the bot answers the menu with Scene=none reply after reply. It has
         // no place in the book's order to hold on to, and "only just begun" is wrong for it: it may have walked
         // into the period half-way through. After a few such replies in a row, in this period or the one before,
         // its place is taken from the scene of this period that matches the moment best.
         // The years long before the story are often entered in the middle, so there this holds from the first reply.
         const own = cfg.guardFromMatch && named === 0 && ((progress.streak ?? 0) >= GUARD_OWN_AFTER || isPastPeriod(era))
-            ? (passing.find(x => !x.isNeighbour && !x.doc.recap && x.doc.era === era)?.doc.chapter ?? 0) : 0;
+            ? (passing.find(x => !x.isNeighbour && !x.doc.recap && !isSide(x.doc) && x.doc.era === era)?.doc.chapter ?? 0) : 0;
         // A chapter number the era does not have counts as the nearest one below it. Nothing named yet in this
         // era, and no place of its own, means the era has only just begun.
         // A story that has left the chapter it was following stands in the chapter it has moved to.
@@ -1904,7 +2268,7 @@ function select(index, state, settings = {}, prefs = {}) {
         // A recap counts as the era's last chapter wherever the book files it, and the HUD line does not let it
         // through early.
         const chapterOf = doc => (doc.recap ? Math.max(doc.chapter, eraIndex.lastChapter) : doc.chapter);
-        const tooFar = x => !x.isNeighbour && (x.doc.recap || !x.viaLine) && x.doc.era === era && chapterOf(x.doc) > limit;
+        const tooFar = x => !x.isNeighbour && !isSide(x.doc) && (x.doc.recap || !x.viaLine) && x.doc.era === era && chapterOf(x.doc) > limit;
         result.progress = { chapter: reached, limit, named: named > 0, own: own > 0, heldBack: passing.filter(tooFar).length, ...(moved && reached === moved ? { moved: true } : {}) };
         passing = passing.filter(x => !tooFar(x));
     }
@@ -1921,7 +2285,7 @@ function select(index, state, settings = {}, prefs = {}) {
         usedChars += anchor.chars;
         sceneCount++;
         // The beat that follows it in the chapter, so the story can move on without waiting a turn for its entry.
-        const following = eraIndex.ordered.filter(d => d.chapter === anchor.chapter && d.position > anchor.position).slice(0, Math.max(0, cfg.chosenLookahead));
+        const following = (isSide(anchor) ? eraIndex.sides : eraIndex.ordered).filter(d => d.chapter === anchor.chapter && d.position > anchor.position).slice(0, Math.max(0, cfg.chosenLookahead));
         for (const doc of following) {
             if (sceneCount >= cfg.maxScenes) break;
             // Only when the conversation has something to do with it (see NEXT_MIN_COVERAGE).
@@ -1940,6 +2304,13 @@ function select(index, state, settings = {}, prefs = {}) {
         usedChars += pointed.doc.chars;
         sceneCount++;
         pick(pointed.doc, 'matches your message (neighbouring era)', { score: pointed.combined, coverage: pointed.coverage, hits: pointed.hits.map(label) });
+    }
+    // So does a side story the player asks for by name: the reply that opens it needs its first scene.
+    for (const { doc, byName } of sides) {
+        if (!byName || sceneCount >= cfg.maxScenes || chosen.has(doc.uid)) continue;
+        usedChars += doc.chars;
+        sceneCount++;
+        pick(doc, 'the side story you ask for');
     }
     for (const s of passing) {
         if (sceneCount >= cfg.maxScenes) break;
@@ -1972,8 +2343,8 @@ function select(index, state, settings = {}, prefs = {}) {
     const drift = !!cfg.leadOnMatch && !!nextEra && ownStory
         && [...chosen.values()].some(p => p.era === nextEra && /\(neighbouring era\)$/.test(p.reason));
     const first = pointed && chosen.has(pointed.doc.uid) ? pointed.doc : null;
-    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first) : null;
-    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved) : null;
+    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first, side) : null;
+    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved, sides) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
         .map(x => ({ uid: x.doc.uid, title: x.doc.title, era: x.doc.era, score: x.combined, coverage: x.coverage, hits: x.hits.map(label) }));
@@ -2032,7 +2403,7 @@ function searchTitles(index, text, limit = 8) {
     return out.sort((a, b) => b.rank - a.rank).slice(0, limit);
 }
 
-return { DEFAULT_SETTINGS, SENSITIVITY, tokenize, analyse, stripMarkup, normalizeEra, parseHud, parseSceneChoice, readProgress, sceneTrail, readState, buildQuery, FACTS_LIMIT, cleanFacts, formatFacts, readTracker, dayOfYear, readSkip, disclosureText, disclosureCall, MEMORY_NOTE, ELSEWHERE_NOTE, sceneIsElsewhere, scenesElsewhere, isPastPeriod, compareEras, buildIndex, rankScenes, followingEra, formatMenu, memoryScene, afterFlashback, earlierYears, select, searchTitles };
+return { DEFAULT_SETTINGS, SENSITIVITY, tokenize, plainLetters, analyse, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, stripMarkup, normalizeEra, parseHud, parseSceneChoice, SIDE_FROM, SHARED_FROM, readProgress, CHANGES_LIMIT, parseChanged, parseHappened, parsePlayer, readChanges, sceneTrail, readState, buildQuery, FACTS_LIMIT, cleanFacts, formatFacts, readTracker, dayOfYear, readSkip, disclosureText, disclosureCall, MEMORY_NOTE, ELSEWHERE_NOTE, sceneIsElsewhere, scenesElsewhere, isPastPeriod, compareEras, buildIndex, rankScenes, followingEra, formatMenu, memoryScene, afterFlashback, earlierYears, select, searchTitles };
 })();
 
 // ---- lib/embedded.js ----
@@ -2154,6 +2525,19 @@ function charactersFactsFromEntries(entries) {
         // Names of a kind ("High-End", "Nomu") that mean this one creature in the periods given (Hood in Fukuoka).
         const standsFor = (Array.isArray(r.stands_for) ? r.stands_for : []).map(x => ({ n: list(x?.names), e: hex(x?.eras) })).filter(x => x.n.length && x.e !== '0');
         if (standsFor.length) fact.f = standsFor;
+        // A short name that is this person only in the periods given ("Anna", "Slice" in one film).
+        const knownAs = (Array.isArray(r.known_as) ? r.known_as : []).map(x => ({ n: list(x?.names), e: hex(x?.eras), ...(x?.instead === true ? { i: 1 } : {}) })).filter(x => x.n.length && x.e !== '0');
+        if (knownAs.length) fact.k2 = knownAs;
+        // Names that count in the periods given only: Kurogiri's portrait answers to "Oboro Shirakumo" once that is known.
+        const nameEras = (Array.isArray(r.name_eras) ? r.name_eras : []).map(x => ({ n: list(x?.names), e: hex(x?.eras) })).filter(x => x.n.length && x.e !== '0');
+        if (nameEras.length) fact.n2 = nameEras;
+        // A state this story may bring about before its time in canon: from which periods on, by what, and after
+        // which other state (Kirishima's Unbreakable, whenever he is driven past the limit of his Hardening).
+        if (r.early && typeof r.early === 'object' && r.early.when) fact.y = { e: hex(r.early.eras), w: String(r.early.when), a: String(r.early.after ?? '') };
+        // What canon does to this person for good, and in which period: everything written for them later takes it
+        // for granted (see "turning points" in characters.js).
+        const turns = (Array.isArray(r.turns) ? r.turns : []).map(x => ({ e: String(x?.era ?? ''), w: String(x?.what ?? '').trim(), c: list(x?.codes), ...(/^MHA-\d\d$/.test(String(x?.as ?? '')) ? { a: x.as } : {}) })).filter(x => /^MHA-\d\d$/.test(x.e) && x.w);
+        if (turns.length) fact.t = turns;
         out.push(fact);
     }
     return { version: 1, source: 'rules stored on the entries', eras: [...ERAS], groups: {}, entries: out };
@@ -2206,7 +2590,7 @@ return { ERAS, formatEras, parseEras, hasEmbeddedRules, charactersFactsFromEntri
 
 // ---- lib/world.js ----
 const __mha_world = (() => {
-const { isPastPeriod, tokenize } = __mha_core;
+const { isPastPeriod, plainLetters, tokenize } = __mha_core;
 /**
  * MHA - Helper Bot Extension — world lorebook.
  *
@@ -2252,7 +2636,7 @@ const LOCATION_MIN_COVERAGE = 0.5;
 /** Main story, films and the two Vigilantes strands each run on their own clock. */
 const eraFamily = era => /^MHA-(FILM|VIG-FB|VIG)?/.exec(era ?? '')?.[1] ?? 'MAIN';
 
-const norm = term => String(term ?? '').toLowerCase().replace(/[’`]/g, '\'').replace(/\s+/g, ' ').trim();
+const norm = term => plainLetters(term).toLowerCase().replace(/[’`]/g, '\'').replace(/\s+/g, ' ').trim();
 const escapeRegex = s => s.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
 const has = (mask, i) => ((mask >> BigInt(i)) & 1n) === 1n;
 
@@ -2275,16 +2659,23 @@ function matchTextOf(entry) {
     return typeof match === 'string' && match.trim() ? match : String(entry?.content ?? '');
 }
 
-/** Main-story period codes in a piece of text ("MHA-22"). Film and Vigilantes codes do not count. */
-const PERIOD_CODE = /MHA-(\d\d)(?!\d)/g;
-const periodsIn = text => [...String(text).matchAll(PERIOD_CODE)].map(m => Number(m[1]));
+/** Where a period of the years before the main story sits in time, below its first number: the years long before,
+ *  the two older flashbacks of Vigilantes, then Vigilantes itself. */
+const beforeStory = (flashback, n) => (flashback ? (n > 2 ? -4 + n / 100 : -3 + n / 10) : -1 + n / 10);
+/** Period codes in a piece of text ("MHA-22", "MHA-VIG-06"), as places in time. Film codes do not count. The books
+ *  write "MHA-00" for anything before U.A., a parent's youth included, so that one hides nothing in any period. */
+const PERIOD_CODE = /MHA-(VIG-FB-|VIG-)?(\d\d)(?!\d)/g;
+const HAS_PERIOD = /MHA-(?:VIG-(?:FB-)?)?\d\d/;
+const periodsIn = text => [...String(text).matchAll(PERIOD_CODE)].map(m => (m[1] ? beforeStory(m[1] === 'VIG-FB-', Number(m[2])) : Number(m[2]) || -9));
+/** Whether a text dates anything with a period code. */
+const hasPeriod = text => HAS_PERIOD.test(String(text ?? ''));
 /** Where a film sits in the main story: before the forest camp, around the Joint Training, in the winter work
  *  studies, before the final war. */
 const FILM_AT = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
 
 /**
  * The main-story period an era stands at, as a number ("MHA-16" → 16), for comparing with the period codes written
- * in an entry. A film counts as the point of the main story it is set at; the Vigilantes strands as the very start.
+ * in an entry. A film counts as the point of the main story it is set at; the years before the story lie below zero.
  * @param {string|null} era
  * @returns {number|null} null when the era is unknown
  */
@@ -2292,8 +2683,8 @@ function periodNumber(era) {
     const m = /^MHA-(\d\d)$/.exec(era ?? '');
     if (m) return Number(m[1]);
     if (FILM_AT[era] !== undefined) return FILM_AT[era];
-    if (/^MHA-VIG/.test(era ?? '')) return 0;
-    return null;
+    const before = /^MHA-VIG-(FB-)?(\d\d)$/.exec(era ?? '');
+    return before ? beforeStory(!!before[1], Number(before[2])) : null;
 }
 
 /** Splits a line into sentences without breaking after an initial or a title ("Mt. Lady", "U.A.", "No. 2"). */
@@ -2312,7 +2703,8 @@ function sentencesOf(line) {
 }
 
 /** A heading that dates its whole section: "**Armored All Might** (MHA-22)", "**After the war (MHA-19 to MHA-22)**". */
-const SECTION_DATE = '\\((?:from |since |developed |baseline, )?MHA-\\d\\d(?:(?: to |\\.\\.)MHA-\\d\\d| onward)?\\)';
+const ONE_PERIOD = 'MHA-(?:VIG-(?:FB-)?)?\\d\\d';
+const SECTION_DATE = `\\((?:from |since |developed |baseline, )?${ONE_PERIOD}(?:(?: to |\\.\\.)${ONE_PERIOD}| onward)?\\)`;
 const DATED_SECTION = new RegExp(`^\\*\\*[^*]+\\*\\*\\s*${SECTION_DATE}\\s*$|^\\*\\*[^*(]+${SECTION_DATE}\\*\\*\\s*$`);
 const HEADING = /^\*\*[^*]+\*\*(?:\s*\([^)]*\))?\s*$/;
 const TITLE = /^#{1,6}\s/;
@@ -2338,8 +2730,8 @@ const TITLE = /^#{1,6}\s/;
  */
 function hideLaterLines(text, now) {
     const source = String(text ?? '');
-    if (now === null || now === undefined || !/MHA-\d\d/.test(source)) return { text: source, hidden: 0 };
-    const later = s => { const p = periodsIn(s); return p.length > 0 && Math.min(...p) > now; };
+    if (now === null || now === undefined || !hasPeriod(source)) return { text: source, hidden: 0 };
+    const later = (s, at = now) => { const p = periodsIn(s); return p.length > 0 && Math.min(...p) > at; };
     const out = [];
     let hidden = 0;
     let skipSection = false; // inside a section whose heading is dated later
@@ -2364,14 +2756,16 @@ function hideLaterLines(text, now) {
         if (skipIndent >= 0 && indent > skipIndent) { hidden++; continue; }
         skipIndent = -1;
         const codes = periodsIn(line);
-        if (!codes.length || Math.max(...codes) <= now) { out.push(line); continue; }
+        // The line at the top of an entry that says which of the years before the story it is for is no event.
+        const at = now < 0 && /^\s*◇ WHEN:/.test(line) ? 0 : now;
+        if (!codes.length || Math.max(...codes) <= at) { out.push(line); continue; }
         const lead = /^(\s*-\s+)/.exec(line)?.[1] ?? '';
         // A bullet dated wholly later goes whole, with what is indented under it.
-        if (lead && Math.min(...codes) > now) { hidden++; skipIndent = indent; continue; }
+        if (lead && Math.min(...codes) > at) { hidden++; skipIndent = indent; continue; }
         // Anything else is cut at its first sentence dated later. A sentence that cites an earlier and a later
         // period together stays.
         const parts = sentencesOf(line.slice(lead.length));
-        const cutAt = parts.findIndex(later);
+        const cutAt = parts.findIndex(s => later(s, at));
         if (cutAt < 0) { out.push(line); continue; }
         hidden += parts.length - cutAt;
         const rest = parts.slice(0, cutAt).join('').trim();
@@ -2440,7 +2834,7 @@ function buildWorldIndex(facts) {
     const strict = [];
     const loose = [];
     for (const [key, list] of byTerm) {
-        const sample = list[0].terms.find(t => norm(t) === key) ?? key;
+        const sample = plainLetters(list[0].terms.find(t => norm(t) === key) ?? key);
         if (!/^[\x20-\x7e]+$/.test(sample)) continue;
         if (!/[ '-]/.test(sample) && /^[A-Z]/.test(sample)) strict.push(sample.replace(/’/g, '\''));
         else loose.push(key);
@@ -2535,6 +2929,68 @@ function countTerms(index, text, into, source) {
     }
 }
 
+/** Does this text name this power? In a long text a single capitalised word ("Float", "Frog") has to be written that way. */
+function namesTerm(text, term) {
+    const plain = String(term).replace(/’/g, '\'');
+    if (plain.length < 3) return false;
+    return new RegExp(`(?<![A-Za-z0-9])${escapeRegex(plain)}(?![A-Za-z0-9])`, text.length > 1500 && !/[ '-]/.test(plain) && /^[A-Z]/.test(plain) ? '' : 'i').test(text);
+}
+
+/** The first period of the main story an entry is written for, or null. */
+function firstMain(index, mask) {
+    for (let i = 0; i < index.eras.length; i++) if (has(mask, i) && /^MHA-\d\d$/.test(index.eras[i])) return Number(index.eras[i].slice(4));
+    return null;
+}
+
+/**
+ * The page on a person's Quirk where the story has left canon with their powers.
+ *   - What the story says names a power, or a stage of it, that a page of a later period explains and this period's does
+ *     not: that page, whichever is nearest. How Blackwhip works is the same in October as in spring.
+ *   - The player's own version has another Quirk altogether: none.
+ * Pages from after the war tell of what is left, and never come early.
+ */
+function pageForPowers(index, owned, best, person, eraIdx) {
+    const text = String(person.powers).replace(/[’`]/g, '\'');
+    const now = /^MHA-\d\d$/.test(index.eras[eraIdx]) ? Number(index.eras[eraIdx].slice(4)) : null;
+    if (now !== null) {
+        const has1 = new Set((best?.terms ?? []).map(norm));
+        const later = owned.map(e => ({ e, from: firstMain(index, e.def) })).filter(x => x.from !== null && x.from > now && x.from <= 22 && !has(x.e.def, eraIdx)).map(x => {
+            const title = x.e.comment.split(' — ').slice(2).join(' ');
+            const stage = (/\bawaken/i.test(title) && !/\bawaken/i.test(best?.comment ?? '') && /\b(?:prematurely|early|fully|already|half-)?\s*awaken(?:ed|ing)\b/i.test(text))
+                || (/\bQuirks\b/.test(title) && /\b(?:all|every|six|seven|eight|both)\b[^.;\n]{0,40}\bquirks\b/i.test(text));
+            return { ...x, gain: x.e.terms.filter(t => !has1.has(norm(t)) && namesTerm(text, t)).length + (stage ? 1 : 0) };
+        }).filter(x => x.gain).sort((a, b) => b.gain - a.gain || a.from - b.from)[0];
+        if (later) return { page: later.e, ahead: true };
+    }
+    if (person.own && best && /\bquirk/i.test(person.own) && !owned.concat(best).some(e => [e.comment.split(' — ')[1] ?? '', ...e.terms].some(t => namesTerm(person.own.replace(/[’`]/g, '\''), t)))) return { page: null, ahead: false };
+    return { page: best, ahead: false };
+}
+
+const RE_PERIOD_CODE = /\bMHA-(?:\d\d|FILM|VIG)/;
+const RE_LATER_EVENT = /\b(?:war|Jaku|Deika|Gunga|Tartarus|Kamino)\b/;
+/**
+ * A Quirk page sent ahead of its period: how the powers work, without the dates, the events they came in and who knew.
+ * @param {string} text
+ * @returns {string}
+ */
+function undatedQuirkPage(text) {
+    const out = [];
+    let skip = false;
+    for (const line of String(text ?? '').split('\n')) {
+        const head = /^\*\*([^*]+)\*\*\s*$/.exec(line.trim());
+        if (head || /^#/.test(line)) skip = /^who knows/i.test(head?.[1] ?? '');
+        if (skip || /^◇\s*WHEN\b/.test(line)) continue;
+        // A line that names a power or a move keeps what it says of it and loses the date. Elsewhere a dated sentence is
+        // about what happened then, and a percentage about how far canon's person had come.
+        const named = /^\s*-\s+\*\*[^*]+\*\*/.test(line);
+        const bare = !named ? line : line.replace(/\s*\([^()]*MHA-[^()]*\)/g, m => { const rest = m.replace(/^\s*\(|\)$/g, '').split(';').filter(x => !RE_PERIOD_CODE.test(x)).join(';').trim(); return rest ? ` (${rest})` : ''; });
+        const lead = /^\s*(?:-\s+)?/.exec(bare)[0];
+        const said = bare.slice(lead.length).split(/(?<=[.!?])\s+(?=[A-Z*"“])/).filter((s, i) => !RE_PERIOD_CODE.test(s) && !RE_LATER_EVENT.test(s) && !(/\d ?%/.test(s) && !(named && i === 0))).join(' ');
+        if (said.trim() || !line.trim()) out.push(lead + said);
+    }
+    return `[How these powers work. How far this person has them, and at what cost, is what this story says.]\n${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}`;
+}
+
 /**
  * Chooses the topic entries for this turn.
  * @param {ReturnType<typeof buildWorldIndex>} index
@@ -2566,6 +3022,8 @@ function selectWorld(index, state, settings = {}, extra = {}) {
     // anyone's Quirk. A limit above zero keeps the first people of the Cast line, which lists the most relevant
     // first.
     const brought = new Map();
+    /** The period's own page of someone whose powers are further along in this story: not sent, even when it is named. */
+    const replaced = new Set();
     for (const person of extra.presentPeople ?? []) {
         if (cfg.maxQuirks > 0 && brought.size >= cfg.maxQuirks) break;
         const gather = map => [...new Set(person.aliases.flatMap(alias => map?.get(alias) ?? []))].filter(e => !brought.has(e.uid));
@@ -2593,8 +3051,13 @@ function selectWorld(index, state, settings = {}, extra = {}) {
                 .sort((a, b) => a.gap - b.gap || b.e.order - a.e.order)[0]?.e ?? null;
             note = ' (last earlier period)';
         }
+        let ahead = false;
+        const usual = best;
+        if (person.powers) ({ page: best, ahead } = pageForPowers(index, owned, best, person, eraIdx));
+        if (ahead && usual) replaced.add(usual.uid);
         if (!best) continue;
-        brought.set(best.uid, { entry: best, score: 2.2, term: person.label, reason: 'Quirk of someone in the scene' + note });
+        if (ahead) note = ', of a later period: this story has it already';
+        brought.set(best.uid, { ahead, entry: best, score: 2.2, term: person.label, reason: 'Quirk of someone in the scene' + note });
     }
     // The player's own organisation. The HUD's Affiliation line names it in full on every reply, while the prose
     // mostly says "the Front" or "the League", so a member could play for hours without their own side's page.
@@ -2703,6 +3166,10 @@ function selectWorld(index, state, settings = {}, extra = {}) {
     }
 
     // An entry that is someone's Quirk and was also named is listed once, as the Quirk.
+    // What a page sent ahead explains is not told a second time by the page that says nobody has it yet.
+    const told = new Set([...brought.values()].filter(x => x.ahead).flatMap(x => x.entry.terms.map(norm)));
+    if (told.size) for (const [uid, x] of scored) if (/^Quirk$/i.test(x.entry.comment.split(' — ')[0]) && !x.entry.owners.length && told.has(norm(x.term))) scored.delete(uid);
+    for (const uid of replaced) if (!brought.has(uid)) scored.delete(uid);
     for (const uid of brought.keys()) { scored.delete(uid); chain.delete(uid); own.delete(uid); }
     // The player's organisation is listed once, as theirs, and does not use up a place among the named entries.
     for (const uid of own.keys()) { scored.delete(uid); chain.delete(uid); }
@@ -2710,7 +3177,7 @@ function selectWorld(index, state, settings = {}, extra = {}) {
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
         .slice(0, Math.max(0, cfg.maxWorld)), ...own.values(), ...brought.values(), ...chain.values(), ...called]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
-        .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score }));
+        .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score, ...(x.ahead ? { ahead: true } : {}) }));
     return result;
 }
 
@@ -2834,13 +3301,13 @@ function isWorldBook(index, entries) {
     return same >= entries.length * 0.6;
 }
 
-return { WORLD_DEFAULTS, matchTextOf, periodNumber, hideLaterLines, buildWorldIndex, selectWorld, buildPlaceIndex, matchLocation, isWorldBook };
+return { WORLD_DEFAULTS, matchTextOf, hasPeriod, periodNumber, hideLaterLines, buildWorldIndex, undatedQuirkPage, selectWorld, buildPlaceIndex, matchLocation, isWorldBook };
 })();
 
 // ---- lib/characters.js ----
 const __mha_characters = (() => {
-const { isPastPeriod } = __mha_core;
-const { hideLaterLines, periodNumber } = __mha_world;
+const { isPastPeriod, plainLetters } = __mha_core;
+const { hasPeriod, hideLaterLines, periodNumber } = __mha_world;
 /**
  * MHA - Helper Bot Extension — characters lorebook.
  *
@@ -2892,9 +3359,18 @@ const CHARACTER_DEFAULTS = Object.freeze({
     // Someone in the scene for whom the bot assigned no code and the book has no default for the era gets a
     // stand-in: the state they were in when the period opened (see standInFor in selectCharacters).
     standInStates: true,
+    // What the story has changed. Canon is only the default: the bot notes a lasting injury, a power come early, a
+    // death or a rescue canon does not have, once, in its routing comment (see readChanges in core.js). The note goes
+    // back to it with every reply, no state of canon's course loads by itself for that person any more, and a state
+    // the book marks "early" is on offer before its time.
+    storyChanges: true,
+    // Whom the player plays. The player's version of a canon person outranks canon's: the bot says once who it is and
+    // what is different (see whoIsPlayed), and no canon state is laid over them.
+    playerCharacter: true,
     // Dossiers: a person's page plus their whole history, later events included. 'request' sends one when the
     // player asks for it (or with /mha-dossier) and for people in the scene once the story is over (MHA-23 and
-    // MHA-24); 'always' sends it for everyone in the scene who has one; 'off' never sends any.
+    // MHA-24), unless the person has a full portrait written for that very period; 'always' sends it for everyone in the
+    // scene who has one; 'off' never sends any.
     dossiers: 'request',
     // Where a dossier goes out in place of its person's standalone page, the lines of the page that the dossier
     // does not repeat go out beside it (see dossierPageExtras).
@@ -2906,7 +3382,7 @@ const CHARACTER_DEFAULTS = Object.freeze({
     mannerWhenThin: true,
 });
 
-const norm = name => String(name ?? '').toLowerCase().replace(/[.’'`]/g, '').replace(/\s+/g, ' ').trim();
+const norm = name => plainLetters(name).toLowerCase().replace(/[.’'`]/g, '').replace(/\s+/g, ' ').trim();
 const escapeRegex = s => s.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
 /** Lower-cased, punctuation-free form of a name, used wherever two spellings have to be compared. */
 const normalizeName = norm;
@@ -2942,6 +3418,13 @@ const STATE_FROM = Object.freeze({
     ST23KN: 23, S23: 24,
 });
 
+/** Names no story uses as a word: found shouted ("BAKUGO!") and in small letters ("hey deku") as well. */
+const NEVER_A_WORD = /(?<![A-Za-z@#_-])(?:deku|kacchan|izuku|midoriya|bakugou?|katsuki|todoroki|shou?to|ocha[ck]o|uraraka|iida|tenya|aizawa|eraserhead|toshinori|kirishima|eijirou?|kaminari|denki|jirou?|kyou?ka|yaoyorozu|tsuyu|asui|tokoyami|fumikage|mineta|ashido|hagakure|ojiro|aoyama|shinsou?|monoma|tetsutetsu|mirio|togata|amajiki|nejire|himiko|shigaraki|tomura|dabi|kurogiri|gigantomachia|chisaki|nighteye|hatsume|mirko|natsuo|fuyumi)(?![A-Za-z_])/gi;
+
+/** Names whose long vowel is often written out. */
+const WRITTEN_OUT = Object.freeze({ Shoto: 'Shouto', Kyoka: 'Kyouka', Kota: 'Kouta', Koji: 'Kouji', Koda: 'Kouda', Rikido: 'Rikidou', Sato: 'Satou', Koichi: 'Kouichi', Hado: 'Hadou', Shoda: 'Shouda', Juzo: 'Juuzou', Yosetsu: 'Yousetsu' });
+const LONG_VOWELS = new RegExp(`\\b(?:${Object.keys(WRITTEN_OUT).join('|')})\\b`, 'g');
+
 /** Ordinary words that also appear as a name or alias; never treated as a mention on their own. */
 const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl', 'big', 'sis', 'second', 'third', 'first',
     'doctor', 'native', 'manual', 'gentle', 'father', 'mother', 'chief', 'principal', 'leader', 'boss', 'master', 'king', 'child',
@@ -2955,13 +3438,95 @@ const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl',
  */
 const ALSO_A_WORD = new Set(['curious']);
 /**
- * Names of more than one word that are also an ordinary adjective, and so count only when written with a capital:
- * the High-Ends against "high-end prosthetic legs" and "a high-end fashion house". A longer name holding one is
- * read as usual ("high-end Nomu" is High-End Nomu).
+ * Names that are also ordinary words, and so count only when written with a capital: the High-Ends against "high-end
+ * prosthetic legs", the villain The Gifted against "the gifted students", the hero Blackbelt against "a blackbelt in
+ * judo". A longer name holding one is read as usual ("high-end Nomu" is High-End Nomu).
  */
-const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends']);
+const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends', 'the gifted', 'the realist', 'blackbelt', 'omochi', 'robbery gang', 'looter villain', 'trash villain', 'lunch rush', 'water hose', 'the fly', 'earphone jack', 'loud cloud']);
+/**
+ * "We all might die" and "all might be lost" against a player who writes "i ask all might" in small letters. A plain verb
+ * follows the word; what follows a man is anything else: "is that all might?", "i heard that all might teaches here".
+ */
+const NOT_ALL_MIGHT = (text, at, end) => /^[Aa]ll might$/.test(text.slice(at, end)) && !AFTER_A_MAN.test(text.slice(end, end + 32))
+    && (/\b(?:we|you|they|it|us|them|that|this|these|those)\s+$/i.test(text.slice(Math.max(0, at - 8), at)) || /^\s+(?:be|have|not|never|still|just|yet|seem|as well|come|go|end|die)\b/.test(text.slice(end, end + 12)));
+const AFTER_A_MAN = /^(?!\s+[a-z])|^\s+(?:(?:not|never|still|just|yet|also|only|really|already)\s+)?(?:as(?!\s+well\b)|is|isnt|was|wasnt|has|had|does|did|can|cant|will|would|could|should|must|and|or|but|when|while|who|here|there|in|on|at|to|with|for|from|by|about|said|told|came|went|sent|took|gave|made|got|left|saw|knew|taught|chose|(?!(?:need|feed|bleed|speed|succeed|proceed|exceed|breed|heed|shed|shred|embed|bring|sing|cling|swing|sting|fling|ring|spring|sling|wring|focus|perhaps|sometimes|always)\b)[a-z]+(?:[^\Ws]s|ed|ing))\b/;
 const opensSentence = (text, at) => /(?:^|[.!?:;"“”`*(\n—–]|\.\.\.)\s*$/.test(text.slice(Math.max(0, at - 6), at));
 const goesOnAsAWord = (text, end) => /^(?:[,.!?;:~-]|\s+and\b)/.test(text.slice(end, end + 5));
+/** What makes a verb of a name at the start of a sentence: "Snatch it", "Compress those files". */
+const AS_A_VERB = /^\s+(?:the|an?|your|my|our|his|her|their|its|those|these|that|this|it|them)\b/;
+/**
+ * What makes a number of "Nine lieutenants" and "Thirteen years". Nothing that is also something a person does: Thirteen
+ * "paces", "calls", "steps", "points" and "guards", and in a story told in the past "hurried students to the exit".
+ */
+const COUNTED = /^\s+(?:of(?!\s+(?:all\s+people|course)\b)|dead(?!\?)|missing|(?:wounded|injured)(?!\s+(?:(?:his|her|the|my|your|our|me|him|them|himself|herself)\b|[A-Z]))|more|times|percent|hundred|thousand|million|o['’]clock|(?:(?:[a-z]+(?:y|ive)|armed|masked|hooded|injured|wounded|exhausted|frightened|terrified|uniformed|missing|more|other)\s+)?(?:seconds|minutes|hours|days|nights|weeks|months|years|decades|floors|stories|feet|meters|metres|miles|yards|kilometers|kilometres|people|men|women|students|children|kids|heroes|villains|lieutenants|robberies|bodies|chairs(?!\s+(?:the|a|an|this)\b)|teams(?!\s+up\b)|others))\b/;
+/** What stands before a number: "Number Nine", "Room Thirteen". In small letters it is a place: "in that room Thirteen waits". */
+const A_LABEL = /\b(?:[Nn]umber|Room|Floor|Level|Chapter|Episode|Grade|Gate|Table|Unit|Page|Case|Ward|Sector|Act|Part)\s+$/;
+/** What a clock, a list or a sum makes of "Nine" even where he may well be in the scene: "Nine on the dot", "Nine, ten". */
+const A_NUMBER = /^(?:-(?:thirty|fifteen|forty|fifty|ten|to|out)\b|[,.]*\s*(?:ten|eleven|eight|seven)\b|\s+(?:on the dot|out of|to (?:one|ten|five)|or (?:ten|so)|and a half|in the (?:morning|evening)|at night|[ap]\.?m\b|thirty|fifteen|forty|fifty|twenty|far|empty|full|long|whole|straight|separate|different)\b)/i;
+/**
+ * What goes on as only a person does: "Nine's voice", "Nine raises his hand", "**Nine** (Nabu Island)", "Nine: ", "Nine,
+ * stop!", "Nine orders Slice to follow". A number is followed by things, so a verb counts when it has an object that no
+ * counted thing would have ("Nine steps to the door" does not), or when it is one that is not also a thing.
+ */
+const NOT_A_VERB = String.raw`(?:steps|blocks|rows|rings|rounds|shots|hits|paces|places|points|turns|floors|stories|miles|metres|meters|feet|yards|inches|hours|minutes|seconds|days|weeks|months|years|times|others|men|kids|students|heroes|villains|people|frames|seats|stitches)\b`;
+const NEXT_NUMBER = '(?:One|Two|Three|Four|Five|Six|Seven|Eight|Ten|Eleven|Twelve)';
+const AS_A_PERSON = new RegExp(String.raw`^(?:['’](?:s|ll|d)\b|\*\*|!|:|\.[A-Z][a-z]+:|-(?:san|sama|sensei|kun|chan|dono)\b|,\s+(?:(?:stop|wait|no|don['’]?t|please|you|let|his|the|are|what|why|where|how|who|we|can|do|did|is|have|come|run|look|listen|thank|behind|get|give|put|leave|help|hold|wake|it['’]s\s+(?:over|me|you|us|him|time))\b|I(?:['’]m|['’]ll|['’]ve)?\s+(?!(?:think|guess|believe|count|counted|suppose|said|say|reckon|mean|bet|make|see|saw|had|have)\b)[a-z]|(?!${NEXT_NUMBER}\b)[A-Z][a-z])|\s+(?:and\s+(?:his\b|(?!${NEXT_NUMBER}\b)[A-Z][a-z])|(?:is|was|has|had|will|would|can|could|does|did|must|should|may|might|never|himself|says|said|asks|asked|took|told|killed|went|came|stood|spoke|saw|knew|made|gave|held|threw|caught|struck)\b|(?:do(?:es)?|did|is|was|has|had|wo|ca|could|would|must)n['’]t\b|(?:still|already|also|then|just|only|slowly|finally|simply)\s+(?:is|was|has|had|(?!${NOT_A_VERB})[a-z]+s)\b|turns\s+(?:to\s+(?:me|you|us|him|her|them|face)|towards?|around|away)\b|(?:steps|points)\s+(?:towards?|forward|aside|at)\b|(?:grins|smirks|smiles|laughs|nods|stares|glares|looks|walks|wants|knows|sees|hears|feels|takes|tilts|raises|lowers|lifts|holds|grabs|speaks|answers|replies|whispers|growls|snarls|frowns|sighs|pauses|appears|vanishes|disappears|throws|hovers|coughs|staggers|stumbles|kneels|watches|ignores|refuses|remembers|notices|reaches|crushes|summons|catches|opens|closes|clenches|narrows|studies|considers|continues|begins|tries|keeps|lets|gets|goes|comes|brings|gives|tells|makes|approaches|advances|retreats|lunges|roars|exhales|inhales|blinks|shrugs|chuckles|scoffs|leans|sneers|rises|bleeds|collapses|dies|sleeps|breathes|smiled|smirked|grinned|laughed|nodded|stared|glared|looked|turned|walked|stepped|leaned|sighed|coughed|screamed|shouted|roared|whispered|replied|answered|paused|frowned|growled|snarled|staggered|stumbled|knelt|appeared|vanished|disappeared|collapsed|waited|sat|rose|ran|flew|froze|began|wanted|thought|felt|heard|grabbed|kept|got|sent|brought|led|attacked)\b|(?:stands|sits|waits|lies|lands|moves|falls|flies)\s+(?:in\s+(?:the|his|a|my|front)|at|on|by|to|from|silent|before|behind|beside|between|above|over|under|near|there|here|still|alone|motionless|unconscious|dead|for|toward|towards)\b|(?:screams|shouts|yells)\s+(?:at\s+(?:me|you|us|him|her|them|the|[A-Z][a-z])|for|his|her|my|in\s+(?:pain|rage|agony|fury))\b|steps\s+(?:closer|out|in(?!\s+(?:all|total)\b)|inside|onto|off|over|up|through|between)\b(?!,)|(?:left|found|read|hit|cut|put|let|lost|met|fought|beat|broke|tore|drew|shook|set)\s+(?:the|his|her|him|himself|me|you|us|them|it|its|my|your|our|their|[A-Z][a-z])\b|(?!${NOT_A_VERB})[a-z]+(?:s|ed)\s+(?:(?:the|his|her|him|himself|me|you|us|them|it|its|my|your|our|their|forward|towards?|down|up|back|away|into)\b|an?\s+(?!(?:day|week|month|year|night|piece|side|head|time|minute|second|hour|person|row)\b)|to\s+(?:me|you|us|him|her|them|face)\b|(?!${NEXT_NUMBER}\b)[A-Z][a-z])))`);
+/**
+ * More names that are ordinary words, each with what gives the word away: "start" where the name opens a sentence and
+ * so would have its capital anyway, "any" everywhere, "before" what stands in front of it. For "Nine" the word is the
+ * usual reading there, and a person has to show; "here" is the rule while he is in the story, where it is the other way
+ * round. What the scene has in its Cast line is not read this way: there a name is a name.
+ */
+const WORD_CLUES = new Map([
+    ['nine', { start: text => !AS_A_PERSON.test(text), here: text => COUNTED.test(text) || A_NUMBER.test(text), counted: true, before: A_LABEL }],
+    ['thirteen', { start: COUNTED, before: A_LABEL }],
+    ['twice', { start: /^\s+(?:the|an?|as|this|that|more|before|daily|per|each|every|in a row|my|your|his|her|its|our|their|I|he|she|we|they|you)\b/ }],
+    ['wash', { start: /^\s+(?:the|an?|your|my|our|his|her|their|its|those|these|that|this|it|them|up|down|off|out|away)\b/ }],
+    ['snatch', { start: AS_A_VERB }],
+    ['compress', { start: AS_A_VERB }],
+    ['overhaul', { start: AS_A_VERB }],
+    // Raised, lowered and pulled are what is done to a hood, and in the past tense what the Nomu does: "Hood raised one arm".
+    ['hood', { start: /^\s+(?:(?:up|down|off)(?!\s+(?:ahead|there|here|above|on)\b)|over(?=\s+(?:his|her|my|your|their|its)\b)|low(?!\s+(?:over|above)\s+the)|shadowing|hiding|(?:drawn|pulled|raised|lowered)(?=\s*(?:[^\w\s]|$)|\s+(?:up|low|tight|over|close|forward|against|around|and|so|as)\b|\s+(?:down|back)(?=\s*(?:[^\w\s]|$)|\s+(?:over|to|from|and|so|low)\b)|\s+half(?:way)?\b|\s+to\s+(?:hide|cover|shield|show|reveal)\b|\s+from\s+(?:his|her|my|their|the)\s+(?:head|face|eyes|hair)\b))\b/ }],
+    ['ending', { start: /^(?:\s*\/|\s+(?:(?:with|in|on)(?!\s+(?:the|his|front|top)\b|\s+[A-Z])|of|the|an?|my|your|his|her|our|their|its|it|this|that|these|those)\b)/ }],
+    ['crust', { start: /^\s+of\b/ }],
+    ['slice', { any: /^\s+of\b/, start: AS_A_VERB }],
+    ['creature', { any: /^\s+Rejection\b/i }],
+    // One of a kind only: Midnight "trains the class" and "snacks", Pinky "swears" and "promises".
+    ['pinky', { any: /^\s+fingers?\b/i, thing: /^\s+(?:swear|promise|toe)\b/i }],
+    ['midnight', { any: /^\s+(?:blue|oil|sun)\b/, thing: /^\s+(?:black|snack|train)\b/ }],
+    ['mustard', { any: /^\s+(?:yellow|seeds?|sauce)\b/ }],
+    ['star', { any: /^\s+Wars\b/i }],
+    ['bomber', { any: /^\s+jackets?\b/i }],
+]);
+/**
+ * "Bomber-Jacket", "Thirteen-year-old" and "Midnight-blue" are words. Everything else behind a hyphen leaves the name a
+ * name: "Midnight-sensei", "Overhaul-dono", "the Twice-Compress team", "Twice-look out!".
+ */
+const IN_A_COMPOUND = /^-(?:year|month|week|day|hour|minute|second|foot|inch|meter|metre|mile|story|storey|floor|page|man|person|point|time|tailed|sided|fold|hundred|thirty|fifteen|to|old|jacket|blue|black|dark|yellow|colou?red|shaped|sized|made|like|less|level|form|style|weekly|daily|told|baked|over|up|down|out|swear|promise|spangled|crossed|lit|studded|struck)s?\b/i;
+function isOnlyAWord(key, text, at, end, here) {
+    const clue = WORD_CLUES.get(key);
+    if (!clue) return false;
+    const after = text.slice(end, end + 48);
+    const before = text.slice(Math.max(0, at - 12), at);
+    const says = test => (typeof test === 'function' ? test(after) : !!test?.test(after));
+    if (IN_A_COMPOUND.test(after) || says(clue.any) || clue.before?.test(before)) return true;
+    // "The Midnight train" and "Pinky promise?", but "I watch Midnight train the girls" and "I made Pinky promise".
+    if (says(clue.thing) && (!/[a-z]\s+$/.test(before) || /(?:^|\s)(?:an?|the|my|your|our|his|her|this|that|we|to)\s+$/i.test(before))) return true;
+    // Behind a word in small letters the capital already says that it is the name: "I hate Nine more than anyone".
+    if (clue.counted && COUNTED.test(after) && !/[a-z,]\s+$/.test(before)) return true;
+    // Set off in the middle of a sentence it is a name: 'the man they call "Nine"', "the villain (Nine)".
+    const setOff = /[a-z]\s+(?:["“”*(]|[—–]\s*)$/.test(before) && /^(?:["“”*)]|\s*[—–])/.test(after);
+    return opensSentence(text, at) && says((here || setOff) && clue.here ? clue.here : clue.start);
+}
+/**
+ * A name someone stumbles over: "Sho... to..." is Shoto, not Sho. "Sho—to the left!" and "Dai... go!" are not, so "to"
+ * counts only where the voice breaks off again or the line ends, and "go" never.
+ */
+const STUMBLE = /^(?:\.{2,4}|…|—|-)\s*(?!(?:go|servant|i|u)\b)([a-z]{1,8})(?=\s*(?:\.{2,}|…|-(?![a-z])|—|["”*!?]|$))/;
+
+/** The film Nine is the villain of, and those who are only ever in a story together with him. */
+const NINES_FILM = 'MHA-FILM-02';
+const NINES_PEOPLE = /\b(?:Nabu Island|Chimera|Mahoro|Katsuma)\b/;
 
 /** Where a film sits in the main story, as in the world book. */
 const FILM_PERIOD = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
@@ -2988,6 +3553,14 @@ function buildCharacterIndex(facts, options = {}) {
         added: f.a ?? 0,
         // The rule's "stands_for": names of a kind that mean this one creature in the periods given.
         standsFor: (f.f ?? []).map(x => ({ names: (x.n ?? []).map(norm), mask: BigInt('0x' + (x.e || '0')) })),
+        // The rule's "known_as": short names that are this person in the periods given and nobody, or an ordinary word, in the others.
+        knownAs: (f.k2 ?? []).map(x => ({ names: x.n ?? [], mask: BigInt('0x' + (x.e || '0')), instead: !!x.i })),
+        // The rule's "name_eras": names of this portrait that count in the periods given only (see `namesNow`).
+        nameEras: (f.n2 ?? []).map(x => ({ names: (x.n ?? []).map(norm), mask: BigInt('0x' + (x.e || '0')) })),
+        // The rule's "early": this story may bring the state about before canon does.
+        early: f.y ? { mask: BigInt('0x' + (f.y.e || '0')), when: f.y.w, after: f.y.a || null } : null,
+        // The rule's "turns": what canon does to the person for good, by period.
+        turns: (f.t ?? []).map(x => ({ era: x.e, period: Number(x.e.slice(4)), what: x.w, codes: x.c ?? [], as: Number((x.a ?? x.e).slice(4)) })),
         def: BigInt('0x' + f.e),
         prim: BigInt('0x' + f.p),
         expl: BigInt('0x' + f.x),
@@ -3095,6 +3668,13 @@ function buildCharacterIndex(facts, options = {}) {
         else e.usable = e.def | e.expl | (e.prim === everyEra && (e.def | e.expl) !== 0n ? 0n : e.prim);
     }
 
+    // The book has "Kyouka Jirou", "Bakugou" and "Eijirou", but not "Shouto" or "Kyouka" alone. Never where it is somebody else's name.
+    const taken = new Set(entries.flatMap(e => e.names.map(norm)));
+    for (const e of entries) {
+        const more = e.names.map(n => plainLetters(n).replace(LONG_VOWELS, w => WRITTEN_OUT[w])).filter((n, i) => n !== plainLetters(e.names[i]) && !taken.has(norm(n)));
+        if (more.length) e.names = [...e.names, ...more];
+    }
+
     const byName = new Map();
     const byUid = new Map();
     const routable = new Set();
@@ -3108,7 +3688,8 @@ function buildCharacterIndex(facts, options = {}) {
             const key = norm(n);
             if (!key) continue;
             if (!byName.has(key)) byName.set(key, []);
-            byName.get(key).push(e);
+            // Two spellings of one name ("Kotaro", "Kōtarō") are one name.
+            if (byName.get(key).at(-1) !== e) byName.get(key).push(e);
         }
     }
 
@@ -3117,10 +3698,17 @@ function buildCharacterIndex(facts, options = {}) {
     const single = [];
     const multi = [];
     for (const key of byName.keys()) {
-        const sample = byName.get(key)[0].names.find(n => norm(n) === key) ?? key;
+        // "O'Clock II" may stand in the book with either apostrophe; the text is read with the plain one. Not where it
+        // makes a possessive: "Rock Lock’s son" in the text goes on finding Rock Lock.
+        const written = byName.get(key)[0].names.find(n => norm(n) === key) ?? key;
+        const sample = plainLetters(/[’‘]s /.test(written) ? written : written.replace(/[’‘]/g, "'"));
         if (!/^[\x20-\x7e]+$/.test(sample)) continue;
-        if (sample.includes(' ') || sample.includes('-')) multi.push(sample);
-        else if (sample.length >= 3 && !NOT_A_MENTION.has(key) && /^[A-Z]/.test(sample)) single.push(sample);
+        // "Mt Lady", "Burnin" and "Ms Joke" too: norm drops the dot and the apostrophe. As spellings of their own, since an
+        // optional sign in the pattern makes the search ten times slower.
+        for (const s of new Set([sample, sample.replace(/[.'](?!s )/g, '')])) {
+            if (s.includes(' ') || s.includes('-')) multi.push(s);
+            else if (s.length >= 3 && !NOT_A_MENTION.has(key) && /^[A-Z]/.test(s)) single.push(s);
+        }
     }
     const byLength = (a, b) => b.length - a.length;
     const mentionMulti = multi.length ? new RegExp(`(?<![A-Za-z])(?:${multi.sort(byLength).map(escapeRegex).join('|')})(?![A-Za-z])`, 'gi') : null;
@@ -3164,6 +3752,17 @@ function buildCharacterIndex(facts, options = {}) {
     // portrait"): the book files one person's entries under it. A few labels cover several beings ("Creature",
     // "Water Hose"): there two portraits for the same periods share no name besides the label itself.
     for (const e of entries) e.titleLabel = norm(String(e.comment ?? '').split(/\s+[—–]\s+/)[0]);
+    // Who somebody is can be a secret for years. Kurogiri's later portrait answers to "Oboro Shirakumo" as well, and
+    // so would every state filed under the title "Kurogiri": a friend's memory of Oboro would bring Kurogiri's state
+    // along. A name with periods of its own ("name_eras") counts in those only, for everything under the same title.
+    const limits = new Map();
+    for (const e of entries) {
+        if (!e.nameEras?.length || !e.titleLabel) continue;
+        if (!limits.has(e.titleLabel)) limits.set(e.titleLabel, new Map());
+        for (const x of e.nameEras) for (const n of x.names) limits.get(e.titleLabel).set(n, x.mask);
+    }
+    if (limits.size) for (const e of entries) if (limits.has(e.titleLabel)) e.limits = limits.get(e.titleLabel);
+
     const sharedLabels = new Set();
     const ownPortraits = new Map();
     for (const e of entries) {
@@ -3185,10 +3784,24 @@ function buildCharacterIndex(facts, options = {}) {
     // Portraits that one name of a kind stands for in some periods ("the High-End" in Fukuoka is Hood).
     const standsFor = entries.filter(e => e.kind === 'p' && routable.has(e.uid) && e.standsFor?.length);
 
+    // Short names that count in some periods only, each with the full name it stands for there. A name that somebody
+    // else answers to in the rest of the book is taken over only where the entry says so: "Jiro" is Kyoka Jiro, and
+    // in Vigilantes, where she is a small child nobody meets, Jiro Hotta.
+    const local = entries.filter(e => e.knownAs?.length && routable.has(e.uid));
+    const plain = n => plainLetters(n).replace(/[’‘]/g, "'");
+    const everyName = local.length ? [...new Set([...entries.flatMap(e => e.names), ...local.flatMap(e => e.knownAs.flatMap(k => k.names))].map(plain))] : [];
+    const localNames = local.flatMap(e => e.knownAs.flatMap(k => [...new Set(k.names.map(plain))].filter(n => k.instead || !byName.has(norm(n))).map(n => {
+        // "Anna Scervino" is not "Anna Scervino Scervino", and "Haimawari" in "Mrs. Haimawari" is not Koichi: where a
+        // longer name of the book stands already, whoever it belongs to, it is left alone.
+        const rest = everyName.filter(x => x.length > n.length && x.startsWith(n) && !/^[A-Za-z]/.test(x.slice(n.length))).map(x => escapeRegex(x.slice(n.length)));
+        const front = everyName.filter(x => x.length > n.length && x.endsWith(n) && !/[A-Za-z]$/.test(x.slice(0, -n.length))).map(x => escapeRegex(x.slice(0, -n.length)));
+        return { mask: k.mask, key: norm(n), to: e.names[0], re: new RegExp(`(?<![A-Za-z]${front.map(x => '|' + x).join('')})${escapeRegex(n).replace(/'/g, "['’‘]")}(?![A-Za-z]${rest.map(x => '|' + x).join('')})`, 'g') };
+    })));
+
     // What each standalone page tells that its dossier does not (read from the text by dossierPageExtras).
     const pageExtras = facts.dossierPageExtras instanceof Map ? facts.dossierPageExtras : new Map();
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, sharedLabels, standsFor };
+    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, localNames, sharedLabels, standsFor };
 }
 
 /**
@@ -3268,6 +3881,9 @@ function dossierPageExtras(entries) {
     return extras;
 }
 
+/** From this length on (in characters) a portrait written for one period stands without the person's dossier. */
+const WHOLE_PORTRAIT = 6400;
+
 /** The dossier of the person one of these names belongs to, or null. */
 function findDossier(index, names) {
     for (const n of [names].flat()) {
@@ -3321,8 +3937,13 @@ function findDossierRequests(index, text) {
  * A short name that stands inside another person's longer name is not that short name's owner: "Re-Destro" is
  * not also Destro, "Enji Todoroki" is not also Shoto ("Todoroki"), "Tensei Iida" is not also Tenya. Inside a
  * longer name of the same person it still counts ("Toya" in "Toya Todoroki", "Eri" in "Eri-chan").
+ * @param {object} index
+ * @param {string} text
+ * @param {Set<string>|true} [here] Who is known to be about, as normalised names; `true` for a text of the books. Only
+ *   for names that are otherwise read as a word at the start of a sentence (see WORD_CLUES).
  */
-function findMentions(index, text) {
+function findMentions(index, text, here = null) {
+    text = plainLetters(text);
     const found = [];
     const seen = new Set();
     const spans = [];
@@ -3342,22 +3963,44 @@ function findMentions(index, text) {
         re.lastIndex = 0;
         let m;
         while ((m = re.exec(text)) !== null) {
-            const key = norm(m[0]);
+            let key = norm(m[0]);
             if (!index.byName.has(key)) continue;
-            if (CAPITALS_ONLY.has(key) && !/^[A-Z]/.test(m[0])) continue;
+            if (CAPITALS_ONLY.has(key) && !/^[A-Z]/.test(m[0].replace(/^the\s+/i, ''))) continue; // "The gifted students"
+            if (key === 'all might' && NOT_ALL_MIGHT(text, m.index, m.index + m[0].length)) continue;
             const end = m.index + m[0].length;
             if (long) spans.push({ from: m.index, to: end, key });
             else if (!index.insideToo && spans.some(s => m.index >= s.from && end <= s.to && !samePerson(key, s.key))) continue;
             if (!long && ALSO_A_WORD.has(key) && opensSentence(text, m.index) && goesOnAsAWord(text, end)) continue;
+            if (!long && isOnlyAWord(key, text, m.index, end, here === true || !!here?.has(key))) continue;
+            let name = m[0];
+            const rest = long ? null : STUMBLE.exec(text.slice(end, end + 16));
+            if (rest && index.byName.has(norm(name + rest[1]))) key = norm(name += rest[1]);
             if (!seen.has(key)) {
                 seen.add(key);
-                found.push({ name: m[0], at: m.index });
+                found.push({ name, at: m.index });
             }
         }
     };
     collect(index.mentionMulti, true);
     collect(index.mentionSingle, false);
+    if (here !== true) collect(NEVER_A_WORD, false);
     return found.sort((a, b) => a.at - b.at).map(x => x.name);
+}
+
+/** Full names and codenames no other story is likely to have, which the book knows in one order only. "Hero Killer", "Mr. Smith" and "The Fly" stay out on purpose. */
+const ONE_ORDER = ['Rody Soul', 'Roro Soul', 'Lala Soul', 'Eddie Soul', 'Flect Turn', 'Captain Celebrity', 'Christopher Skyline', 'Pamela Skyline', 'Samuel Abraham', 'Anna Scervino', 'Giulio Gandini', 'Valdo Gollini', 'Deborah Gollini', 'Bruno Gollini', 'Ugo Gollini', 'Hugo Gollini', 'Gil Gollini', 'Simon Gollini', 'Paulo Gollini', 'Kamile Gollini', 'Kamil Gollini', 'Camille Gollini', 'Dark Might', 'Ginji Kurau', 'Shinjiro Hohoemi', 'Rokuro Nomura', 'Willy Wanda', 'Hokuto Hario', 'Fukakai Hatena', 'Aorio Kuraishisu', 'Daikaku Miyagi', 'Meryl Hope', 'Futo Nagashira', 'Timothy Agpar', 'Emperor Yotsuura', 'Soga Kugizaki', 'Kotaba Honyakuji', 'Ichi Anrakuki', 'Takeshi Kuroiwa', 'Kamui Woods', 'Shinrin Kamui', 'Death Arms', 'Crimson Riot', 'Red Riot', 'Gentle Criminal', 'La Brava', 'Mr. Compress', 'Mister Compress', 'Miss Joke', 'Ms. Joke', 'Earphone Jack', 'Pop Step', 'Kesagiri Man'].map(norm);
+/**
+ * Whether a text has the full name of someone in the book, as a sign that a story is set in this world. The book knows
+ * people's names in both orders ("Itsuka Kendo", "Kendo Itsuka"); that leaves out what other stories have too, such as
+ * "Hero Killer", "Mr. Smith" and "The Fly".
+ */
+function namesSomeone(index, text) {
+    if (!index?.byName) return false;
+    index.fullNames ??= new Set([...index.byName.keys()].filter(name => {
+        const words = name.split(' ');
+        return ONE_ORDER.includes(name) || (words.length === 2 && index.byName.has(`${words[1]} ${words[0]}`));
+    }));
+    return findMentions(index, text, true).some(name => index.fullNames.has(norm(name)) && (!ONE_ORDER.includes(norm(name)) || /^[A-Z]\S* [A-Z]/.test(name)));
 }
 
 /**
@@ -3368,12 +4011,12 @@ function findMentions(index, text) {
  * case ("Midnight Spoils and Cold Scavengers", "Blueflame Wash in the East Wing") capitalises ordinary words, so
  * there only names of more than one word count.
  */
-function findSceneLineMentions(index, line) {
+function findSceneLineMentions(index, line, here = null) {
     const found = [];
     for (const part of String(line ?? '').split('|')) {
         const words = part.match(/[A-Za-z][A-Za-z'’-]{3,}/g) ?? [];
         const titleCase = words.length >= 3 && words.every(w => /^[A-Z]/.test(w));
-        for (const name of findMentions(index, part)) if (!titleCase || /[\s-]/.test(name)) found.push(name);
+        for (const name of findMentions(index, part, here)) if (!titleCase || /[\s-]/.test(name)) found.push(name);
     }
     return found;
 }
@@ -3640,7 +4283,7 @@ function paragraphInfo(index, own, paragraph) {
             break;
         }
     }
-    return { len: paragraph.length, period, names: [...new Set(findMentions(index, paragraph).map(norm))] };
+    return { len: paragraph.length, period, names: [...new Set(findMentions(index, paragraph, true).map(norm))] };
 }
 
 /**
@@ -3716,8 +4359,8 @@ function addRecordInfo(index, entries) {
         const rule = index.byUid.get(e.uid);
         if (!rule || rule.comment !== e.comment) continue;
         const text = String(e.content ?? '');
-        if (rule.kind !== 'r') named.set(e.uid, new Set(findMentions(index, text).map(norm)));
-        const dated = e.extensions?.mha_router?.dated === true && /MHA-\d\d/.test(text);
+        if (rule.kind !== 'r') named.set(e.uid, new Set(findMentions(index, text, true).map(norm)));
+        const dated = e.extensions?.mha_router?.dated === true && hasPeriod(text);
         if (dated && rule.kind !== 'r') datedText.set(e.uid, text);
         // Portraits that open with the person's basic lines: what a card for someone only talked about is made of.
         // Line by line, with the second names each line uses, so that a card can be measured before it is cut.
@@ -3727,7 +4370,7 @@ function addRecordInfo(index, entries) {
             if (info?.body) {
                 basic.set(e.uid, {
                     head: head.split('\n')[0].length,
-                    lines: info.body.split('\n').map(line => ({ len: line.trim().length, names: maybeIdentity.test(line) ? findMentions(index, line).map(norm).filter(n => identities.has(n)) : [] })),
+                    lines: info.body.split('\n').map(line => ({ len: line.trim().length, names: maybeIdentity.test(line) ? findMentions(index, line, true).map(norm).filter(n => identities.has(n)) : [] })),
                 });
             }
         }
@@ -3735,7 +4378,7 @@ function addRecordInfo(index, entries) {
         const { head, sections } = splitRecord(text);
         const back = sections.find(s => s.heading === BACKSTORY);
         if (back) backstory.set(e.uid, back.body.length);
-        if (back && dated && /MHA-\d\d/.test(back.body)) datedBack.set(e.uid, back.body);
+        if (back && dated && hasPeriod(back.body)) datedBack.set(e.uid, back.body);
         // A long record: a dossier, or a portrait that belongs to no era of its own.
         const isLong = rule.kind === 'r' ? !!rule.person : rule.kind === 'p' && rule.def === 0n;
         if (!isLong) continue;
@@ -3839,7 +4482,7 @@ function cutRecord(index, text, cut) {
         if (cut.whole) {
             // As written, line by line: without the lines that name something still secret, and whole lines up
             // to the limit (at least the first).
-            const lines = s.body.split('\n').filter(line => !sealed.size || !findMentions(index, line).some(n => sealed.has(norm(n))));
+            const lines = s.body.split('\n').filter(line => !sealed.size || !findMentions(index, line, true).some(n => sealed.has(norm(n))));
             let body = '';
             for (const line of lines) {
                 if (cut.limit && body.trim() && body.length + line.length + 1 > cut.limit) break;
@@ -3899,9 +4542,146 @@ function formatStateMenu(menu, era) {
     ];
     if (menu.some(person => person.behind)) lines.push('A code marked as from an earlier period is behind the story: move that person on to the first later code that fits what has happened.');
     if (menu.some(person => person.standIn)) lines.push('A code marked (now, by default) was taken from the period because none was assigned: keep it if it fits this story, otherwise write the code that does.');
-    for (const person of menu) lines.push(`${person.label}: ${person.options.map(o => `${o.code} ${o.title}${o.current ? (person.behind ? ' (now, from an earlier period)' : person.standIn ? ' (now, by default)' : ' (now)') : ''}`).join(' · ')}`);
+    if (menu.some(person => person.offCourse)) lines.push('For someone changed by this story no state loads by itself. Write one of their codes only if everything canon has them do and be there can still be true of them; otherwise leave their code out.');
+    for (const person of menu) lines.push(`${person.label}${person.offCourse ? ' (changed by this story)' : ''}: ${person.options.map(o => `${o.code} ${o.title}${o.current ? (person.behind ? ' (now, from an earlier period)' : person.standIn ? ' (now, by default)' : ' (now)') : ''}`).join(' · ')}`);
     return `${lines.join('\n')}]`;
 }
+
+/** A fact as names are looked for in it: "Gran Torino's chest" names Gran Torino. */
+const factText = text => norm(String(text ?? '').replace(/[’']s\b/g, ''));
+
+/** Words with which a player's fact takes someone off canon's course, as against "Toga is my girlfriend". */
+const RE_FACT_CHANGES = /\b(?:alive|dead|dies|died|killed|surviv\w*|sav(?:ed|es)|rescued|wound\w*|injur\w*|hurt|decayed|crippled|paraly[sz]ed|bedridden|coma|blind|lost|loses|lacks|without|still has|kept|keeps|never|no longer|not|already|early|awaken\w*|captur\w*|arrested|jailed|prison\w*|custody|free|escaped|retired|expelled|left|joined|joins|betray\w*|defected|switched|quirkless|master\w*|unlock\w*|percent)\b/i;
+
+/**
+ * One line per person: a later note replaces an earlier one, whichever of their names it was made under, and "back to
+ * normal" takes it away. That something of canon's did not happen (`turn`) stands beside what was noted before: Gran
+ * Torino, maimed at Kamino, is still maimed when Jaku did nothing to him.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {{name: string, text: string, era: string|null, at?: number, turn?: number}[]} notes Oldest first
+ */
+function mergeChanges(index, notes) {
+    const out = [];
+    for (const note of notes ?? []) {
+        const names = [note.name, ...note.name.split(/\s*\/\s*/)].map(norm).filter(Boolean);
+        const keys = new Set(names);
+        for (const n of names) for (const e of index?.byName.get(n) ?? []) for (const x of e.names) keys.add(norm(x));
+        let turn = note.turn;
+        if (turn === undefined) {
+            for (let i = out.length - 1; i >= 0; i--) {
+                const c = out[i];
+                if (!names.some(n => c.keys.includes(n)) && !c.names.some(n => keys.has(n))) continue;
+                // Someone held before a turning point stays there when more is noted about them.
+                turn ??= c.turn;
+                out.splice(i, 1);
+            }
+        }
+        if (note.text) out.push({ turn, name: note.name, text: note.text, era: note.era, at: note.at ?? -1, given: note.given ?? [], names, keys: [...keys] });
+    }
+    return out;
+}
+
+/** The player's persona name as a name of the book: "Ochaco!", "“Ochaco”" and "Izuku - " are names people give personas. */
+const personaName = name => norm(plainLetters(name).replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}' .-]/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s.'-]+|[\s.'-]+$/g, ''));
+const RE_OWN_CHARACTER = /^(?:an? |the player's |their |my )?(?:own|original|non-?canon|not (?:a |from )?canon|oc)\b/i;
+const RE_AS_CANON = /^(?:exactly |just |same )?(?:as (?:he |she |they )?(?:is |are |was )?(?:in )?canon|canon(?: version)?|no differences?|nothing(?: is)? different|unchanged|the same)\b[^a-z]*$/i;
+/**
+ * "I play Izuku", "I'll be Deku but overpowered", "Name: Tsuyu Asui": a hint for the replies before the bot has answered.
+ * A wrong guess costs one person canon's state for a reply, and the answer sets it right.
+ */
+const RE_PLAYS = /(?:\b(?:i(?:['’]m| am)|im|i(?:['’]ll| will)? (?:play|be)|(?:i want to|let me|let['’]s) (?:play|be)|(?:role)?play(?:ing)? as|playing|rp(?:ing)? as|you are|my character is|\{\{user\}\} (?:is|plays))\s+|(?<!(?:family|last|sur|clan|former|maiden)[\s-]?)\bname\b[\s*|:]{1,10})(?:as )?((?:[\p{L}][\p{L}'’.-]*\s*){1,3})/giu;
+/** A persona with less than this behind the name says too little to hold canon's state back for. */
+const PERSONA_MIN = 40;
+
+/**
+ * Whom the player plays. Personas come in every form (a table, three sentences, nothing at all with the premise told
+ * in the first message), so they are not taken apart here: the bot, which reads all of it anyway, says it once in its
+ * routing comment. Until then the persona's name is the only clue.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {{name: string, text: string, at: number, speaker?: string|null}[]} answers See parsePlayer in core.js, oldest first
+ * @param {{name: string, text: string}|null} persona
+ * @param {string} [setup] The player's first messages, where the premise is told when there is no persona
+ * @returns {{kind: 'open'|'canon'|'custom'|'own', name: string|null, text: string, hold: boolean, names: string[], keys: Set<string>}}
+ */
+function whoIsPlayed(index, answers, persona, setup = '') {
+    const portraitOf = name => (index.byName.get(name) ?? []).some(e => e.kind === 'p');
+    const known = name => { const n = personaName(name); return n && !NOT_A_MENTION.has(n) && portraitOf(n) ? n : null; };
+    const person = (name, shown) => {
+        const names = [name], keys = new Set(names);
+        for (const e of index.byName.get(name) ?? []) for (const n of e.names) keys.add(norm(n));
+        return { name: shown, names, keys };
+    };
+    const nobody = { name: null, names: [], keys: new Set() };
+    const byPersona = known(persona?.name);
+    const label = n => { const e = (index.byName.get(n) ?? []).find(x => x.kind === 'p'); return e?.names.find(x => norm(x) === n) ?? n; };
+    // An answer belongs to the persona it was given for: switching personas in the middle of a chat asks again.
+    const mine = (answers ?? []).filter(a => !a.speaker || !persona?.name || a.speaker === persona.name).at(-1);
+    if (mine) return { ...answered(mine), said: `${mine.name}|${mine.text}` };
+    if (byPersona) return { kind: 'open', text: '', hold: String(persona?.text ?? '').trim().length >= PERSONA_MIN || setup.trim().length >= PERSONA_MIN * 2, ...person(byPersona, label(byPersona)) };
+    for (const source of [persona?.text, setup]) for (const m of plainLetters(source).matchAll(RE_PLAYS)) {
+        const words = m[1].trim().split(/\s+/);
+        for (let n = words.length; n > 0; n--) {
+            const found = known(words.slice(0, n).join(' '));
+            if (found) return { kind: 'open', text: '', hold: true, ...person(found, label(found)) };
+        }
+    }
+    return { kind: 'open', text: '', hold: false, ...nobody };
+
+    function answered(answer) {
+        // "Izuku Midoriya at 95 percent of One For All": the name is as much of it as the book knows.
+        let mine = answer;
+        const words = mine.name.split(/\s+/);
+        if (!known(mine.name)) for (let n = words.length - 1; n > 0; n--) {
+            const lead = words.slice(0, n).join(' ');
+            if (!known(lead) || /^[A-Z]/.test(words[n])) continue;
+            mine = { name: lead, text: [words.slice(n).join(' '), mine.text].filter(Boolean).join(', ') };
+            break;
+        }
+        if (RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text)) return { kind: 'own', text: '', hold: false, ...nobody };
+        const named = known(mine.name) ?? mine.name.split(/\s*\/\s*/).map(known).find(Boolean) ?? byPersona;
+        if (!named) return { kind: 'own', text: '', hold: false, ...nobody };
+        const who = person(named, known(mine.name) ? mine.name.trim() : label(named));
+        if (RE_AS_CANON.test(mine.text)) return { kind: 'canon', text: '', hold: false, ...who };
+        if (mine.text) return { kind: 'custom', text: mine.text, hold: true, ...who };
+        return { kind: 'open', text: '', hold: true, ...who };
+    }
+}
+
+/** The note on whom the player plays: the question, or the answer given back. */
+function formatPlayer(who) {
+    if (!who || who.kind === 'own' || who.kind === 'canon') return '';
+    const head = 'This is routing data for you, not story text: never show or mention it.';
+    if (who.kind === 'custom') return [
+        `[The player's own character. ${head}`,
+        `The player plays ${who.name}, and not as canon has them. In this story: ${who.text}`,
+        `This, the player's persona and what has been played win over every canon entry about ${who.name}, for their past and their future too. Those entries only fill in what is left open. Let what they can do work as said here, at the cost said here. Other people know of it only what this story has let them find out. Write no state code for ${who.name}.]`,
+    ].join('\n');
+    return [
+        `[Whom the player plays. ${head}`,
+        'Say it once, in this reply, as a Player field in the MHA_CURRENT comment, just before Cast. Go by everything the player has told you: their persona, their messages, the facts of this story.',
+        '- A person of canon, just as canon has them at this point: Player: Canon Name (as in canon)',
+        '- A person of canon who is different in any way: Player: Canon Name (what is different). In the brackets, in up to 80 words, only what the player has said and only where it is not as in canon: whose side they are on, their Quirk by name, what they can do with it and what it costs, body, past, who knows. The canon name goes in front even if they go by another. This is their starting point and needs no Changed field.',
+        '- Someone the player made up: Player: own character',
+        `Leave the field out only if the player has not said yet.${who.name ? ` It should be ${who.name}.` : ''} Play this reply by it already: where the player's own words about their character and an entry of canon differ, the player is right, above all on what they can do, what it costs them and who knows.]`,
+    ].join('\n');
+}
+
+/** The note that asks for changes, and gives back those there are. */
+function formatChanges(changes, reached = [], early = [], asks = []) {
+    const lines = [
+        '[What this story has changed. This is routing data for you, not story text: never show or mention it.',
+        'Canon is only where people start. What has been played wins over every portrait, state, scene and event of canon, and nothing has to bring anyone back to it.',
+        'When your reply, or what the player has set up, takes someone off the course canon has for them now, add a Changed field to the MHA_CURRENT comment, just before Cast, for example: Changed: Hawks (both wings gone, cannot fly). That covers a lasting injury or loss, a death, a capture, a change of side, a power come early that has no code of its own below, and also one of canon\'s that did not happen. Say in under 40 words what is true of them now, not how it feels. Once is enough, it is kept for you. Write it again only when it changes, with everything that still holds, or as (back to normal) when nothing does. No field for what canon has happen to them anyway, for moods or for wounds that heal within days.',
+    ];
+    const known = [...changes.slice(-CHANGES_SHOWN).map(c => `- ${c.name}: ${c.text}${c.era ? ` (since ${c.era})` : ''}`), ...reached.map(x => `- ${x.label}: ${x.title}, earlier than in canon`)];
+    if (known.length) lines.push('Changed so far. Whatever these rule out did not happen, in the past or later, even where an entry tells it:', ...known);
+    if (early.length) lines.push('Not yet reached, and only if what is played brings it about, never because canon has it later. If it does, write the code for that person once, in that reply; it is kept, and after that their other code goes there again:', ...early.map(x => `- ${x.label}=${x.code} ${x.title}: ${x.when}`));
+    if (asks.length) lines.push('To be answered in this reply. Canon has the following behind it by now, and the person was in your scenes when it was due. What the chat and the player\'s set-up show decides whether it happened in this story; if they show nothing about it, it happened. Play the reply by that answer, and write it once in the MHA_CURRENT comment, before Cast: Happened: Name (yes), or Happened: Name (no, what is true instead).', ...asks.map(x => `- ${x.label}: ${x.what}. Did it happen?`));
+    return `${lines.join('\n')}]`;
+}
+const CHANGES_SHOWN = 30;
+/** After this many replies with the person in them the question is dropped. */
+const TURN_ASKED = 3;
 
 /** How long after the years before the story a set of periods begins: the two older flashbacks, Vigilantes, the main story. */
 function fromStart(index, mask) {
@@ -3909,6 +4689,41 @@ function fromStart(index, mask) {
     let best = Infinity;
     index.eras.forEach((era, i) => { if (has(mask, i) && !isPastPeriod(era)) best = Math.min(best, order(era)); });
     return best;
+}
+
+/**
+ * The turn with its short names written out. In the fourth film "Anna" is Anna Scervino and "Dark Might" is Valdo
+ * Gollini; in any other period the same words are somebody else or nobody. Only used to find people.
+ */
+function withLocalNames(index, state, eraIdx) {
+    const here = (index.localNames ?? []).filter(x => has(x.mask, eraIdx));
+    if (!here.length && ![state.userText, state.botText, state.prevBotText, state.recentText, state.beat].some(t => /[’‘]/.test(t ?? ''))) return state;
+    // One name can stand for two people ("the Serpenters").
+    const meant = new Map();
+    for (const x of here) {
+        if (!meant.has(x.key)) meant.set(x.key, { res: [], to: [] });
+        const m = meant.get(x.key);
+        m.res.push(x.re);
+        if (!m.to.includes(x.to)) m.to.push(x.to);
+    }
+    // The longest first, so that "Koichi's mother" is read before "Koichi".
+    const inOrder = [...meant].sort((a, b) => b[0].length - a[0].length).map(([, m]) => m);
+    const text = t => (t ? inOrder.reduce((s, x) => x.res.reduce((r, re) => r.replace(re, () => x.to.join(' and ')), s), t.replace(/[’‘](?!s\b)/g, "'")) : t);
+    const all = n => meant.get(norm(n))?.to ?? [n];
+    const list = L => (Array.isArray(L) ? L.flatMap(all) : L);
+    return {
+        ...state,
+        cast: list(state.cast),
+        castFull: Array.isArray(state.castFull) ? state.castFull.flatMap(x => all(x.name).map(name => ({ ...x, name }))) : state.castFull,
+        trackerPresent: list(state.trackerPresent),
+        dossierRequests: list(state.dossierRequests),
+        assignments: Array.isArray(state.assignments) ? state.assignments.map(a => ({ ...a, names: list(a.names) })) : state.assignments,
+        userText: text(state.userText),
+        botText: text(state.botText),
+        prevBotText: text(state.prevBotText),
+        recentText: text(state.recentText),
+        beat: text(state.beat),
+    };
 }
 
 function nearestEra(mask, eraIdx, total) {
@@ -3927,17 +4742,25 @@ function selectCharacters(index, state, settings = {}) {
     const cfg = { ...CHARACTER_DEFAULTS, ...settings };
     const eraIdx = state.era ? index.eraIndex.get(state.era) : undefined;
     const result = { active: eraIdx !== undefined, era: state.era, people: [], picks: [], unknown: [], stateMenu: [], stateMenuText: '' };
+    // Asked for from the first reply on, when what the player has set up is all there is.
+    const played = cfg.playerCharacter ? whoIsPlayed(index, (state.changes?.players ?? []).filter(a => !(state.changes?.struck ?? []).includes(`${a.name}|${a.text}`)), state.persona, state.setup) : null;
+    result.player = played ? { kind: played.kind, name: played.name, text: played.text, said: played.said ?? null } : null;
+    result.playerText = formatPlayer(played);
     // Without a known era the book keeps its own keys, so setup pages and start commands behave as before.
     if (eraIdx === undefined) return result;
+    state = withLocalNames(index, state, eraIdx);
     const longAgo = isPastPeriod(state.era);
 
     const picked = new Map();
     const pick = (entry, person, reason) => {
         if (!picked.has(entry.uid)) picked.set(entry.uid, { uid: entry.uid, title: entry.comment, chars: entry.chars, person, reason, kind: entry.kind });
     };
+    /** Whether an entry answers to a name in this period (see "name_eras"). */
+    const goesBy = (e, key) => { const m = e.limits?.get(key); return m === undefined || has(m, eraIdx); };
+    const namesNow = e => (e.limits ? e.names.filter(n => goesBy(e, norm(n))) : e.names);
     const entriesFor = names => {
         const set = new Set();
-        for (const n of names) for (const e of index.byName.get(norm(n)) ?? []) set.add(e);
+        for (const n of names) for (const e of index.byName.get(norm(n)) ?? []) if (goesBy(e, norm(n))) set.add(e);
         return [...set];
     };
 
@@ -3945,12 +4768,19 @@ function selectCharacters(index, state, settings = {}) {
     /** @type {{label: string, names: string[], source: string, code: string|null}[]} */
     const present = [];
     const claimed = new Set();
+    // A bracket behind a name is a note ("on the phone") unless the book knows the person by it ("Victor (U.S.J.)").
+    const namesIn = label => {
+        const whole = [String(label), ...(state.castFull ?? []).filter(x => x.name === label).map(x => x.full)];
+        const known = whole.find(x => x.includes('(') && index.byName.has(norm(x)));
+        if (known) return [known.trim()];
+        return String(label).replace(/\([^)]*\)/g, ' ').split(/\s*\/\s*/).map(x => x.trim()).filter(Boolean);
+    };
     const addPerson = (label, source) => {
-        const names = String(label).replace(/\([^)]*\)/g, ' ').split(/\s*\/\s*/).map(x => x.trim()).filter(Boolean);
+        const names = namesIn(label);
         if (!names.length || names.some(n => claimed.has(norm(n)))) return;
         // Claim every spelling this person goes by, so "Tomura" later is not taken for someone new.
         const aliases = new Set(names.map(norm));
-        for (const e of entriesFor(names)) for (const n of e.names) aliases.add(norm(n));
+        for (const e of entriesFor(names)) for (const n of namesNow(e)) aliases.add(norm(n));
         for (const a of aliases) claimed.add(a);
         const code = (state.assignments ?? []).find(a => a.names.some(x => aliases.has(norm(x))))?.code ?? null;
         present.push({ label: names.join(' / '), names, source, code, aliases });
@@ -3977,14 +4807,17 @@ function selectCharacters(index, state, settings = {}) {
         }
     }
 
+    // Who is about already: in the Cast line, tracked by a code, or the villain of the film being played.
+    const about = new Set([...(state.cast ?? []), ...(state.assignments ?? []).flatMap(a => a.names)].map(norm));
+    if (state.era === NINES_FILM || NINES_PEOPLE.test(`${state.userText ?? ''}\n${state.botText ?? ''}`)) about.add('nine');
     for (const name of state.cast ?? []) addPerson(name, 'in the Cast line');
-    if (cfg.namedCountsAsPresent) for (const name of findMentions(index, state.userText ?? '')) addPerson(name, 'named in your message');
+    if (cfg.namedCountsAsPresent) for (const name of findMentions(index, state.userText ?? '', about)) addPerson(name, 'named in your message');
     // The bot keeps state codes for people it is tracking. A tracked person who also appears in its latest
     // reply is in the scene even when the Cast line (kept short by the card) leaves them out.
-    const inLatestReply = new Set(findMentions(index, state.botText ?? '').map(norm));
+    const inLatestReply = new Set(findMentions(index, state.botText ?? '', about).map(norm));
     for (const a of state.assignments ?? []) {
         const aliases = new Set(a.names.map(norm));
-        for (const e of entriesFor(a.names)) for (const n of e.names) aliases.add(norm(n));
+        for (const e of entriesFor(a.names)) for (const n of namesNow(e)) aliases.add(norm(n));
         if ([...aliases].some(n => inLatestReply.has(n))) addPerson(a.names.join(' / '), 'tracked by the bot and in its latest reply');
     }
     // Someone on the phone or in a chat is talking in the scene. The bot lists them in Cast in one reply and leaves
@@ -4003,7 +4836,7 @@ function selectCharacters(index, state, settings = {}) {
     // through twenty replies in the Jaku laboratory without once being listed. One named in the latest reply, or
     // in the HUD's Scene line, is in the scene.
     if (cfg.creaturesPresent && index.creatureNames?.size) {
-        for (const name of findMentions(index, state.botText ?? '')) if (index.creatureNames.has(norm(name))) addPerson(name, 'a creature named in the latest reply');
+        for (const name of findMentions(index, state.botText ?? '', about)) if (index.creatureNames.has(norm(name))) addPerson(name, 'a creature named in the latest reply');
         for (const name of findSceneLineMentions(index, state.beat)) if (index.creatureNames.has(norm(name))) addPerson(name, 'a creature named in the Scene line');
     }
 
@@ -4020,9 +4853,61 @@ function selectCharacters(index, state, settings = {}) {
     // The state menu marks it "(now, by default)", so the bot keeps or replaces it, and from then on it is the
     // bot's own code.
     const nowPeriod = /^MHA-\d\d$/.test(String(state.era)) ? periodOf(state.era) : null;
-    const factsText = cfg.standInStates || cfg.bookStarts ? norm((state.facts ?? []).join('\n')) : '';
+    const factsText = cfg.standInStates || cfg.bookStarts ? factText((state.facts ?? []).join('\n')) : '';
     /** The player's facts for the story name this person: the story has left canon for them. */
-    const inFacts = person => !!factsText && [...person.aliases].some(a => a.length >= 3 && new RegExp(`(?<![a-z0-9])${escapeRegex(a)}(?![a-z0-9])`).test(factsText));
+    const inFacts = (person, text = factsText) => !!text && [...person.aliases].some(a => a.length >= 3 && new RegExp(`(?<![a-z0-9])${escapeRegex(a)}(?![a-z0-9])`).test(text));
+    // ---- what this story has changed ------------------------------------------------------------------------------
+    // A flashback shows people as they were: a note made in a later period says nothing about an earlier one.
+    const placeInTime = era => (era ? (isPastPeriod(era) ? -1 : periodOf(era)) : null);
+    const nowPlace = placeInTime(state.era);
+    const begunBy = era => { const at = placeInTime(era); return at === null || nowPlace === null || at <= nowPlace; };
+    // Turning points. What canon does to somebody for good (a leg lost, a death, a Quirk gone) is taken for granted by
+    // everything the book has on them for later. When the player was there and it went otherwise, those pages would
+    // tell the bot that it happened all the same, and a small model believes the page over the chat. So where the
+    // person was in the player's scenes in that period, the bot is asked once whether it happened. Until it has
+    // answered, and for good when the answer is no, the person stays as the book has them before the turn.
+    const replies = cfg.storyChanges ? (state.changes?.replies ?? []).filter(x => begunBy(x.era)).map(x => ({ place: placeInTime(x.era), names: new Set(x.names.map(norm)) })) : [];
+    const answers = cfg.storyChanges ? (state.changes?.answers ?? []).filter(x => begunBy(x.era)) : [];
+    const aliasesOf = names => { const out = new Set(names.map(norm)); for (const e of entriesFor(names)) for (const n of namesNow(e)) out.add(norm(n)); return out; };
+    const nameHits = (aliases, name) => aliases.has(norm(name)) || aliases.has(norm(String(name).replace(/\s*\([^)]*\)/g, '')));
+    const turnsOf = (names, aliases) => {
+        const all = entriesFor(names);
+        const turns = [...new Map(all.flatMap(e => e.turns ?? []).map(x => [x.period, { ...x }])).values()].filter(x => nowPlace !== null && x.period < nowPlace).sort((a, b) => a.period - b.period);
+        if (!turns.length) return [];
+        const mine = answers.filter(a => nameHits(aliases, a.name)).filter((a, i, list) => !(i && a.yes === list[i - 1].yes && a.text === list[i - 1].text && a.at - list[i - 1].at < 4));
+        const states = all.filter(e => e.kind === 's' && e.code);
+        const firstOf = e => { for (let p = 0; p <= 24; p++) { const i = index.periodEra?.get(p); if (i !== undefined && has(e.usable ?? 0n, i)) return p; } return null; };
+        const given = (state.changes?.codes ?? []).filter(c => c.names.some(n => nameHits(aliases, n)));
+        for (const a of mine) {
+            const turn = turns.find(x => !x.said && x.period < (placeInTime(a.era) ?? 99));
+            if (turn) turn.said = a;
+        }
+        return turns.map(x => {
+            const since = replies.filter(y => y.place !== null && y.place > x.period && [...y.names].some(n => aliases.has(n))).length;
+            // A state from after the turn, or the moment itself, that the bot has already given them settles it.
+            const coded = given.some(c => x.codes.includes(c.code) || states.some(e => e.code === c.code && (firstOf(e) ?? -1) > x.period));
+            return { ...x, said: undefined, answer: x.said ?? null, met: replies.some(y => y.place === x.period && [...y.names].some(n => aliases.has(n))), since, coded };
+        });
+    };
+    const denied = [];
+    for (const name of new Set(answers.filter(a => !a.yes).map(a => a.name))) {
+        const names = namesIn(name);
+        for (const x of turnsOf(names, aliasesOf(names))) if (x.answer && !x.answer.yes) denied.push({ name: x.answer.name, text: x.answer.text || `it did not happen that ${x.what}`, era: x.answer.era, at: x.answer.at, turn: x.period, given: [] });
+    }
+    const changes = cfg.storyChanges ? mergeChanges(index, [...denied, ...(state.changes?.notes ?? []).filter(n => begunBy(n.era))].filter(n => !(state.changes?.struck ?? []).includes(`${n.name}|${n.text}`)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) : [];
+    const asks = [];
+    // A family name is shared, so one of the two has to be the very name the other was called by.
+    const changeOf = person => {
+        const all = changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n))));
+        return all.length ? { at: Math.max(...all.map(c => c.at ?? -1)), given: all.flatMap(c => c.given), turn: all.find(c => c.turn !== undefined)?.turn } : undefined;
+    };
+    /** The first message in which the bot gave this person this code. */
+    const firstGiven = (person, code) => Math.min(Infinity, ...(state.changes?.codes ?? []).filter(c => c.code === code && c.names.some(n => person.aliases.has(norm(n)))).map(c => c.first ?? Infinity));
+    /** One of the player's facts says something about this person that canon's course may not survive. */
+    const factChanges = person => cfg.storyChanges && (state.facts ?? []).some(line => RE_FACT_CHANGES.test(line) && inFacts(person, factText(line)));
+    const reachedEarly = (person, e) => (state.changes?.codes ?? []).some(c => c.code === e.code && begunBy(c.era) && c.names.some(n => person.aliases.has(norm(n))));
+    const earlyMenu = [];
+    const earlyReached = [];
     const standInFor = (states, person) => {
         if (!cfg.standInStates || nowPeriod === null) return null;
         const begun = e => {
@@ -4045,6 +4930,17 @@ function selectCharacters(index, state, settings = {}) {
         return nowPeriod - latest > (moment ? STAND_IN_AGE_MOMENT : STAND_IN_AGE) ? null : found;
     };
     const menuAll = [];
+    // The player's version of a canon person takes the place of canon's state. A flashback to the years long before the
+    // story keeps what the book has on that time.
+    const flashback = longAgo && (state.changes?.replies ?? []).some(x => x.era && !isPastPeriod(x.era));
+    const isPlayer = person => !!played?.hold && !flashback && (played.names.some(n => person.aliases.has(n)) || person.names.some(n => played.keys.has(norm(n))));
+    /** What the story says of a person's powers, for choosing the page on their Quirk (see selectWorld in world.js). */
+    const powersOf = (person, mine) => [
+        // Before the bot has answered, the player's own words are searched for the powers they name.
+        ...(mine ? [played.kind === 'open' ? `${state.persona?.text ?? ''}\n${state.setup ?? ''}` : played.text] : []),
+        ...changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).map(c => c.text),
+        ...(cfg.storyChanges ? (state.facts ?? []).filter(line => inFacts(person, factText(line))) : []),
+    ].filter(Boolean).join('\n');
 
     let counted = 0;
     const presentUids = new Set();
@@ -4065,13 +4961,37 @@ function selectCharacters(index, state, settings = {}) {
 
         // Portraits: the ones written for this era. If the keys never fire for this era, fall back to the
         // portrait whose own era list includes it, then to the nearest period.
+        // The turning point this person is held before, if any (see above).
+        const change = changeOf(person);
+        const powerOnly = !!change && change.turn === undefined && change.given.some(g => g.names.some(n => person.aliases.has(norm(n))) && all.some(e => e.early && e.code === g.code));
+        const changed = (!!change && !powerOnly) || factChanges(person);
+        let held = null, heldAs = null, asked = false;
+        if (cfg.storyChanges && !longAgo) for (const x of turnsOf(person.names, person.aliases)) {
+            if (x.answer ? x.answer.yes || change?.turn === undefined : x.coded && !changed) continue;
+            if (!x.answer) {
+                if (!x.met && !changed) continue;
+                // A bot that never answers: canon, unless the story had already changed this person.
+                if (x.since >= TURN_ASKED && !changed) continue;
+                if (x.since < TURN_ASKED) { asked = true; asks.push({ label: person.label, what: x.what }); }
+            }
+            held = x.period;
+            // Their portrait goes out as of then; where it tells of the turn within its own period, as of the one before.
+            heldAs = x.as;
+            break;
+        }
+        // Eight years on people look different, so whoever has a page of their own for that time gets it all the same.
+        // The dead have none: theirs is still the one that tells of the death.
+        const grown = nowPeriod === 24 && all.some(e => e.kind === 'p' && !e.group && has(e.def, eraIdx) && !has(e.def, index.periodEra?.get(23) ?? eraIdx));
+        const heldIdx = held === null || grown ? undefined : index.periodEra?.get(held);
+        const asIdx = heldIdx ?? eraIdx;
+
         const portraits = all.filter(e => e.kind === 'p');
         // The name the bot wrote may reach only part of a person: "Shuichi Iguchi" finds Spinner's first portrait,
         // his states and the period's short notes, but not "Spinner — spring field portrait", which answers to
         // "Spinner", "Iguchi" and "Shuichi" only. When the name finds no portrait of its own for this era (short
         // notes aside, which a state replaces), the portraits filed under the same title label as the entries it
         // does find, and answering to one of their names, are this person's too.
-        if (!portraits.some(e => !e.group && has(e.def, eraIdx))) {
+        if (!portraits.some(e => !e.group && has(e.def, asIdx))) {
             const labels = new Set(all.map(e => e.titleLabel).filter(l => l && !index.sharedLabels?.has(l)));
             const have = new Set(portraits);
             for (const a of person.aliases) {
@@ -4080,11 +5000,11 @@ function selectCharacters(index, state, settings = {}) {
                 }
             }
         }
-        const live = portraits.filter(e => has(e.def, eraIdx));
+        const live = portraits.filter(e => has(e.def, asIdx));
         if (live.length) {
             for (const e of live.sort(byPriority)) pick(e, person.label, 'portrait for this era');
         } else {
-            const byOwnEra = portraits.filter(e => has(e.prim, eraIdx)).sort((a, b) => byPriority(a, b) || b.chars - a.chars);
+            const byOwnEra = portraits.filter(e => has(e.prim, asIdx)).sort((a, b) => byPriority(a, b) || b.chars - a.chars);
             // Long before the story every other period lies ahead: the first one the person is written for is nearest.
             const first = longAgo ? portraits.filter(e => e.def).sort((a, b) => fromStart(index, a.def) - fromStart(index, b.def) || byPriority(a, b))[0] : null;
             if (first) {
@@ -4093,17 +5013,18 @@ function selectCharacters(index, state, settings = {}) {
                 pick(byOwnEra[0], person.label, 'portrait for this era (its own keys never fire)');
             } else if (portraits.length) {
                 // An earlier period is preferred: a later one describes the person as they have not become yet.
-                const earlier = e => { for (let i = eraIdx - 1; i >= 0; i--) if (has(e.def | e.prim, i)) return eraIdx - i; return null; };
+                const earlier = e => { for (let i = asIdx - 1; i >= 0; i--) if (has(e.def | e.prim, i)) return asIdx - i; return null; };
                 const before = portraits.filter(e => earlier(e) !== null).sort((a, b) => earlier(a) - earlier(b) || byPriority(a, b))[0];
                 if (before) {
                     pick(before, person.label, 'last earlier period (no portrait for this era)');
                 } else {
                     const nearest = [...portraits].sort((a, b) =>
-                        nearestEra(a.def | a.prim, eraIdx, index.eras.length) - nearestEra(b.def | b.prim, eraIdx, index.eras.length) || byPriority(a, b))[0];
+                        nearestEra(a.def | a.prim, asIdx, index.eras.length) - nearestEra(b.def | b.prim, asIdx, index.eras.length) || byPriority(a, b))[0];
                     pick(nearest, person.label, 'nearest later period (nothing earlier exists)');
                 }
             }
         }
+        if (heldIdx !== undefined) for (const [uid, p] of picked) if (p.person === person.label && p.kind === 'p') p.asOf = heldAs;
         // Named only by its kind ("the High-End", "the Nomu"), a creature can be one particular creature in a period:
         // in Fukuoka it is Hood. The book says so on that creature's portrait ("stands_for"), and the portrait comes
         // along with the kind's own page.
@@ -4116,14 +5037,34 @@ function selectCharacters(index, state, settings = {}) {
         let chosen = null;
         let why = '';
         let keepNotes = false;
-        if (person.code) {
-            const coded = states.filter(e => e.code === person.code);
+        // Off canon's course: the story has changed this person, and what canon has them do next may never happen.
+        // A note made together with the code of a power that came early is about that power (powerOnly); the rest of
+        // canon's course is still ahead of them.
+        const mine = isPlayer(person);
+        const offCourse = changed || held !== null || mine;
+        // A power that came early is one more thing about the person, beside the state they are in: the bot writes its
+        // code once, and from then on it goes along until canon has caught up with it.
+        const early = cfg.storyChanges && !mine ? states.filter(e => e.early && e.code && has(e.early.mask, eraIdx)) : [];
+        for (const e of early) {
+            if (reachedEarly(person, e)) {
+                pick(e, person.label, `${e.code}, reached early in this story`);
+                if (!change) earlyReached.push({ label: person.label, code: e.code, title: stateTitle(e) });
+            } else if (!e.early.after || states.some(x => x.code === e.early.after && reachedEarly(person, x))) {
+                earlyMenu.push({ label: person.label, code: e.code, title: stateTitle(e), when: e.early.when });
+            }
+        }
+        let code = mine || early.some(e => e.code === person.code) ? null : person.code;
+        // A code they had before the change, or beside it, is what the change did away with, however often the bot goes on
+        // writing it; and one of an earlier period belongs to the course the person has left.
+        if (code && offCourse && ((change && firstGiven(person, code) <= change.at) || !states.some(e => e.code === code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx)))) code = null;
+        if (code) {
+            const coded = states.filter(e => e.code === code);
             chosen = coded.filter(e => has(e.expl, eraIdx)).sort(byPriority)[0]
                 ?? coded.filter(e => has(e.prim | e.def, eraIdx)).sort(byPriority)[0]
                 ?? coded.sort(byPriority)[0] ?? null;
-            if (chosen) why = `state ${person.code} (assigned by the bot)`;
+            if (chosen) why = `state ${code} (assigned by the bot)`;
         }
-        if (!chosen) {
+        if (!chosen && !offCourse) {
             const defaults = states.filter(e => has(e.def, eraIdx)).sort(byPriority);
             // The book's own table says which state this person starts the period in. An entry whose keys fire in
             // this period is kept when it is that state or a moment of it; otherwise the table's state is used.
@@ -4156,7 +5097,7 @@ function selectCharacters(index, state, settings = {}) {
             }
         }
         let standIn = false;
-        if (!chosen) {
+        if (!chosen && !offCourse) {
             const stand = standInFor(states, person);
             if (stand) {
                 chosen = stand;
@@ -4178,7 +5119,7 @@ function selectCharacters(index, state, settings = {}) {
 
         // What the bot could move this person on to: the states usable in this era, in the book's order, from
         // the current one. Shown to the bot so that it can advance people other than the one it is watching.
-        if (cfg.stateMenu) {
+        if (cfg.stateMenu && !asked && !mine) {
             const byCode = new Map();
             // Usable here: by its own period, or by where it was placed (see buildCharacterIndex).
             // A state filed under every period at once was never meant for the years long before the story.
@@ -4190,22 +5131,30 @@ function selectCharacters(index, state, settings = {}) {
             const ordered = [...byCode.values()].sort((a, b) => codeNumber(a.code) - codeNumber(b.code) || a.code.localeCompare(b.code));
             const from = chosen ? Math.max(0, ordered.findIndex(e => e.code === chosen.code)) : 0;
             const options = ordered.slice(from, from + Math.max(2, cfg.stateMenuOptions));
-            if (options.length > 1) {
+            if (options.length > (offCourse ? 0 : 1)) {
                 // The bot carries a code from an earlier period while later states are on offer: it has not moved
                 // this person on. The code still loads, because an explicit state outranks the era, and the menu
                 // says that it is behind.
-                const behind = index.placing && !!chosen && person.code === chosen.code && !has(chosen.usable ?? 0n, eraIdx)
+                const behind = index.placing && !offCourse && !!chosen && code === chosen.code && !has(chosen.usable ?? 0n, eraIdx)
                     && options.some(e => e !== chosen && codeNumber(e.code) > codeNumber(chosen.code));
                 menuAll.push({
                     label: person.label,
                     current: chosen?.code ?? null,
                     behind,
                     standIn,
+                    offCourse,
                     // The bot wrote a code for this person and that is the state in use.
-                    assigned: !!person.code && chosen?.code === person.code,
+                    assigned: !!code && chosen?.code === code,
                     options: options.map(e => ({ code: e.code, title: stateTitle(e), current: e.code === chosen?.code })),
                 });
             }
+        }
+
+        // The short notes on where a person stands in a period are canon's course as well.
+        if (mine) {
+            const theirs = [...picked].filter(([, p]) => p.person === person.label && p.kind === 'p');
+            const notes = theirs.filter(([uid]) => index.byUid.get(uid).group);
+            if (notes.length < theirs.length) for (const [uid] of notes) picked.delete(uid);
         }
 
         // Someone present with nothing else still gets their short entry rather than nothing.
@@ -4216,10 +5165,14 @@ function selectCharacters(index, state, settings = {}) {
         // The dossier, where one is due. It repeats most of the standalone page word for word, so it takes that page's
         // place; what the page tells besides goes out with it, cut down to those lines.
         if (dossierMode !== 'off') {
-            const dossier = findDossier(index, [...person.names, ...all.flatMap(e => e.names)]);
+            const dossier = findDossier(index, [...person.names, ...all.flatMap(namesNow)]);
+            // A full portrait written for this one period tells who the person is by now; a dossier beside it would
+            // bring back forty thousand characters of earlier years.
+            const ownPortrait = [...picked].some(([uid, p]) => p.person === person.label && p.kind === 'p'
+                && index.byUid.get(uid).def === 1n << BigInt(eraIdx) && index.byUid.get(uid).chars > WHOLE_PORTRAIT);
             const why = !dossier ? '' : askedUids.has(dossier.uid) ? 'dossier (asked for)'
                 : dossierMode === 'always' ? 'dossier (always on)'
-                : storyOver ? 'dossier (the story is over)' : '';
+                : storyOver && !offCourse && !ownPortrait ? 'dossier (the story is over)' : '';
             if (why && !picked.has(dossier.uid)) {
                 const page = dossier.replaces !== null ? picked.get(dossier.replaces) : null;
                 const extra = page && !page.cut && cfg.pageBesideDossier !== false ? index.pageExtras?.get(page.uid) : undefined;
@@ -4233,7 +5186,7 @@ function selectCharacters(index, state, settings = {}) {
             }
         }
         for (const e of all) presentUids.add(e.uid);
-        const row = { label: person.label, source: person.source, code: person.code, entries: [...picked.values()].slice(before).map(p => p.uid) };
+        const row = { label: person.label, source: person.source, ...(mine ? { mine } : {}), powers: powersOf(person, mine), code: person.code, entries: [...picked.values()].slice(before).map(p => p.uid) };
         result.people.push(row);
         served.push({ person, all, row });
     }
@@ -4241,6 +5194,9 @@ function selectCharacters(index, state, settings = {}) {
     // first; within each group the order of the scene is kept.
     const menuOrder = cfg.menuNeedFirst ? [...menuAll.filter(x => !x.assigned), ...menuAll.filter(x => x.assigned)] : menuAll;
     result.stateMenu = menuOrder.slice(0, Math.max(0, cfg.stateMenuPeople)).map(({ assigned, ...rest }) => rest);
+    result.changes = changes.map(({ keys, names, at, given, turn, ...rest }) => rest);
+    result.asked = asks;
+    result.changesText = cfg.storyChanges ? formatChanges(changes, earlyReached, earlyMenu, asks) : '';
 
     // ---- sections of the long records -----------------------------------------------------------------------------
     // See "Sections of the long records" above. The backstory goes to people the messages being read name: those
@@ -4253,13 +5209,14 @@ function selectCharacters(index, state, settings = {}) {
         const period = periodOf(state.era);
         // A portrait written for several periods goes out without its lines dated later than now (index.js hides
         // them with the same call). What such a line says, and whom it names, the bot has not been told yet.
-        const sendPeriod = cfg.hideLater === false ? null : periodNumber(state.era);
+        const periodSent = cfg.hideLater === false ? null : periodNumber(state.era);
         const namesSent = uid => {
+            const sendPeriod = picked.get(uid)?.asOf ?? periodSent;
             const whole = sendPeriod === null ? undefined : records.datedText?.get(uid);
             if (whole === undefined) return records.named.get(uid) ?? [];
             const key = `${uid}|${sendPeriod}`;
             let names = records.namedAt.get(key);
-            if (!names) records.namedAt.set(key, names = new Set(findMentions(index, hideLaterLines(whole, sendPeriod).text).map(norm)));
+            if (!names) records.namedAt.set(key, names = new Set(findMentions(index, hideLaterLines(whole, sendPeriod).text, true).map(norm)));
             return names;
         };
         const exchange = `${state.userText ?? ''}\n${state.botText ?? ''}`;
@@ -4268,8 +5225,8 @@ function selectCharacters(index, state, settings = {}) {
         // few before it) have two between them.
         const recent = String(state.recentText ?? '');
         const pastInPlay = !!cfg.backstory && (PAST_CUES.test(exchange) || (recent.match(new RegExp(PAST_CUES.source, 'gi')) ?? []).length >= 2);
-        const inUserMessage = new Set(findMentions(index, state.userText ?? '').map(norm));
-        const inRecent = new Set(findMentions(index, recent).map(norm));
+        const inUserMessage = new Set(findMentions(index, state.userText ?? '', about).map(norm));
+        const inRecent = new Set(findMentions(index, recent, about).map(norm));
         // What has come up in this story: the player's facts, and the messages of the chat (or, failing that,
         // the few being read), each on its own so that two names can be looked for in the same one.
         const word = key => new RegExp(`(?<![a-z0-9])${escapeRegex(key)}(?![a-z0-9])`);
@@ -4315,7 +5272,7 @@ function selectCharacters(index, state, settings = {}) {
         for (const { person, all, row, rank: named } of order) {
             const own = row.entries.map(uid => picked.get(uid)).filter(Boolean);
             // A record that is already going out whole needs no sections.
-            const names = [...person.names, ...all.flatMap(e => e.names)];
+            const names = [...person.names, ...all.flatMap(namesNow)];
             const candidates = all.filter(e => e.kind === 'p' && e.def === 0n);
             const dossier = findDossier(index, names);
             if (dossier) candidates.push(dossier);
@@ -4360,6 +5317,7 @@ function selectCharacters(index, state, settings = {}) {
                 // What the person's entries already tell of the past, as it is sent: a line of a dated portrait
                 // that is still hidden in this period tells nothing yet.
                 const backOf = uid => {
+                    const sendPeriod = picked.get(uid)?.asOf ?? periodSent;
                     const body = sendPeriod === null ? undefined : records.datedBack?.get(uid);
                     return body === undefined ? records.backstory.get(uid) ?? 0 : hideLaterLines(body, sendPeriod).text.length;
                 };
@@ -4376,7 +5334,10 @@ function selectCharacters(index, state, settings = {}) {
             // and carry themself. They are left out of the count, so a short portrait that gained facts is topped
             // up exactly as it was before.
             const loaded = own.filter(p => !p.cut).reduce((sum, p) => sum + p.chars - (index.byUid.get(p.uid)?.added ?? 0), 0);
-            if (cfg.mannerWhenThin && loaded < THIN_CHARS && thinPeople < MANNER_PEOPLE) {
+            // A portrait written for the years before the story only says how they were then; the long record says how
+            // they turned out.
+            const ofThen = own.some(p => { const e = index.byUid.get(p.uid); return e?.kind === 'p' && !e.group && e.def !== 0n && index.eras.every((era, i) => !has(e.def, i) || era.startsWith('MHA-VIG-')); });
+            if (cfg.mannerWhenThin && !ofThen && loaded < THIN_CHARS && thinPeople < MANNER_PEOPLE) {
                 const found = best(MANNER_SECTIONS);
                 // One section after another, in the order above, until the person has about enough.
                 const kept = [];
@@ -4404,9 +5365,9 @@ function selectCharacters(index, state, settings = {}) {
         // Names in the HUD's Scene line first: it says what is happening now, and the bot often names someone
         // there and nowhere else. They are talked about, not placed in the scene: the line also names people who
         // are only heard or thought of ("All For One's voice halts the titan").
-        const sceneLine = findSceneLineMentions(index, state.beat);
+        const sceneLine = findSceneLineMentions(index, state.beat, about);
         const fromLine = name => sceneLine.some(n => norm(n) === norm(name));
-        for (const name of [...sceneLine, ...findMentions(index, state.recentText ?? '')]) {
+        for (const name of [...sceneLine, ...findMentions(index, state.recentText ?? '', about)]) {
             if (cfg.maxMentions > 0 && mentions >= cfg.maxMentions) break;
             if (claimed.has(norm(name))) continue;
             claimed.add(norm(name));
@@ -4416,7 +5377,7 @@ function selectCharacters(index, state, settings = {}) {
                 without.push({ name, theirs });
                 continue;
             }
-            for (const e of theirs) for (const n of e.names) talkedOf.add(norm(n));
+            for (const e of theirs) for (const n of namesNow(e)) talkedOf.add(norm(n));
             if (picked.has(brief.uid)) continue;
             mentions++;
             pick(brief, name, fromLine(name) ? 'only mentioned (in the Scene line)' : 'only mentioned');
@@ -4430,7 +5391,7 @@ function selectCharacters(index, state, settings = {}) {
         const period = periodOf(state.era);
         for (const { name, theirs } of basic ? without : []) {
             if (result.cards.length >= CARD_PEOPLE || (cfg.maxMentions > 0 && mentions >= cfg.maxMentions)) break;
-            const aliases = new Set(theirs.flatMap(e => e.names.map(norm)));
+            const aliases = new Set(theirs.flatMap(e => namesNow(e).map(norm)));
             if ([...aliases].some(a => talkedOf.has(a))) continue;
             // Someone talked about in the years long before the story who has no page there stays a name.
             const portraits = theirs.filter(e => e.kind === 'p' && basic.has(e.uid) && !presentUids.has(e.uid) && !picked.has(e.uid) && (!longAgo || has(e.def, eraIdx)));
@@ -4466,9 +5427,9 @@ function selectCharacters(index, state, settings = {}) {
     // everyone counted as present above and everyone the bot's latest reply names, for a chat with no tracker,
     // where the Cast line alone (about six names) cannot rule anyone out.
     const everyName = label => {
-        const names = String(label).replace(/\([^)]*\)/g, ' ').split(/\s*\/\s*/).map(x => x.trim()).filter(Boolean);
+        const names = namesIn(label);
         const all = new Set(names.map(norm));
-        for (const e of entriesFor(names)) for (const n of e.names) all.add(norm(n));
+        for (const e of entriesFor(names)) for (const n of namesNow(e)) all.add(norm(n));
         return all;
     };
     const physical = new Set();
@@ -4481,7 +5442,9 @@ function selectCharacters(index, state, settings = {}) {
     result.around = [...around];
     result.presentPeople = result.people.filter(p => p.entries?.length).map(p => ({
         label: p.label,
-        aliases: [...new Set(p.entries.flatMap(uid => index.byUid.get(uid).names.map(norm)))],
+        ...(p.powers ? { powers: p.powers } : {}),
+        ...(p.mine && played.kind === 'custom' ? { own: played.text } : {}),
+        aliases: [...new Set(p.entries.flatMap(uid => namesNow(index.byUid.get(uid)).map(norm)))],
     }));
     return result;
 }
@@ -4499,7 +5462,7 @@ function isCharactersBook(index, entries) {
     return same >= entries.length * 0.6;
 }
 
-return { CHARACTER_DEFAULTS, normalizeName, buildCharacterIndex, dossierPagesToKeep, dossierPageExtras, findDossier, findDossierRequests, findMentions, findSceneLineMentions, findContacts, splitRecord, addRecordInfo, addStartingStates, cutRecord, formatStateMenu, selectCharacters, isCharactersBook };
+return { CHARACTER_DEFAULTS, normalizeName, buildCharacterIndex, dossierPagesToKeep, dossierPageExtras, findDossier, findDossierRequests, findMentions, namesSomeone, findSceneLineMentions, findContacts, splitRecord, addRecordInfo, addStartingStates, cutRecord, formatStateMenu, mergeChanges, whoIsPlayed, formatPlayer, formatChanges, selectCharacters, isCharactersBook };
 })();
 
 // ---- lib/fronts.js ----
@@ -4628,7 +5591,8 @@ function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhead) {
             return;
         }
         // A scene from the event's aftermath: it is over.
-        if (started && r.code && arc.ends.some(x => x.chapter === Number(r.code.slice(0, 2)) && Number(r.code.slice(3)) >= x.from)) {
+        const [chapter, scene] = (r.code ?? '').split('.').map(Number);
+        if (started && r.code && arc.ends.some(x => x.chapter === chapter && scene >= x.from)) {
             ended = true;
             return;
         }
@@ -4697,9 +5661,9 @@ return { FRONTS_DEFAULTS, readTimetables, arcProgress, frontsNow, formatFronts }
 
 // ---- src/backend.js ----
 const __mha_backend = (() => {
-const { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } = __mha_core;
-const { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } = __mha_characters;
-const { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, matchTextOf, hideLaterLines, periodNumber } = __mha_world;
+const { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, readChanges, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } = __mha_core;
+const { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, namesSomeone, normalizeName, addRecordInfo, addStartingStates, cutRecord } = __mha_characters;
+const { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } = __mha_world;
 const { FRONTS_DEFAULTS, readTimetables, frontsNow } = __mha_fronts;
 const { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } = __mha_embedded;
 /**
@@ -4713,7 +5677,9 @@ const { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } = 
  *   - a prompt interceptor, which adds the scene menu, the state menu and the player's facts for the story as a
  *     note inside the chat history (SillyTavern's "extension prompt");
  *   - messages to and from the drawer tab (frontend.js), which replaces SillyTavern's settings panel and the slash
- *     commands /mha-story, /mha-pin, /mha-era, /mha-fact and /mha-dossier.
+ *     commands /mha-story, /mha-pin, /mha-era, /mha-fact, /mha-changed and /mha-dossier.
+ * Whom the player plays and what the card is about are read through Lumiverse's own macros ({{persona}}, {{description}}
+ * and so on), which needs no permission.
  *
  * Lumiverse keeps a lorebook entry's text and its extensions when it imports a SillyTavern book, but not its
  * number (uid) or its insertion order, which the rules use to break ties. A book whose entries carry
@@ -4727,9 +5693,9 @@ const { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } = 
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.27.0';
+const ROUTER_VERSION = '1.31.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.3.0';
+const PORT_VERSION = '0.4.0';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -4749,6 +5715,7 @@ const SETTING_RULES = {
     leadOnMatch: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', otherFronts: 'bool', disclosures: 'bool',
     trackerPresence: 'bool', creaturesPresent: 'bool', contactsPresent: 'bool', notify: 'bool', routeCharacters: 'bool', mentionEntries: 'bool',
     mentionCards: 'bool', stateMenu: 'bool', menuNeedFirst: 'bool', standInStates: 'bool', bookStarts: 'bool',
+    storyChanges: 'bool', playerCharacter: 'bool',
     backstory: 'bool', mannerWhenThin: 'bool', namedCountsAsPresent: 'bool', routeWorld: 'bool', ownOrganisation: 'bool',
     hideLater: 'bool',
     maxScenes: [0, 12], readDepth: [1, 10], lookahead: [0, 3], menuNext: [0, 8], menuOthers: [0, 12], chosenLookahead: [0, 3],
@@ -4819,21 +5786,34 @@ function prefsFrom(metadata) {
         pins: Array.isArray(saved.pins) ? saved.pins : [],
         branches: Array.isArray(saved.branches) ? saved.branches : [],
         facts: cleanFacts(Array.isArray(saved.facts) ? saved.facts : []),
+        // Changes the bot has noted (see readChanges in lib/core.js) that the player has struck out.
+        struck: Array.isArray(saved.struck) ? saved.struck.map(String) : [],
     };
 }
+
+/** What a struck-out change is remembered by: the same note under the same name, wherever it stands in the chat. */
+const changeKey = c => `${c.name}|${c.text}`;
 
 async function readPrefs(chatId, userId) {
     const chat = await spindle.chats.get(chatId, userId);
     return prefsFrom(chat?.metadata);
 }
 
-async function savePrefs(chatId, userId, prefs) {
-    const chat = await spindle.chats.get(chatId, userId);
-    if (!chat) throw new Error('the chat is gone');
-    const metadata = { ...(chat.metadata ?? {}), [MODULE]: prefs };
-    await spindle.chats.update(chatId, { metadata }, userId);
+/** Applies a change to the newest settings of the chat at once, then stores them: a second request may come while the first is being stored. */
+async function savePrefs(chatId, userId, change) {
     const state = chatState(chatId);
-    state.prefs = prefs;
+    const before = state.prefs;
+    const next = state.prefs = { ...before, ...change(before) };
+    state.savedAt = Date.now();
+    try {
+        const chat = await spindle.chats.get(chatId, userId);
+        if (!chat) throw new Error('the chat is gone');
+        await spindle.chats.update(chatId, { metadata: { ...(chat.metadata ?? {}), [MODULE]: state.prefs } }, userId);
+        state.savedAt = Date.now();
+    } catch (error) {
+        if (state.prefs === next) state.prefs = before;
+        throw error;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -4852,16 +5832,12 @@ const bookNames = new Map();
 /** The known characters each chosen story scene names, by book and entry number. */
 const scenePeople = new Map();
 
-/** A cheap fingerprint of a book's entries, the same for the interceptor's copy and the world book API's. */
-function fingerprint(list) {
-    let chars = 0;
-    let flags = 0;
-    for (const e of list) {
-        chars += String(e.content ?? '').length + String(e.comment ?? '').length;
-        if (e.disabled) flags += 1;
-        if (e.constant) flags += 7;
-    }
-    return `${list.length}:${chars}:${flags}`;
+/** Whether a book is still as it was read: the same entries with the same titles, texts and switches. */
+function unchanged(info, list) {
+    return list.length === info.entries.length && list.every(e => {
+        const was = info.byId.get(e.id);
+        return !!was && was.disable === !!e.disabled && was.constant === !!e.constant && was.content === String(e.content ?? '') && was.comment === String(e.comment ?? '');
+    });
 }
 
 /** Lumiverse's entries of one book in the shape the rules were written for (SillyTavern's). */
@@ -4907,13 +5883,12 @@ function normalizeBook(list) {
 }
 
 /** Works out what a book is and builds its indexes, once per version of the book. */
-function bookFor(bookId, list) {
-    const key = fingerprint(list);
+function bookFor(bookId, list, userId) {
     const known = books.get(bookId);
-    if (known && known.key === key) return known;
+    if (known && unchanged(known, list)) return known;
     const started = now();
     const { exact, entries } = normalizeBook(list);
-    const info = { key, name: bookNames.get(bookId) ?? '', kind: 'other', source: '', entries, byId: new Map(entries.map(e => [e.id, e])), rules: null, story: null, timetables: null, situations: null, places: null, dated: new Map(), exact };
+    const info = { user: userId ?? '', name: bookNames.get(bookId) ?? '', kind: 'other', source: '', entries, byId: new Map(entries.map(e => [e.id, e])), rules: null, story: null, timetables: null, situations: null, places: null, dated: new Map(), exact };
     if (entries.some(isStoryEntry)) {
         info.kind = 'story';
         // The timetables of the events fought on several fronts are not scenes: they are read apart (see lib/fronts.js).
@@ -4976,12 +5951,12 @@ async function nameOf(bookId) {
 /**
  * What is known of each chat: its messages as last seen by the interceptor, the books in play, the last decision,
  * the dossiers asked for, and the note for the prompt.
- * @type {Map<string, {messages: object[]|null, worlds: any, decision: any, decidedAt: number, dossierAsk: string[], prefs: any, note: string, userId?: string}>}
+ * @type {Map<string, {messages: object[]|null, worlds: any, decision: any, decidedAt: number, dossierAsk: string[], prefs: any, note: string, who: any, userId?: string}>}
  */
 const chats = new Map();
 
 function chatState(chatId) {
-    if (!chats.has(chatId)) chats.set(chatId, { messages: null, worlds: null, decision: null, decidedAt: 0, dossierAsk: [], prefs: null, note: '' });
+    if (!chats.has(chatId)) chats.set(chatId, { messages: null, worlds: null, decision: null, decidedAt: 0, dossierAsk: [], prefs: null, note: '', who: null });
     return chats.get(chatId);
 }
 
@@ -5000,7 +5975,83 @@ async function activeChatId(userId) {
 // Routing (decide is index.js's decide with the messages passed in)
 // ---------------------------------------------------------------------------------------------------------------
 
-function decide(worlds, messages, cfg, prefs, dossierAsk) {
+/** How long to wait for Lumiverse to fill in the macros; a reply is never held up for them. */
+const WHO_MS = 1500;
+const WHO_FIELDS = ['user', 'persona', 'isGroupChat', 'char', 'description', 'personality', 'scenario', 'system', 'mesExamples', 'charPostHistoryInstructions'];
+const WHO_SPLIT = '\n@@mha-story-router@@\n';
+
+/**
+ * The player's persona and the card's text, through Lumiverse's macros. `card` is null when it cannot be read in full
+ * (no answer in time, or a group, where the macros give one member only): the chat then counts as one of this world.
+ */
+async function whoIsHere(ctx) {
+    const nobody = { name: '', text: '', card: null };
+    let timer;
+    try {
+        const late = new Promise(resolve => { timer = setTimeout(() => resolve(null), WHO_MS); });
+        // The macros answer for the persona marked as default. The one in use is asked for apart: {} when there is none
+        // (Lumiverse then takes the default one too), null when it cannot be read.
+        const inUse = spindle.personas?.getActive ? spindle.personas.getActive(userOf(ctx.userId)).then(p => p ?? {}, () => null) : Promise.resolve(null);
+        const asked = spindle.macros.resolve(WHO_FIELDS.map(f => `{{${f}}}`).join(WHO_SPLIT), {
+            chatId: ctx.chatId, characterId: ctx.characterId, commit: false,
+            // An extension installed by the owner acts for everyone, and has to say for whom it asks.
+            ...(userOf(ctx.userId) ? { userId: userOf(ctx.userId) } : {}),
+        });
+        const [answer, persona] = await Promise.all([Promise.race([asked, late]), Promise.race([inUse, late])]);
+        const parts = String(answer?.text ?? '').split(WHO_SPLIT.trim()).map(s => s.trim());
+        if (parts.length !== WHO_FIELDS.length) return nobody;
+        // A macro this Lumiverse does not know stays as it was written.
+        const got = Object.fromEntries(WHO_FIELDS.map((f, i) => [f, parts[i] === `{{${f}}}` ? null : parts[i]]));
+        const readable = got.isGroupChat !== null && !/^(?:yes|true|1)$/i.test(got.isGroupChat) && got.description !== null;
+        return {
+            name: persona ? persona.name ?? got.user ?? '' : '',
+            text: !persona ? '' : persona.name === undefined || persona.is_default ? got.persona ?? '' : String(persona.description ?? ''),
+            // Without the persona nobody can say that nothing points to this world.
+            card: readable && persona ? [got.char, got.description, got.personality, got.scenario, got.system, got.mesExamples, got.charPostHistoryInstructions].filter(Boolean).join('\n') : null,
+            char: got.char ?? '',
+            // The author's note of this chat.
+            note: typeof ctx.chatMetadata?.authors_note?.content === 'string' ? ctx.chatMetadata.authors_note.content : '',
+        };
+    } catch (error) {
+        log.info(`the persona and the card could not be read (${error?.message ?? error})`);
+        return nobody;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/** How many messages at the start and at the end of a chat are looked at for any sign of this world. */
+const SIGN_FIRST = 6;
+const SIGN_LAST = 12;
+/** In so many messages of the rest any sign will do: one "Hawks" in a long chat says nothing, a story full of first names does. */
+const SIGN_MIDDLE = 3;
+
+/** Whether the chat is a story of this world (index.js's isThisWorld). Anything that cannot be read counts as yes, and 'unsure' is said when too little is there to tell. */
+function isThisWorld(worlds, era, prefs, dossiers, messages, who) {
+    if (era || worlds.attached || prefs.facts.length || prefs.pins.length || prefs.branches.length || dossiers.length) return true;
+    if (!who || who.card === null) return true;
+    const long = messages.length > SIGN_FIRST + SIGN_LAST;
+    const near = long ? [...messages.slice(0, SIGN_FIRST), ...messages.slice(-SIGN_LAST)] : messages;
+    const texts = [who.card, who.name, who.text, who.note, ...near.map(m => m.mes)].filter(x => typeof x === 'string' && x);
+    if (showsThisWorld(texts.join('\n'))) return true;
+    const said = near.map(m => String(m.mes ?? ''));
+    // The player's language goes by what they write. A persona without English words may be a mere list ("Pirate. Eyepatch. Rum."),
+    // so that alone says something only as long as they have hardly said a word.
+    const own = near.filter(m => m.is_user).map(m => m.mes ?? '').join('\n');
+    if ([who.card, said.join('\n'), own].some(x => isNotEnglish(x)) || [own, who.text].some(x => isNotEnglish(x, true)) || (isFewWords(own) && isNotEnglish(`${who.text ?? ''}\n${own}`))) return true;
+    let some = 0;
+    if (long && messages.slice(SIGN_FIRST, -SIGN_LAST).some(m => showsThisWorld(m.mes, true) || (showsThisWorld(m.mes) && ++some === SIGN_MIDDLE))) return true;
+    if (worlds.ownLore?.()) return true;
+    // Without the characters book in this chat, any one read before knows the names; with none, nobody can tell.
+    const rules = books.get(worlds.characters[0])?.rules ?? [...books.values()].find(b => b.kind === 'characters')?.rules;
+    if (!rules || texts.some(x => namesSomeone(rules, x))) return true;
+    // A card that is one of these people: "Toga", or a name of the book on a card that speaks of heroes or villains.
+    const name = String(who.char ?? '').trim();
+    if (/^(?:Toga|Twice|Stain|Overhaul|Eri)\b/.test(name) || (name && !name.includes(' ') && rules.byName?.has(normalizeName(name)) && /\b(?:hero(?:es)?|villains?)\b/i.test(who.card))) return true;
+    return isTooLittle([who.card, ...messages.map(m => String(m.mes ?? ''))]) ? 'unsure' : false;
+}
+
+function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
     const started = now();
     const current = messages.map(m => ({ mes: m.mes, is_user: m.is_user }));
     // The reply that ends a flashback is written in the present again: read the chat as it stood before it.
@@ -5016,14 +6067,31 @@ function decide(worlds, messages, cfg, prefs, dossierAsk) {
     const before = read.slice(0, -1).filter(m => m.is_user).pop()?.mes ?? '';
     const memory = storyBook ? memoryScene(storyBook, era, state, before) : null;
     let earlier = storyBook ? earlierYears(storyBook, era, state, messages.filter(m => m && !m.is_user).length, memory) : null;
+    // A period guessed from "I was a child" and an everyday name says nothing about the world the chat is set in.
+    const settled = era ?? (earlier?.sure ? earlier.guess : null);
+    const here = isThisWorld(worlds, settled, prefs, dossierAsk, messages, who);
+    // Nor does it as long as nothing at all has pointed to this one.
+    if (here !== true) earlier = null;
     if (!era && earlier?.guess) {
         era = state.era = earlier.guess;
         state.eraSource = 'your message';
         earlier = earlierYears(storyBook, era, state);
     }
+    // A chat from another world, with the books switched on for every chat: nothing of them goes along.
+    if (!here) return {
+        at: Date.now(), ms: now() - started, otherWorld: true, worlds, sources: {},
+        storyOn: !!cfg.enabled, charactersOn: !!cfg.routeCharacters, worldOn: !!cfg.routeWorld,
+        books: [], characters: [], atlas: [], present: [],
+        fronts: null, earlier: null, backTo: null, tracker: null, removed: null, changed: null, player: null,
+        state: { era: null, eraSource: state.eraSource, sceneTitle: '', beat: '', location: '', cast: [] },
+        duplicateBooks: false,
+    };
     const tracker = readTracker(backNow ?? messages);
     const chatTexts = () => messages.map(m => String(m.mes ?? ''));
-    const routed = { ...state, era, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present, chatTexts, facts: prefs.facts ?? [] };
+    const changes = cfg.storyChanges || cfg.playerCharacter ? readChanges(messages) : null;
+    if (changes) changes.struck = prefs.struck;
+    const setup = messages.filter(m => m?.is_user).slice(0, 2).map(m => String(m.mes ?? '').slice(0, 6000)).join('\n');
+    const routed = { ...state, era, changes, persona: { name: who?.name ?? '', text: who?.text ?? '' }, setup, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present, chatTexts, facts: prefs.facts ?? [] };
     const rulesOf = id => books.get(id)?.rules ?? null;
 
     const out = [];
@@ -5088,6 +6156,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk) {
     const fronts = timetables?.size ? frontsNow(timetables, sceneTrail(messages), era, new Set(cast?.physical ?? []), cfg) : null;
 
     return {
+        unsure: here === 'unsure',
         at: Date.now(),
         ms: now() - started,
         fronts,
@@ -5103,6 +6172,8 @@ function decide(worlds, messages, cfg, prefs, dossierAsk) {
         present: (tracker.used ? cast?.physical : cast?.around) ?? [],
         tracker: tracker.used ? tracker.present.length : null,
         removed: null,
+        changed: cast ? { list: cast.changes ?? [], text: cast.changesText ?? '' } : null,
+        player: cast?.player ? { ...cast.player, note: cast.playerText } : null,
         state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast },
         duplicateBooks: worlds.story.length > 1 || worlds.characters.length > 1 || worlds.world.length > 1,
     };
@@ -5119,8 +6190,8 @@ function countLater(decision, cfg) {
             if (!texts || !result.active) continue;
             for (const p of result.picks) {
                 const text = texts.get(p.uid);
-                if (text === undefined || p.cut) continue;
-                const hidden = hideLaterLines(text, period).hidden;
+                if (text === undefined || p.cut || p.ahead) continue;
+                const hidden = hideLaterLines(text, p.asOf ?? period).hidden;
                 if (!hidden) continue;
                 p.hidden = hidden;
                 later[lines] += hidden;
@@ -5152,7 +6223,33 @@ function noteOf(decision, cfg, prefs) {
     const fronts = cfg.enabled && cfg.otherFronts ? decision?.fronts?.text : '';
     const earlier = cfg.enabled && cfg.sceneMenu ? decision?.earlier?.text : '';
     const back = cfg.enabled && cfg.sceneMenu && decision?.backTo ? `[The flashback is over and the scene is back in ${decision.backTo}: write that code in the HUD's Scene line and in the MHA_CURRENT comment again, with the people and the states of the present.]` : '';
-    return [facts, fronts, earlier, back, menu?.text, states].filter(Boolean).join('\n');
+    // What the story has changed about people, whether or not character routing is on.
+    const changed = cfg.enabled && cfg.storyChanges ? decision?.changed?.text : '';
+    // Whom the player plays: the question, or their own version of a canon person.
+    const played = cfg.enabled && cfg.playerCharacter ? decision?.player?.note : '';
+    const parts = [facts, played, changed, fronts, earlier, back, menu?.text, states].filter(Boolean);
+    if (decision?.unsure && parts.length) parts.unshift(NOT_SURE_NOTE);
+    return parts.join('\n');
+}
+
+/** An entry with no mark of its own, such as the characters book's always-on page, says in its title that it is one of these ("MHA — ...", or a period's code). */
+const SAYS_MHA = /^\s*MHA(?: Story)?\s*[—–-]|\bMHA-(?:FILM-|VIG-(?:FB-)?)?\d\d(?!\d)/;
+
+/** The answer for a chat from another world: every MHA entry left out (index.js's takeOut). */
+function takeOut(decision, cfg) {
+    const removed = { story: 0, characters: 0, world: 0 };
+    const disabled = [];
+    const kinds = [...(cfg.enabled ? ['story'] : []), ...(cfg.routeCharacters ? ['characters'] : []), ...(cfg.routeWorld ? ['world'] : [])];
+    for (const kind of kinds) for (const id of decision.worlds[kind]) {
+        const { entries, rules } = books.get(id);
+        const ours = e => isStoryEntry(e) || !!e.extensions?.mha_router || !!e.extensions?.mha_atlas || (!!rules && rules.byUid.get(e.uid)?.comment === e.comment) || SAYS_MHA.test(e.comment ?? '');
+        for (const e of entries) {
+            if (!ours(e)) continue;
+            removed[kind]++;
+            if (!e.disable) disabled.push(e.id);
+        }
+    }
+    return { disabled, forced: [], mutated: [], sent: [], removed };
 }
 
 /** SillyTavern puts lorebook text in insertion order, lowest first; equal orders come out last-listed first. */
@@ -5246,8 +6343,17 @@ function answerFor(decision, cfg) {
                 }
                 pick.chars = text.length;
             }
-            if (period !== null && e.extensions?.mha_router?.dated === true) {
-                const cut = hideLaterLines(text, period);
+            // A Quirk page of a later period, for someone who has those powers already in this story.
+            if (pick.ahead) {
+                text = undatedQuirkPage(text);
+                pick.chars = text.length;
+                parts.push({ entry: e, text, order: e.order, uid: e.uid });
+                continue;
+            }
+            // Someone held before a turning point of canon (see lib/characters.js) is shown as of then.
+            const until = pick.asOf ?? period;
+            if (until !== null && e.extensions?.mha_router?.dated === true) {
+                const cut = hideLaterLines(text, until);
                 if (cut.hidden) {
                     text = cut.text;
                     pick.chars = text.length;
@@ -5261,18 +6367,28 @@ function answerFor(decision, cfg) {
 }
 
 /** Which of the chat's books are the MHA story, characters and world books, building their indexes as needed. */
-function worldsOf(entries) {
+function worldsOf(entries, userId) {
     const byBook = new Map();
     for (const e of entries) {
         if (!e || typeof e !== 'object' || !e.world_book_id) continue;
         if (!byBook.has(e.world_book_id)) byBook.set(e.world_book_id, []);
         byBook.get(e.world_book_id).push(e);
     }
-    const worlds = { story: [], characters: [], world: [] };
+    const worlds = { story: [], characters: [], world: [], attached: false };
+    const own = [];
     for (const [id, list] of byBook) {
-        const { kind } = bookFor(id, list);
-        if (worlds[kind]) worlds[kind].push(id);
+        const { kind } = bookFor(id, list, userId);
+        if (!Array.isArray(worlds[kind])) {
+            if (list.some(e => e.book_source && e.book_source !== 'global')) own.push(...list);
+            continue;
+        }
+        worlds[kind].push(id);
+        // A book attached to the character, the chat or the persona is meant for this chat, whatever the chat shows.
+        // A Lumiverse that does not say where a book comes from counts as such too.
+        if (list.some(e => e.book_source !== 'global')) worlds.attached = true;
     }
+    // A lorebook of the player's own that is attached to the character, the chat or the persona may say it. Read only when nothing else has.
+    if (own.length) worlds.ownLore = () => own.some(e => !e.disabled && showsThisWorld(`${e.comment}\n${e.content}`, true));
     return worlds;
 }
 
@@ -5285,13 +6401,13 @@ function notePeople(decision, cfg) {
         const wanted = new Set(result.picks.filter(p => p.era).map(p => p.uid));
         for (const e of book.entries) {
             const key = `${world}.${e.uid}`;
-            if (wanted.has(e.uid) && !scenePeople.has(key)) scenePeople.set(key, [...new Set(findMentions(castRules, e.content).map(normalizeName))]);
+            if (wanted.has(e.uid) && !scenePeople.has(key)) scenePeople.set(key, [...new Set(findMentions(castRules, e.content, true).map(normalizeName))]);
         }
     }
 }
 
 /** Works out everything for one chat from its messages and the books in play. */
-async function route(chatId, userId, worlds, messages, metadata) {
+async function route(chatId, userId, worlds, messages, metadata, who) {
     const cfg = await settingsFor(userId);
     const state = chatState(chatId);
     const prefs = metadata ? prefsFrom(metadata) : (state.prefs ?? prefsFrom(null));
@@ -5299,10 +6415,12 @@ async function route(chatId, userId, worlds, messages, metadata) {
     state.userId = userId;
     state.worlds = worlds;
     state.messages = messages;
-    const decision = decide(worlds, messages, cfg, prefs, state.dossierAsk);
+    // The card could not be read this time: the persona of this chat stays known, the card counts as unread.
+    if (who) state.who = who.card === null && !who.name && state.who ? { ...state.who, card: null } : who;
+    const decision = decide(worlds, messages, cfg, prefs, state.dossierAsk, state.who);
     notePeople(decision, cfg);
     markElsewhere(decision, cfg);
-    const answer = answerFor(decision, cfg);
+    const answer = decision.otherWorld ? takeOut(decision, cfg) : answerFor(decision, cfg);
     decision.removed = answer.removed;
     decision.sent = answer.sent;
     decision.later = countLater(decision, cfg);
@@ -5381,19 +6499,36 @@ function frontsHead(f) {
     return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${by}: ${f.label}`;
 }
 
+/** Whom the player plays, as the bot has said it. */
+const playedLine = p => (!p ? '' : p.kind === 'custom' ? `You play ${p.name}, not as in canon: ${p.text}` : p.kind === 'canon' ? `You play ${p.name}, as in canon.` : p.kind === 'own' ? 'You play a character of your own.' : p.name ? `You play ${p.name}, by the name of your persona. The bot is asked what is different about them.` : 'The bot is asked whom you play.');
+
+/** Said in the tab in a chat that shows no sign of this world. */
+const OTHER_WORLD = 'Nothing here points to My Hero Academia (not the character, not your persona, not the chat), so the MHA lorebooks stay out of this chat. If it is an MHA story after all, enter its era above.';
+const UNSURE = 'Nothing here points to My Hero Academia yet, but too little has been said to tell, so the MHA lorebooks stay in for now.';
+const OTHER_WORLD_ALL_OFF = 'Nothing here points to My Hero Academia (not the character, not your persona, not the chat).';
+/** What to say in such a chat: the books stay out, but for those whose routing is off (index.js's otherWorldLines). */
+function otherWorldLines(d) {
+    const books = [['story', d.worlds.story, d.storyOn], ['characters', d.worlds.characters, d.charactersOn], ['world', d.worlds.world, d.worldOn]].filter(([, ids]) => ids.length);
+    const off = books.filter(([, , on]) => !on);
+    return [off.length < books.length ? OTHER_WORLD : OTHER_WORLD_ALL_OFF, ...off.map(([kind, ids]) => `${ids.map(id => bookLabel(id, kind)).join(', ')}: its routing is off, so this book is using its own keys here too.`)];
+}
+
 const bookLabel = (id, kind) => books.get(id)?.name || bookNames.get(id) || `${kind[0].toUpperCase()}${kind.slice(1)} book`;
 
 function statusHtml(state, cfg) {
     const d = state?.decision;
-    if (!d) return '<div>Open an MHA chat and send a message, or press Check now, to see what the router picks.</div>';
-    if (!(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) {
+    const worlds = d?.worlds ?? state?.worlds;
+    if (!worlds) return '<div>Open an MHA chat and send a message, or press Check now, to see what the router picks.</div>';
+    if (!d || !(worlds.story.length + worlds.characters.length + worlds.world.length)) {
         return '<div>No MHA story, characters or world lorebook is attached to this chat, so there is nothing to route. Attach the three books to the character, the chat or globally.</div>';
     }
-    const lines = [];
+    if (d.otherWorld) return otherWorldLines(d).map(line => `<div>${escapeHtml(line)}</div>`).join('');
+    const lines = d.unsure ? [`<div class="mha-dim">${UNSURE}</div>`] : [];
     const off = (ids, kind, what) => `<div class="mha-book">${escapeHtml(ids.map(id => bookLabel(id, kind)).join(', '))}</div><div class="mha-dim">${what} routing is off. The book is using its own keys.</div>`;
     const inexact = [...d.worlds.story, ...d.worlds.characters, ...d.worlds.world].filter(id => books.get(id) && !books.get(id).exact);
     if (inexact.length) lines.push(`<div class="mha-warn">${escapeHtml(inexact.map(id => bookLabel(id, books.get(id).kind)).join(', '))}: ${inexact.length === 1 ? 'this book has' : 'these books have'} no stored entry numbers, so ties are broken by the import's display order. Use the books made for Lumiverse for the exact behaviour.</div>`);
 
+    if (d.player && d.storyOn) lines.push(`<div class="mha-pick">${escapeHtml(playedLine(d.player))}</div>`);
     if (d.worlds.story.length && !d.storyOn) lines.push(off(d.worlds.story, 'story', 'Story'));
     for (const book of d.books) {
         const r = book.result;
@@ -5498,17 +6633,20 @@ function statusHtml(state, cfg) {
 // The drawer tab
 // ---------------------------------------------------------------------------------------------------------------
 
-function storyIndexOf(state) {
+/** The books read for one user: the tab shows nobody the books of another. */
+const booksOf = userId => [...books.values()].filter(b => !b.user || b.user === userOf(userId));
+
+function storyIndexOf(state, userId) {
     const id = state?.worlds?.story?.[0];
     if (id && books.get(id)?.story) return books.get(id).story;
-    for (const book of books.values()) if (book.story) return book.story;
+    for (const book of booksOf(userId)) if (book.story) return book.story;
     return null;
 }
 
-function charactersRulesOf(state) {
+function charactersRulesOf(state, userId) {
     const id = state?.worlds?.characters?.[0];
     if (id && books.get(id)?.rules) return books.get(id).rules;
-    for (const book of books.values()) if (book.kind === 'characters') return book.rules;
+    for (const book of booksOf(userId)) if (book.kind === 'characters') return book.rules;
     return null;
 }
 
@@ -5526,7 +6664,7 @@ async function sendState(userId, chatId) {
         }
     }
     prefs ??= prefsFrom(null);
-    const index = storyIndexOf(state);
+    const index = storyIndexOf(state, userId);
     const pins = prefs.pins.map(uid => {
         const doc = index?.docs.get(Number(uid));
         return { uid: Number(uid), label: doc ? `${doc.era ?? ''} ${doc.title}`.trim() : `entry ${uid}` };
@@ -5545,6 +6683,9 @@ async function sendState(userId, chatId) {
         factsLimit: FACTS_LIMIT,
         pins,
         branches,
+        changed: (state?.decision?.changed?.list ?? []).map(c => ({ key: changeKey(c), label: `${c.name}: ${c.text}${c.era ? ` (since ${c.era})` : ''}` })),
+        played: state?.decision?.player?.said ? { key: state.decision.player.said, label: playedLine(state.decision.player) } : null,
+        struck: prefs.struck.length,
         dossierAsk: state?.dossierAsk ?? [],
         statusHtml: id ? statusHtml(state, cfg) : '<div>Open a chat to see what the router picks.</div>',
     }, userId);
@@ -5558,9 +6699,9 @@ function notice(userId, text, level = 'info') {
  * Recomputes the status from what the interceptor saw last, with the current settings and facts. When the chat
  * has not been seen yet, asks Lumiverse for a dry run, which goes through the interceptor without calling the model.
  */
-async function refresh(userId, chatId) {
+async function refresh(userId, chatId, look = false) {
     const state = chatState(chatId);
-    if (state.messages && state.worlds) {
+    if (!look && state.messages && state.worlds) {
         try {
             await route(chatId, userId, state.worlds, state.messages, null);
         } catch (error) {
@@ -5572,6 +6713,7 @@ async function refresh(userId, chatId) {
         await spindle.generate.dryRun({ chatId }, userId);
     } catch (error) {
         notice(userId, `Could not check this chat now (${error?.message ?? error}). The status updates with the next reply.`, 'warning');
+        if (look && state.messages) await refresh(userId, chatId);
     }
 }
 
@@ -5591,14 +6733,22 @@ async function onFrontend(payload, userId) {
             notice(userId, `The setting could not be saved (${error?.message ?? error}).`, 'error');
         }
         if (chatId) await refresh(userId, chatId);
-        return sendState(userId, chatId);
+        return chatId ? showIfOpen(userId, chatId) : sendState(userId, chatId);
     }
     if (!chatId) return notice(userId, 'Open a chat first.', 'warning');
+    // The tab still showed another chat when this was pressed: nothing of that belongs in the one now open.
+    if (payload.chatId && payload.chatId !== chatId) {
+        notice(userId, 'Another chat was opened in the meantime, so nothing was changed. The tab now shows this one.', 'warning');
+        return sendState(userId, chatId);
+    }
     const state = chatState(chatId);
-    const prefs = state.prefs ?? await readPrefs(chatId, userId);
-    const save = async next => {
+    if (!state.prefs) {
+        const read = await readPrefs(chatId, userId);
+        state.prefs ??= read;
+    }
+    const save = async change => {
         try {
-            await savePrefs(chatId, userId, next);
+            await savePrefs(chatId, userId, change);
         } catch (error) {
             notice(userId, `This chat's settings could not be saved (${error?.message ?? error}).`, 'error');
         }
@@ -5612,15 +6762,15 @@ async function onFrontend(payload, userId) {
                 notice(userId, 'Use an era code such as MHA-09, MHA-FILM-02 or MHA-VIG-03, or leave the box empty.', 'warning');
                 break;
             }
-            await save({ ...prefs, eraOverride: era ?? '' });
+            await save(() => ({ eraOverride: era ?? '' }));
             break;
         }
         case 'facts': {
-            await save({ ...prefs, facts: cleanFacts(String(payload.text ?? '')) });
+            await save(() => ({ facts: cleanFacts(String(payload.text ?? '')) }));
             break;
         }
         case 'find': {
-            const index = storyIndexOf(state);
+            const index = storyIndexOf(state, userId);
             if (!index) {
                 spindle.sendToFrontend({ type: 'found', results: [], note: 'Send a message in an MHA chat first so the story book is loaded.' }, userId);
                 return;
@@ -5632,17 +6782,28 @@ async function onFrontend(payload, userId) {
         case 'pin': {
             const uid = Number(payload.uid);
             if (!Number.isFinite(uid)) return;
-            await save({ ...prefs, pins: [...new Set([...prefs.pins.map(Number), uid])] });
+            await save(prefs => ({ pins: [...new Set([...prefs.pins.map(Number), uid])] }));
             break;
         }
         case 'unpin': {
             const uid = Number(payload.uid);
-            await save({ ...prefs, pins: payload.all ? [] : prefs.pins.filter(x => Number(x) !== uid) });
+            await save(prefs => ({ pins: payload.all ? [] : prefs.pins.filter(x => Number(x) !== uid) }));
             break;
         }
         case 'branch': {
             const code = String(payload.code ?? '');
-            await save({ ...prefs, branches: payload.on ? [...new Set([...prefs.branches, code])] : prefs.branches.filter(x => x !== code) });
+            await save(prefs => ({ branches: payload.on ? [...new Set([...prefs.branches, code])] : prefs.branches.filter(x => x !== code) }));
+            break;
+        }
+        case 'strike': {
+            // A note of the bot's that is wrong, or whom it took the player for: struck out, so that it is not used again.
+            const key = String(payload.key ?? '');
+            if (!key) return;
+            await save(prefs => ({ struck: [...new Set([...prefs.struck, key])] }));
+            break;
+        }
+        case 'restore': {
+            await save(() => ({ struck: [] }));
             break;
         }
         case 'dossier': {
@@ -5656,7 +6817,7 @@ async function onFrontend(payload, userId) {
                 notice(userId, 'Dossiers are switched off (Characters lorebook → Dossiers).', 'warning');
                 return;
             }
-            const rules = charactersRulesOf(state);
+            const rules = charactersRulesOf(state, userId);
             if (!rules) {
                 notice(userId, 'Send a message in an MHA chat first so the characters book is loaded.', 'warning');
                 return;
@@ -5675,26 +6836,39 @@ async function onFrontend(payload, userId) {
         default:
             return;
     }
-    await refresh(userId, chatId);
-    return sendState(userId, chatId);
+    await refresh(userId, chatId, type === 'refresh');
+    return showIfOpen(userId, chatId);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Hooks
 // ---------------------------------------------------------------------------------------------------------------
 
+const SAVED_JUST_NOW_MS = 60000;
+
+/** Sends the tab what was picked for a chat, unless another one has been opened since. */
+async function showIfOpen(userId, chatId) {
+    const open = await activeChatId(userId);
+    if (!open || open === chatId) await sendState(userId, chatId);
+}
+
 /** Runs before Lumiverse activates its lorebooks, with every candidate entry and the chat's messages. */
 async function onWorldInfo(ctx) {
     try {
-        const worlds = worldsOf(ctx.entries ?? []);
+        const worlds = worldsOf(ctx.entries ?? [], userOf(ctx.userId));
         if (!(worlds.story.length + worlds.characters.length + worlds.world.length)) {
             const state = chats.get(ctx.chatId);
             if (state) { state.decision = null; state.note = ''; state.worlds = worlds; }
             return undefined;
         }
         const messages = (ctx.messages ?? []).map(m => ({ mes: String(m.content ?? ''), is_user: !!m.is_user }));
-        const { answer } = await route(ctx.chatId, ctx.userId, worlds, messages, ctx.chatMetadata ?? {});
-        setTimeout(() => { sendState(ctx.userId, ctx.chatId).catch(() => {}); }, 0);
+        // The chat's settings as handed over are older than whatever is changed in the tab from here on, and than what was
+        // saved a moment ago; so they are taken over before waiting for anything, and not after a fresh save.
+        const state = chatState(ctx.chatId);
+        if (Date.now() - (state.savedAt ?? 0) > SAVED_JUST_NOW_MS) state.prefs = prefsFrom(ctx.chatMetadata ?? {});
+        state.prefs ??= prefsFrom(ctx.chatMetadata ?? {});
+        const { answer } = await route(ctx.chatId, ctx.userId, worlds, messages, null, await whoIsHere(ctx));
+        setTimeout(() => { showIfOpen(ctx.userId, ctx.chatId).catch(() => {}); }, 0);
         return { disabled: answer.disabled, forced: answer.forced, mutated: answer.mutated };
     } catch (error) {
         // Never block a reply: on any failure the books keep their own keys.
@@ -5744,7 +6918,7 @@ async function onPrompt(messages, context) {
         const state = chats.get(context?.chatId);
         if (!state?.decision || Date.now() - state.decidedAt > FRESH_MS) return messages;
         const cfg = await settingsFor(context.userId);
-        if (cfg.notify && !context.isDryRun && context.generationType !== 'quiet') notify(state.decision, context.userId);
+        if (cfg.notify && !(context.isDryRun ?? context.dryRun) && context.generationType !== 'quiet') notify(state.decision, context.userId);
         if (!state.note) return messages;
         const at = noteIndex(messages, Math.max(0, Math.round(Number(cfg.menuDepth)) || 0));
         const out = [...messages.slice(0, at), { role: 'system', content: state.note }, ...messages.slice(at)];
@@ -5757,7 +6931,9 @@ async function onPrompt(messages, context) {
 
 /** Books found not to be MHA books, so they are not read again. */
 const otherBooks = new Set();
-let preparing = null;
+let preparing = Promise.resolve();
+/** Users whose books are being read ahead or wait for it. */
+const waiting = new Set();
 const pause = () => new Promise(resolve => setTimeout(resolve, 0));
 
 /**
@@ -5767,7 +6943,10 @@ const pause = () => new Promise(resolve => setTimeout(resolve, 0));
  * permission; without it the books are read with the first reply instead.
  */
 function prepare(userId) {
-    preparing ??= (async () => {
+    const who = userId ?? '';
+    if (waiting.has(who)) return preparing;
+    waiting.add(who);
+    preparing = preparing.then(async () => {
         try {
             const found = [];
             for (let offset = 0; ; offset += 200) {
@@ -5795,19 +6974,39 @@ function prepare(userId) {
                 }
                 await pause();
                 // A reply may have read the book in the meantime.
-                if (!books.has(book.id)) bookFor(book.id, all);
+                if (!books.has(book.id)) bookFor(book.id, all, userId);
             }
         } catch (error) {
             log.info(`books not read ahead (${error?.message ?? error}); they are read with the first reply instead`);
         } finally {
-            preparing = null;
+            waiting.delete(who);
         }
-    })();
+    });
     return preparing;
 }
 
-spindle.registerWorldInfoInterceptor(onWorldInfo, 100);
-spindle.registerInterceptor(onPrompt, 100);
+/**
+ * What needs a permission is turned away while it is not granted, and Lumiverse does not ask for it again: someone who
+ * switches the extension on first and allows the permissions afterwards would get no routing until the next restart.
+ */
+let offEnded = null;
+const signUp = {
+    generation() {
+        spindle.registerWorldInfoInterceptor(onWorldInfo, 100);
+        offEnded?.();
+        offEnded = spindle.on('GENERATION_ENDED', onEnded);
+    },
+    interceptor() { spindle.registerInterceptor(onPrompt, 100); },
+    world_books() { prepare(userOf()); },
+};
+function onEnded(payload) {
+    // A dossier asked for in the tab goes out with one real reply. Dry runs do not end in this event.
+    const state = chats.get(payload?.chatId);
+    if (state && state.dossierAsk.length) state.dossierAsk = [];
+}
+signUp.generation();
+signUp.interceptor();
+spindle.permissions?.onChanged?.(({ permission, granted }) => { if (granted && Object.hasOwn(signUp, permission)) signUp[permission](); });
 spindle.onFrontendMessage((payload, userId) => {
     onFrontend(payload, userId).catch(error => {
         log.error('could not handle a request from the tab', error);
@@ -5817,11 +7016,6 @@ spindle.onFrontendMessage((payload, userId) => {
 spindle.on('CHAT_SWITCHED', (payload, userId) => {
     sendState(userOf(userId), payload?.chatId ?? null).catch(() => {});
     if (payload?.chatId) prepare(userOf(userId));
-});
-spindle.on('GENERATION_ENDED', (payload) => {
-    // A dossier asked for in the tab goes out with one real reply. Dry runs do not end in this event.
-    const state = chats.get(payload?.chatId);
-    if (state && state.dossierAsk.length) state.dossierAsk = [];
 });
 setTimeout(() => { prepare(); }, 2000);
 log.info(`ready, router ${ROUTER_VERSION}, Lumiverse port ${PORT_VERSION}`);

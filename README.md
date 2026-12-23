@@ -14,10 +14,13 @@ happening on the fronts you are not on, and moves those fronts on step by step. 
 steps past the last scene the bot named (a setting), so a long talk cannot run a battle to its end. People who call or
 write messages get their full entries like everyone in the scene. The years long before the story (All For One and
 Yoichi, Nana, the Shimura and Todoroki houses, other early lives) are periods of their own; a memory of them during a
-present scene brings the one scene it is about, and "Return from flashback" goes back to the present. Other lorebooks
-are not touched.
+present scene brings the one scene it is about, and "Return from flashback" goes back to the present. What your story
+changes about people (a lasting injury, a power that comes early, a death that did not happen) is noted by the bot once
+and goes back to it with every reply. If you play a canon character your own way, your version takes the place of
+canon's. The OVAs and the Team-Up Missions can be played as side stories. Other lorebooks are not touched, and
+a chat that has nothing to do with MHA gets nothing from these books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.27.0), unchanged: `lib/` holds its five logic files
+The routing is the SillyTavern extension's own code (router 1.31.1), unchanged: `lib/` holds its five logic files
 as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -33,7 +36,8 @@ same text, same scene menu on every turn tried), but not yet inside a running Lu
   number and order kept in the entry: Lumiverse's import drops both, and the rules use them to break ties. The
   SillyTavern files work too, but some character and world picks then come out slightly differently; the status
   says so when a book lacks the numbers. The years long before the story, and memories of them, need all three books
-  from 22 December 2026 or later; the other fronts of a battle need the story book from 17 December 2026 or later.
+  from 22 December 2026 or later; the other fronts of a battle need the story book from 17 December 2026 or later. The
+  side stories, and the states of everyone who got them since, need the books of 23 December 2026.
 
 ## Install
 
@@ -47,14 +51,21 @@ same text, same scene menu on every turn tried), but not yet inside a running Lu
    - **From the zip:** unzip it so that `spindle.json` ends up at
      `<Lumiverse folder>/data/extensions/mha_story_router/spindle.json`, then use **Import local** in the extension
      manager.
-2. **Permissions.** Allow the four it asks for:
+2. **Permissions.** Allow the five it asks for:
    - `generation` — to see the lorebook entries just before each reply and pick from them;
    - `interceptor` — to add the scene menu, the state menu, the other fronts of a battle and your facts to the
      prompt;
-   - `chats` — to keep this chat's era, pins and facts in the chat;
+   - `chats` — to keep this chat's era, pins and facts, and the notes you have struck out, in the chat;
    - `world_books` — read only: to read the MHA books ahead of your first reply and show their names.
      Without it everything still works, but the first reply after Lumiverse starts may come without routing
      (see below).
+
+   - `personas` — to read the name and the description of the persona you are using. Lumiverse's permission covers
+     changing personas too; the extension only reads. Without it the bot asks whom you play even when your persona says
+     so, and chats that have nothing to do with MHA get the books' always-on pages as before 0.4.0.
+
+   The character's description is read through Lumiverse's own macros (`{{description}}` and so on), which need no
+   permission. Both are used to see whom you play and whether the chat is an MHA story, and go nowhere.
 3. **The books.** Import the three Lumiverse-edition books as world books and attach them to the character (or to
    the chat, or globally).
 4. Open the **MHA** tab in the side drawer. After your next message it shows what was picked.
@@ -69,6 +80,7 @@ Everything the SillyTavern panel and slash commands did is in the tab:
 | `/mha-era MHA-09`, `/mha-era auto` | **Era** box (empty = automatic) |
 | `/mha-pin`, `/mha-unpin` | **Find a scene to pin**, then **Pin** / **Unpin** |
 | Facts box, `/mha-fact` | **Facts of this story**, one per line |
+| `/mha-changed` | The list under the facts: whom you play and what your story has changed, as the bot has noted it, with **Not right**, **Strike out** and **Restore** |
 | What-if checkboxes | **What-if branches** |
 | `/mha-dossier Mirko` | **Send a dossier with the next reply** (asking in your message, "Show me the full dossier on Mirko", works as before) |
 | `/mha-story`, status | **Last scan**, and **Check now** to look at the chat without sending anything (during a battle it also shows the event, its step and the fronts sent) |
@@ -86,10 +98,17 @@ Era, pins, facts and what-if branches belong to the chat and are kept in its dat
   the tab, so the first reply normally does not wait. If a reply comes before that has finished, that one reply
   goes out with the books' own keys, and the next is routed.
 - **No "Past budget" setting.** Lumiverse never drops the entries the extension sends to fit a budget.
+- **Switching personas in the middle of a chat** does not make the bot ask again whom you play: Lumiverse does not tell
+  extensions which persona wrote a message. Press **Not right** beside the line that says whom you play.
+- **What is looked at to tell an MHA chat** leaves out the main prompt, a lorebook inside the card and a character's own
+  author's note, which extensions cannot read here.
+- **Card tags and creator's notes** cannot be read, so they do not tell an MHA chat from any other here. The name, the
+  description, the scenario, the example messages and the card's instructions can.
+- **Group chats** always count as MHA stories, because the macros give one character's card only.
 - **Hidden messages** count when the extension reads the last few messages (Lumiverse gives extensions every
   message without saying which are hidden). In SillyTavern they are skipped there. They count in both apps when it
   looks at how far the story has come.
-- Every reply, Lumiverse hands the extension all ~11,000 entries of the three books; expect a fraction of a second
+- Every reply, Lumiverse hands the extension all ~14,500 entries of the three books; expect a fraction of a second
   for that on each reply.
 
 ## Reporting problems

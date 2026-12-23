@@ -26,6 +26,11 @@ const chatFiles = process.env.WRITTEN ? [] : process.env.CHATS ? process.env.CHA
 // ---------------------------------------------------------------- SillyTavern side
 let stChat = [];
 let stMeta = {};
+// Whom the player is and what card is open, the same on both sides.
+let who = { name: 'User', text: '', card: 'My Hero Academia RPG' };
+const personas = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')).power_user?.persona_descriptions ?? {};
+/** The persona a recorded message was sent with. */
+const personaOf = m => ({ name: m?.name ?? 'User', text: personas[decodeURIComponent(String(m?.force_avatar ?? '').replace(/.*file=/, ''))]?.description ?? '', card: 'My Hero Academia RPG' });
 const handlers = {}; const commands = []; const extensionPrompts = {};
 const extensionSettings = { mha_story_router: structuredClone(saved) };
 const noop = () => chain;
@@ -38,6 +43,8 @@ globalThis.fetch = async url => ({ ok: true, status: 200, json: async () => JSON
 globalThis.SillyTavern = {
     getContext: () => ({
         get chat() { return stChat; }, get chatMetadata() { return stMeta; }, extensionSettings, extensionPrompts,
+        get name1() { return who.name; }, get powerUserSettings() { return { persona_description: who.text, persona_description_position: 0 }; },
+        characterId: 0, groupId: null, get characters() { return [{ name: 'Card', description: who.card, data: {} }]; },
         setExtensionPrompt(k, value, position, depth, scan, role) { extensionPrompts[k] = { value: String(value), position, depth, scan: !!scan, role }; },
         saveSettingsDebounced() {}, saveMetadataDebounced() {},
         eventSource: { on: (name, fn) => { (handlers[name] ??= []).push(fn); } },
@@ -67,7 +74,7 @@ function asLumiverse(book, bookId) {
             id: `${bookId}:${Math.random().toString(36).slice(2)}${raw.uid}`, world_book_id: bookId, comment: raw.comment || '', content: raw.content || '',
             disabled: raw.disable === true, constant: !!raw.constant, extensions, key: raw.key ?? [], keysecondary: raw.keysecondary ?? [],
             position: 1, depth: raw.depth ?? 4, role: null, priority: 10, probability: raw.probability ?? 100, use_probability: raw.useProbability ?? true,
-            order_value: order, group_name: raw.group || '', selective: !!raw.selective, _uid: raw.uid,
+            order_value: order, group_name: raw.group || '', selective: !!raw.selective, _uid: raw.uid, book_source: 'global',
         };
     });
 }
@@ -88,6 +95,8 @@ globalThis.spindle = {
     sendToFrontend: payload => sp.sent.push(payload),
     toast: { info: (...a) => sp.toasts.push(a) },
     generate: { dryRun: async () => ({}) },
+    personas: { getActive: async userId => { if (!userId) throw new Error('userId is required for operator-scoped extensions'); return { id: 'p', name: who.name, description: who.text, is_default: false }; } },
+    macros: { resolve: async (template, options = {}) => { if (!options.userId) throw new Error('userId is required for operator-scoped extensions'); return ({ text: template.replace(/\{\{(\w+)\}\}/g, (m, k) => ({ user: who.name, persona: who.text, isGroupChat: 'no', char: 'Card', description: who.card, personality: '', scenario: '', system: '' }[k] ?? m)), diagnostics: [] }); } },
 };
 
 const quiet = console.log; console.log = () => {};
@@ -155,7 +164,7 @@ for (const file of chatFiles) {
     const meta = lines[0]?.chat_metadata ?? {};
     // SillyTavern gets the chat as it is, hidden messages (is_system) included; Lumiverse's interceptor gets every
     // message too, but without a hidden flag. HIDDEN=visible drops the hidden ones on both sides instead.
-    const all = lines.slice(1).map(m => ({ mes: String(m.mes ?? ''), is_user: !!m.is_user, is_system: !!m.is_system }));
+    const all = lines.slice(1).map(m => ({ mes: String(m.mes ?? ''), is_user: !!m.is_user, is_system: !!m.is_system, who: m.is_user ? personaOf(m) : null }));
     const msgs = process.env.HIDDEN === 'visible' ? all.filter(m => !m.is_system) : all;
     const cuts = [];
     for (let i = 1; i < msgs.length; i++) if (msgs[i].is_user && !msgs[i].is_system) cuts.push(i + 1);
@@ -164,6 +173,7 @@ for (const file of chatFiles) {
     if (cuts.length && !picked.includes(cuts[cuts.length - 1])) picked.push(cuts[cuts.length - 1]);
     for (const cut of picked) {
         const chat = msgs.slice(0, cut);
+        who = chat.at(-1).who ?? who;
         const st = stRun(chat, structuredClone(meta));
         const lu = await portRun(chat.map(({ mes, is_user }) => ({ mes, is_user })), structuredClone(meta));
         const row = { file: file.replace('My Hero Academia RPG - The Living World - ', '').slice(0, 26), turn: cut, stMs: st.ms, luMs: lu.ms };
@@ -182,12 +192,16 @@ for (const file of chatFiles) {
     }
 }
 for (const [name, scene] of process.env.WRITTEN ? Object.entries(written) : []) {
+    who = { name: 'User', text: '', card: 'My Hero Academia RPG', ...scene.who };
     const st = stRun(scene.chat, {});
     const lu = await portRun(scene.chat, {});
     const row = { file: name, turn: scene.chat.length, stMs: st.ms, luMs: lu.ms, menuAt: lu.menuAt, fronts: '' };
     for (const kind of [...Object.keys(names), 'menu']) row[kind] = st[kind] === lu[kind] ? 'same' : 'DIFF';
     // The scene has to have brought up what it is there for, or the comparison says nothing.
     const all = `${lu.menu}\n${lu.story}`;
+    if (scene.nothing && (all.trim() || st.charactersTitles.length || st.worldTitles.length || st.menu || lu.characters || lu.world)) row.menu = 'DIFF (something was sent)';
+    if (scene.nothing && Object.values(names).some((_n, i) => lu[`${Object.keys(names)[i]}Disabled`] < 1000)) row.story = 'DIFF (entries left in the scan)';
+    if (scene.not && scene.not.test([all, ...st.charactersTitles, ...st.worldTitles, lu.characters, lu.world].join('\n'))) row.menu = 'DIFF (what should stay out came up)';
     if (scene.want && !scene.want.test(all)) row.menu = 'DIFF (what the scene is for did not come up)';
     if (scene.person && !st.charactersTitles.some(t => t.includes(scene.person) && !/mention/i.test(t))) row.characters = `DIFF (no entries for ${scene.person})`;
     rows.push(row);

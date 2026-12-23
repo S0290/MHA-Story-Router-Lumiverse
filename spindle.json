@@ -1,12 +1,12 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "name": "MHA - Helper Bot Extension",
   "identifier": "mha_story_router",
   "author": "S0290",
-  "description": "Routes the MHA RPG bot's story, characters and world lorebooks: picks the canon scenes, portraits, states, places and Quirks that fit the moment from the bot's HUD, adds a scene menu, and keeps your story's facts. Lumiverse port of the SillyTavern extension (router 1.27.0).",
+  "description": "Routes the MHA RPG bot's story, characters and world lorebooks: picks the canon scenes, portraits, states, places and Quirks that fit the moment from the bot's HUD, adds a scene menu, and keeps your story's facts. Lumiverse port of the SillyTavern extension (router 1.31.1).",
   "github": "https://github.com/S0290/MHA-Story-Router-Lumiverse",
   "homepage": "https://github.com/S0290/MHA-Story-Router-Lumiverse",
-  "permissions": ["generation", "interceptor", "chats", "world_books"],
+  "permissions": ["generation", "interceptor", "chats", "world_books", "personas"],
   "entry_backend": "dist/backend.js",
   "entry_frontend": "dist/frontend.js"
 }

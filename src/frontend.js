@@ -27,6 +27,8 @@ const HINTS = {
     mannerWhenThin: 'People with only a short entry in some periods also get Speech style, then Mannerisms, then Personality from their long record, until they have about 1,500 tokens. Up to four people per turn.',
     stateMenu: 'Lists, for up to four people in the scene, the states they can reach in this era. Without it the bot only advances people whose codes it happens to know.',
     menuNeedFirst: 'People the bot has given no code yet are listed before those who already have one.',
+    storyChanges: 'When your story takes someone off canon\'s course (a lasting injury, a power that comes early, a death or a rescue canon does not have), the bot notes it once and the note goes back to it with every reply. From then on no canon state loads by itself for that person. About 250 tokens with every reply, plus one line per change.',
+    playerCharacter: 'The bot says once whom you play and what is different about them, from your persona, your messages or your facts, whatever form they are in. Your version of a canon character then takes the place of canon\'s: none of their canon states load, and their Quirk page follows the powers you have. For a character of your own nothing changes. About 300 tokens until it has answered, about 200 after that for a changed canon character, none otherwise.',
     bookStarts: 'Someone the bot has given no code gets the state the book lists for them at the start of the period.',
     standInStates: 'People with a portrait and no state get the state they were in when the period opened (about 400 tokens), marked (now) in the menu so the bot keeps or replaces it.',
     dossiers: 'A dossier is a side character\'s page plus their whole history, later events included. On request: sent for one reply when your message asks for it ("Show me the full dossier on Mirko") or when you ask below, and for people in the scene once the story is over (MHA-23 and MHA-24). Always: sent for everyone in the scene who has one.',
@@ -77,6 +79,8 @@ const FORM = [
     { key: 'stateMenu', type: 'check', label: 'State menu: let the bot move people on to their next state' },
     { key: 'menuNeedFirst', type: 'check', label: 'State menu: people without a code first' },
     { key: 'bookStarts', type: 'check', label: 'Start people in the state the book lists for the period' },
+    { key: 'storyChanges', type: 'check', label: 'Keep what your story changes about people' },
+    { key: 'playerCharacter', type: 'check', label: 'Your version of a canon character outranks canon\'s' },
     { key: 'standInStates', type: 'check', label: 'A stand-in state for people the bot gave none' },
     { key: 'dossiers', type: 'select', label: 'Dossiers (whole history)', options: [['off', 'Off'], ['request', 'On request'], ['always', 'Always (spoilers)']] },
     { section: 'World lorebook' },
@@ -148,7 +152,10 @@ export function setup(ctx) {
         if (text !== undefined) node.textContent = text;
         return node;
     };
-    const send = payload => ctx.sendToBackend(payload);
+    // What is pressed here is meant for the chat the tab is showing, which is not always the one just opened.
+    let shownChat = null;
+    const OF_THE_CHAT = new Set(['era', 'facts', 'pin', 'unpin', 'branch', 'strike', 'restore', 'dossier']);
+    const send = payload => ctx.sendToBackend(shownChat && OF_THE_CHAT.has(payload.type) ? { ...payload, chatId: shownChat } : payload);
 
     const root = el('div', { class: 'mha-root' });
     tab.root.appendChild(root);
@@ -192,6 +199,9 @@ export function setup(ctx) {
     root.appendChild(dossierRow);
     const dossierNote = el('small', { class: 'mha-hint', style: 'margin-left:0' });
     root.appendChild(dossierNote);
+
+    const changedBox = el('div', { class: 'mha-list' });
+    root.appendChild(changedBox);
 
     const branchBox = el('details');
     branchBox.appendChild(el('summary', {}, 'What-if branches'));
@@ -272,6 +282,7 @@ export function setup(ctx) {
     };
 
     const render = s => {
+        shownChat = s.chatId ?? null;
         for (const [key, { item, node }] of controls) {
             const value = s.settings?.[key];
             if (value === undefined || document.activeElement === node) continue;
@@ -292,6 +303,20 @@ export function setup(ctx) {
             row.appendChild(unpin);
             pins.appendChild(row);
         }
+
+        changedBox.textContent = '';
+        const struckRow = (text, button, message) => {
+            const row = el('div', { class: 'mha-item' });
+            row.appendChild(el('span', {}, text));
+            const b = el('button', { type: 'button' }, button);
+            b.addEventListener('click', () => send(message));
+            row.appendChild(b);
+            changedBox.appendChild(row);
+        };
+        if (s.played) struckRow(s.played.label, 'Not right', { type: 'strike', key: s.played.key });
+        if (s.changed?.length) changedBox.appendChild(el('b', {}, `Changed in this story (${s.changed.length}), as the bot has noted it`));
+        for (const c of s.changed ?? []) struckRow(c.label, 'Strike out', { type: 'strike', key: c.key });
+        if (s.struck) struckRow(`${s.struck} struck out`, 'Restore', { type: 'restore' });
 
         branches.textContent = '';
         if (!s.branches) {

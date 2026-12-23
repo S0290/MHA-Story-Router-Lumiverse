@@ -28,27 +28,36 @@ lumiBooks['book-other'] = [{ id: 'x1', world_book_id: 'book-other', comment: 'Un
 const allEntries = Object.values(lumiBooks).flat();
 const byId = new Map(allEntries.map(e => [e.id, e]));
 
+const granted = new Set();
 const sp = { wi: null, prompt: null, front: null, on: {}, sent: [], toasts: [], meta: {}, saved: null, listCalls: 0 };
 globalThis.spindle = {
     log: { info: m => { if (process.env.VERBOSE) console.log('[port]', m); }, warn: m => console.log('[port warn]', m), error: m => console.error('[port error]', m) },
     userStorage: { getJson: async (_p, o) => o.fallback, setJson: async (_p, v) => { sp.saved = structuredClone(v); } },
-    chats: { get: async id => ({ id, metadata: sp.meta }), update: async (id, input) => { sp.meta = structuredClone(input.metadata); return { id }; }, getActive: async () => ({ id: 'chat-1' }) },
+    chats: { get: async id => ({ id, metadata: id === 'chat-1' ? sp.meta : {} }), update: async (id, input) => { sp.meta = structuredClone(input.metadata); return { id }; }, getActive: async () => ({ id: sp.active ?? 'chat-1' }) },
     world_books: {
         list: async () => ({ data: Object.keys(lumiBooks).map(id => ({ id, name: id.replace('book-', '') })), total: Object.keys(lumiBooks).length }),
         get: async id => ({ id, name: id.replace('book-', '') }),
         entries: { list: async (id, { limit, offset }) => { sp.listCalls++; return { data: lumiBooks[id].slice(offset, offset + limit), total: lumiBooks[id].length }; } },
     },
-    registerWorldInfoInterceptor: h => { sp.wi = h; },
-    registerInterceptor: h => { sp.prompt = h; },
+    // As in Lumiverse, what needs a permission is refused while it is not granted.
+    registerWorldInfoInterceptor: h => { if (granted.has('generation')) sp.wi = h; },
+    registerInterceptor: h => { if (granted.has('interceptor')) sp.prompt = h; },
+    permissions: { onChanged: h => { sp.permission = h; return () => {}; } },
     onFrontendMessage: h => { sp.front = h; },
-    on: (name, h) => { sp.on[name] = h; },
+    on: (name, h) => { if (name === 'GENERATION_ENDED' && !granted.has('generation')) return () => {}; sp.on[name] = h; return () => { delete sp.on[name]; }; },
     sendToFrontend: payload => sp.sent.push(payload),
     toast: { info: (...a) => sp.toasts.push(a) },
     generate: { dryRun: async () => ({}) },
+    personas: { getActive: async userId => { if (!userId) throw new Error('userId is required for operator-scoped extensions'); if (sp.persona === 'refused') throw new Error('PERMISSION_DENIED'); return sp.persona ?? null; } },
+    macros: { resolve: async (template, options = {}) => { if (!options.userId) throw new Error('userId is required for operator-scoped extensions'); if (sp.macroMs) await new Promise(r => setTimeout(r, sp.macroMs)); sp.macroCalls = (sp.macroCalls ?? 0) + 1; if (sp.macros === 'fail') throw new Error('no macros'); if (sp.macros === 'hang') return new Promise(() => {}); return { text: template.replace(/\{\{(\w+)\}\}/g, (m, k) => sp.macros?.[k] ?? { user: 'User', persona: '', isGroupChat: 'no', char: 'Card', description: 'My Hero Academia RPG', personality: '', scenario: '', system: '' }[k] ?? m), diagnostics: [] }; } },
 };
 
 const t0 = Date.now();
 await import(pathToFileURL(path.join(here, '../dist/backend.js')).href);
+// 0. Switched on first, permissions allowed afterwards: routing starts with the permission, not with the next restart.
+assert.ok(!sp.wi && !sp.prompt, 'nothing without permission');
+for (const permission of ['generation', 'interceptor', 'chats', 'world_books', 'personas']) { granted.add(permission); sp.permission?.({ extensionId: 'mha_story_router', permission, granted: true, allGranted: [...granted] }); }
+assert.ok(sp.wi && sp.prompt && sp.on.GENERATION_ENDED, 'signed up once the permissions are there');
 // Reading ahead starts two seconds after loading; wait until its page reads stop (building blocks the timers).
 for (let last = -1, still = 0; still < 3; ) {
     await new Promise(r => setTimeout(r, 500));
@@ -168,6 +177,150 @@ assert.equal(state.dossierAsk.length, 0, 'a dossier goes out with one reply');
 out = await front({ type: 'dossier', name: 'Nobody Atall' });
 assert.ok(out.some(p => p.type === 'notice' && /no dossier/i.test(p.text)));
 
+// 3b. What the bot has noted: a change is listed, can be struck out and brought back; the same for whom the player plays.
+const noted = { id: 'n1', role: 'assistant', is_user: false, is_greeting: false, swipe_id: 0, index_in_chat: 1, content: '*Iida looks at his hand.*\n<!-- MHA_CURRENT MHA-07 | Scene=none; Player: Tsuyu Asui (a villain of the League); Changed: Tenya Iida (lost his left hand); Cast: Tenya Iida -->' };
+const withNotes = [{ ...chat[0] }, { ...chat[0], id: 'n0', role: 'user', is_user: true, is_greeting: false, content: 'I play Tsuyu Asui, a villain.' }, noted, { ...chat[0], id: 'n2', role: 'user', is_user: true, is_greeting: false, content: '*I nod.*' }];
+await sp.wi(ctxFor(withNotes, sp.meta));
+state = (await front({ type: 'hello' })).find(p => p.type === 'state');
+assert.equal(state.changed.length, 1, 'the change is listed');
+assert.ok(/Iida/.test(state.changed[0].label) && state.played && /Tsuyu/.test(state.played.label), 'whom the player plays is listed');
+state = (await front({ type: 'strike', key: state.changed[0].key })).find(p => p.type === 'state');
+assert.equal(state.changed.length, 0, 'struck out');
+state = (await front({ type: 'strike', key: state.played.key })).find(p => p.type === 'state');
+assert.equal(state.played, null, 'asked again');
+assert.equal(state.struck, 2);
+state = (await front({ type: 'restore' })).find(p => p.type === 'state');
+assert.ok(state.changed.length === 1 && state.played && state.struck === 0, 'brought back');
+
+// 3c. A chat from another world with the books switched on for everything: every entry left out, no note. Books attached
+// to the character, a period set by hand, or macros that give no answer: routed as usual.
+const other = [{ ...chat[0], content: '"Good morning! Fresh bread?"' }, { ...chat[0], id: 'o1', role: 'user', is_user: true, is_greeting: false, content: '"Two loaves, please."' }];
+const everywhere = source => allEntries.map(e => ({ ...e, book_source: source }));
+const long = ' The bakery opens at five and the bread is sold by nine. In the evening the lamps are lit and somebody reads aloud from a book.'.repeat(36);
+const baker = { user: 'Robin', persona: 'A gardener.', description: 'A baker by the sea.' + long };
+const ask = async (source, macros, meta = {}) => { sp.macros = macros; const a = await sp.wi({ ...ctxFor(other, meta), chatId: 'chat-2', entries: everywhere(source) }); const p = await sp.prompt(prompt, { chatId: 'chat-2', userId: 'user-1', generationType: 'normal', isDryRun: true }); return { a, note: !Array.isArray(p) }; };
+let o = await ask('global', baker);
+assert.ok(o.a.forced.length === 0 && !o.note, 'nothing goes into a chat from another world');
+assert.equal(o.a.disabled.length, allEntries.filter(e => e.world_book_id !== 'book-other' && !e.disabled).length, 'every MHA entry is left out');
+assert.ok(!o.a.disabled.includes('x1'), 'other books stay');
+for (const [what, args] of [['attached to the character', ['character', baker]], ['no word on where the book comes from', [undefined, baker]], ['a period set by hand', ['global', baker, { mha_story_router: { eraOverride: 'MHA-05' } }]], ['macros that fail', ['global', 'fail']], ['a group', ['global', { ...baker, isGroupChat: 'yes' }]], ['an MHA persona', ['global', { ...baker, persona: 'A U.A. student with a Quirk that makes a hero of them.' }]]]) {
+    o = await ask(...args);
+    assert.ok(o.note, `${what}: routed as usual`);
+}
+t = Date.now();
+o = await ask('global', 'hang');
+assert.ok(o.note && Date.now() - t < 6000, 'a macro engine that does not answer holds up no reply');
+sp.macros = null;
+await sp.wi(ctxFor(chat, sp.meta));
+
+// 3d. The author's note, the example messages and the instructions of the card count as signs of the world too.
+o = await ask('global', baker, { authors_note: { content: 'A My Hero Academia story.' } });
+assert.ok(o.note, "the author's note is read");
+o = await ask('global', { ...baker, mesExamples: 'Welcome to U.A. High.' });
+assert.ok(o.note, 'the example messages are read');
+o = await ask('global', { ...baker, charPostHistoryInstructions: 'You narrate My Hero Academia.' });
+assert.ok(o.note, 'the instructions of the card are read');
+
+// 3e. A lorebook of the player's own with the MHA entries merged into it keeps its other entries.
+sp.macros = baker;
+const mixed = [...lumiBooks['book-mha_1_characters_progression_slim'], ...Array.from({ length: 300 }, (_, i) => ({ id: `own${i}`, world_book_id: 'x', comment: `Silverwood ${i}`, content: 'Elves.', disabled: false, constant: i < 3, extensions: {}, key: ['elf'], order_value: i, group_name: '', priority: 10 }))].map(e => ({ ...e, world_book_id: 'book-mixed', book_source: 'global' }));
+let m = await sp.wi({ ...ctxFor(other, {}), chatId: 'chat-3', entries: mixed });
+assert.equal(m.disabled.filter(id => id.startsWith('own')).length, 0, 'the other entries of a merged book stay');
+assert.equal(m.disabled.length, mixed.filter(e => !e.id.startsWith('own') && !e.disabled).length, 'and its MHA entries are left out');
+
+// 3f. A period set in the tab while a reply is being prepared is kept, in that reply's chat and in the store.
+sp.macros = null; sp.macroMs = 300;
+const before = structuredClone(sp.meta);
+const preparing = sp.wi(ctxFor(chat, structuredClone(sp.meta)));
+await new Promise(r => setTimeout(r, 60));
+await front({ type: 'era', value: 'MHA-09' });
+await preparing; sp.macroMs = 0;
+state = (await front({ type: 'hello' })).find(p => p.type === 'state');
+assert.equal(state.prefs.eraOverride, 'MHA-09', 'the period set in the meantime is not lost');
+await sp.wi(ctxFor(chat, before));
+state = (await front({ type: 'hello' })).find(p => p.type === 'state');
+assert.equal(state.prefs.eraOverride, 'MHA-09', 'nor by a reply that was handed the settings of a moment before');
+await front({ type: 'era', value: '' });
+
+// 3g. What is pressed in the tab for another chat than the open one changes nothing, and the tab gets the open one.
+const kept = JSON.stringify(sp.meta), toastsBefore = sp.toasts.length;
+let sent = await front({ type: 'facts', text: 'Written for another chat.', chatId: 'chat-9' });
+assert.equal(JSON.stringify(sp.meta), kept, 'nothing is written into the open chat');
+assert.equal(sent.filter(p => p.type === 'state').at(-1)?.chatId, 'chat-1', 'the tab shows the open chat again');
+// A reply that ends in a chat that is no longer open does not take over the tab.
+sp.sent.length = 0;
+await sp.wi({ ...ctxFor(chat, sp.meta), chatId: 'chat-4' });
+await new Promise(r => setTimeout(r, 80));
+assert.ok(!sp.sent.some(p => p.type === 'state' && p.chatId === 'chat-4'), 'the state of a chat in the background is not sent');
+
+// 3g. So little is said that nobody could tell: the books stay in, the note says so first, and so does the tab.
+sp.macros = { ...baker, description: 'A baker by the sea.' };
+sp.active = 'chat-7';
+await sp.wi({ ...ctxFor(other, {}), chatId: 'chat-7', entries: everywhere('global') });
+const unsure = await sp.prompt(prompt, { chatId: 'chat-7', userId: 'user-1', generationType: 'normal', isDryRun: true });
+assert.ok(!Array.isArray(unsure), 'too little to tell: the note goes along');
+assert.ok(JSON.stringify(unsure).includes('"[Nothing here says yet that this story is set in My Hero Academia.'), 'and it begins by saying that it cannot be told');
+state = (await front({ type: 'hello' })).find(p => p.type === 'state');
+assert.ok(/too little has been said to tell/.test(state.statusHtml), 'the tab says why');
+await sp.wi({ ...ctxFor(other, {}), chatId: 'chat-7', entries: [] });
+state = (await front({ type: 'hello' })).find(p => p.type === 'state');
+assert.ok(/No MHA story, characters or world lorebook is attached/.test(state.statusHtml), 'books that are not attached are named as the reason');
+
+// 3h. In a chat of another world the status names a book whose routing is off.
+sp.macros = baker;
+await front({ type: 'set', key: 'routeCharacters', value: false });
+sp.active = 'chat-5';
+await sp.wi({ ...ctxFor(other, {}), chatId: 'chat-5', entries: everywhere('global') });
+state = (await front({ type: 'hello' })).find(p => p.type === 'state');
+assert.ok(/stay out of this chat/.test(state.statusHtml) && /its routing is off, so this book is using its own keys/.test(state.statusHtml), 'the status says so');
+await front({ type: 'set', key: 'routeCharacters', value: true });
+sp.active = null;
+sp.macros = null;
+await sp.wi(ctxFor(chat, sp.meta));
+
+// 3i. The persona in use decides, not the one marked as default (which is what the macros answer with).
+o = await ask('global', baker); assert.ok(!o.note, 'a chat from another world');
+sp.persona = { id: 'p2', name: 'Izuku Midoriya', description: 'A student.', is_default: false };
+o = await ask('global', baker);
+assert.ok(o.note, 'the persona in use is an MHA one');
+sp.persona = { id: 'p3', name: 'Robin', description: 'A gardener.', is_default: false };
+o = await ask('global', { ...baker, user: 'Izuku Midoriya', persona: 'A U.A. student.' });
+assert.ok(!o.note, 'the default persona says nothing about this chat');
+sp.persona = 'refused';
+o = await ask('global', baker);
+assert.ok(o.note, 'without the permission no chat is left out');
+sp.persona = null;
+
+// 3j. Two changes right after each other are both kept.
+sp.macros = null;
+await sp.wi(ctxFor(chat, sp.meta));
+await front({ type: 'pin', uid: 5 });
+const both = [sp.front({ type: 'facts', text: 'Twice is alive.' }, 'user-1'), sp.front({ type: 'unpin', uid: 5 }, 'user-1')];
+await Promise.all(both);
+await new Promise(r => setTimeout(r, 60));
+assert.deepEqual(sp.meta.mha_story_router.facts, ['Twice is alive.'], 'the facts are kept');
+assert.deepEqual(sp.meta.mha_story_router.pins, [], 'and the pin is gone');
+await front({ type: 'facts', text: '' });
+
+// 3k. An entry edited to a text of the same length goes out as it is now.
+const lively = allEntries.find(e => e.extensions?.mha_router && !e.disabled && /Birthday: \w+ \d\d/.test(e.content));
+if (lively) {
+    const was = lively.content;
+    lively.content = was.replace(/(Birthday: \w+ )\d\d/, '$199');
+    const again = await sp.wi(ctxFor(chat, sp.meta));
+    lively.content = was;
+    assert.ok(!(again.mutated ?? []).some(m => String(m.content ?? '').includes(was.slice(0, 400)) && !String(m.content).includes('99')), 'no old text');
+    await sp.wi(ctxFor(chat, sp.meta));
+}
+
+// 3l. A person's full name is known without the characters book in the chat.
+sp.macros = { user: 'Robin', persona: 'A gardener.', description: 'Tells stories.' };
+const camie = [{ ...chat[0], content: 'The door opens.' }, { ...chat[0], id: 'o2', role: 'user', is_user: true, is_greeting: false, content: 'Camie Utsushimi links her arm with mine and drags me into the arcade.' }];
+const few = await sp.wi({ ...ctxFor(camie, {}), chatId: 'chat-6', entries: everywhere('global').filter(e => !/characters/.test(e.world_book_id)) });
+assert.ok(few.forced.length > 0, 'the books stay in');
+sp.macros = null;
+await sp.wi(ctxFor(chat, sp.meta));
+
 // 4. Switching routing off leaves the books to their own keys.
 await front({ type: 'set', key: 'enabled', value: false });
 await front({ type: 'set', key: 'routeCharacters', value: false });
@@ -237,7 +390,7 @@ backendHandler({ type: 'found', results: [{ uid: 5, label: 'MHA-05 · Test' }], 
 let pinButton = null;
 tabRoot.walk(node => { if (node.tagName === 'button' && node.textContent === 'Pin') pinButton = node; });
 pinButton.fire('click');
-assert.deepEqual(sentToBackend.at(-1), { type: 'pin', uid: 5 });
+assert.deepEqual(sentToBackend.at(-1), { type: 'pin', uid: 5, chatId: 'chat-1' });
 backendHandler({ type: 'notice', text: 'Hello', level: 'warning' });
 cleanup();
 console.log('\nall checks passed');
