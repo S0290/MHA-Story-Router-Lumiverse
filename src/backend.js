@@ -23,15 +23,15 @@ import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldVie
 import { FRONTS_DEFAULTS, readTimetables, frontsNow } from '../lib/fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from '../lib/embedded.js';
 import { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, allowed, applyEdits } from '../lib/whatif.js';
-import { canonNames, formatSwaps, pageOwners, parseSwaps, peopleTable, personOf, recastText, renameIn, swapsNow } from '../lib/recast.js';
+import { LOOKS_MAX, canonNames, formatSwaps, pageOwners, parseSwaps, peopleTable, personOf, recastText, renameIn, swapsNow } from '../lib/recast.js';
 // What was worked out line by line for people whose pages are often read in the other sex (see recastText in lib/recast.js).
 import WORD_TABLES from '../lib/shoto-girl.json';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.32.3';
+const ROUTER_VERSION = '1.32.4';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.5.2';
+const PORT_VERSION = '0.5.3';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -1003,7 +1003,7 @@ const playedLine = p => (!p ? '' : p.kind === 'custom' ? `You play ${p.name}, no
 
 /** Where a what-if or a swap comes from; what the player has set themself needs no word. */
 const comesFrom = from => (from === 'you' ? '' : ` (from ${from})`);
-const swapText = s => `${s.shown ?? s.label}${s.to !== s.sex ? ` is ${s.to === 'f' ? 'female' : 'male'}` : ''}${s.rename.length ? `${s.to !== s.sex ? ',' : ' is'} called ${s.rename.map(([, to]) => to).join(' ')}` : ''}${comesFrom(s.from)}`;
+const swapText = s => `${s.shown ?? s.label}${s.to !== s.sex ? ` is ${s.to === 'f' ? 'female' : 'male'}` : ''}${s.rename.length ? `${s.to !== s.sex ? ',' : ' is'} called ${s.rename.map(([, to]) => to).join(' ')}` : ''}${s.looks ? ', with your description' : ''}${comesFrom(s.from)}`;
 /** A canon name as somebody may type it, for the lines of the "Gender swap" field. */
 const swapPerson = (people, line) => { const s = parseSwaps([line])[0]; return people?.byName && s ? personOf(people, s.name) : null; };
 
@@ -1193,7 +1193,10 @@ function swapState(cfg, prefs, decision, people) {
         lines,
         everywhere: prefs.swaps === null && lines.length > 0,
         found: (decision?.swaps ?? []).filter(s => s.from !== 'you').map(s => ({ id: s.id, label: swapText(s) })),
-        unknown: people?.byName ? lines.filter(line => line.trim() && !swapPerson(people, line)).map(line => `Not in the books: ${parseSwaps([line])[0]?.name ?? line}. Use the name canon has.`) : [],
+        unknown: people?.byName ? [
+            ...lines.filter(line => line.trim() && !swapPerson(people, line)).map(line => `Not in the books: ${parseSwaps([line])[0]?.name ?? line}. Use the name canon has.`),
+            ...parseSwaps(lines).filter(s => s.cut).map(s => `${s.newName || s.name}: the description is longer than ${LOOKS_MAX.toLocaleString('en')} characters. The rest is left out.`),
+        ] : [],
         off: prefs.swapsOff.map(id => ({ id, label: `As in canon here: ${(people?.byName ? personOf(people, id)?.label : null) ?? id}` })),
     };
 }

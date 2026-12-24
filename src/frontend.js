@@ -188,9 +188,9 @@ export function setup(ctx) {
     const factsNote = el('small', { class: 'mha-hint', style: 'margin-left:0' });
     root.appendChild(factsNote);
 
-    const SWAPS_TITLE = 'One person per line, by the name canon has. "Shoto Todoroki" alone makes him a girl, "Shoto Todoroki = Shoko" gives her another name as well, and what stands after a colon is how she looks. Works for everybody in the books, both ways. The pages are read in the right words before they go to the bot; the lorebooks themselves stay as they are. What your persona, your facts or your first messages say about somebody counts without a line here.';
+    const SWAPS_TITLE = 'One person per line, by the name canon has. "Shoto Todoroki" alone makes him a girl, "Shoto Todoroki = Shoko" gives her another name as well, and what stands after a semicolon or a colon tells the bot how she looks and is, in as many words as you like (up to 4,000 characters, all on one line). Works for everybody in the books, both ways. The pages are read in the right words before they go to the bot; the lorebooks themselves stay as they are. What your persona, your facts or your first messages say about somebody counts without a line here.';
     root.appendChild(el('label', { for: 'mha-swaps', title: SWAPS_TITLE }, 'Gender swap (one person per line)'));
-    const swaps = el('textarea', { id: 'mha-swaps', rows: '2', style: 'min-height:44px', placeholder: 'Shoto Todoroki = Shoko' });
+    const swaps = el('textarea', { id: 'mha-swaps', rows: '2', style: 'min-height:44px', placeholder: 'Shoto Todoroki = Shoko; short hair, quiet, blunt' });
     root.appendChild(swaps);
     const swapsAllLabel = el('label', { class: 'mha-check', title: 'On: these lines count in every MHA chat that has none of its own. Off: in this chat only.' });
     const swapsAll = el('input', { type: 'checkbox' });

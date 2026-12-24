@@ -216,6 +216,13 @@ assert.ok(/Shoko|female/.test(state.statusHtml), 'the status names her');
 const written = allEntries.concat([{ id: 'own-shoto', world_book_id: 'book-mha_1_characters_progression_slim', comment: 'Ryo', content: 'Ryo loves Shoto Todoroki.', disabled: false, constant: true, extensions: {}, key: ['Ryo'], order_value: 1, group_name: '' }, { id: 'own-book', world_book_id: 'book-other', comment: 'Mine', content: 'Shoto lives next door.', disabled: false, constant: true, extensions: {}, key: [], order_value: 1, group_name: '' }]);
 g = await goesOut(hideout, sp.meta, { entries: written });
 assert.ok(!g.a.mutated.some(m => /^own/.test(m.id)) && !g.a.disabled.some(id => /^own/.test(id)), 'the player\'s own entries stay as they are');
+// A description after a semicolon is kept with the line; one that is too long is said to be cut.
+await front({ type: 'swaps', text: `Shoto Todoroki = Shoko; short hair, quiet\nIzuku Midoriya = Izumi; ${'green '.repeat(900)}`, everywhere: false });
+assert.equal(mine().swaps[0], 'Shoto Todoroki = Shoko; short hair, quiet');
+g = await goesOut(hideout);
+assert.ok(/As the player describes her: short hair, quiet\./.test(g.note), 'the bot reads the description');
+state = await show();
+assert.deepEqual([state.swaps.unknown.length, /^Izumi: the description is longer than 4,000 characters/.test(state.swaps.unknown[0])], [1, true], 'a description that is too long is said to be cut');
 await front({ type: 'swaps', text: 'Shoto Todoroki = Shoko', everywhere: true });
 assert.deepEqual([mine().swaps, sp.saved.swapsEverywhere], [null, ['Shoto Todoroki = Shoko']], 'in every chat');
 g = await goesOut(hideout, {}, { chatId: 'chat-8' });

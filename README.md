@@ -21,7 +21,7 @@ canon's. Where your story has left canon for good (Magne lives, Mr. Compress kee
 pages that fit it, and a gender swap makes anybody from canon a girl or a boy, with another name if you like. The OVAs, the Team-Up Missions and the School Briefs novels can be played as side stories. Other lorebooks are not touched, and
 a chat that has nothing to do with MHA gets nothing from these books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.32.3), unchanged: `lib/` holds its seven logic files
+The routing is the SillyTavern extension's own code (router 1.32.4), unchanged: `lib/` holds its seven logic files
 and one table of words as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -84,7 +84,7 @@ Everything the SillyTavern panel and slash commands did is in the tab:
 | `/mha-pin`, `/mha-unpin` | **Find a scene to pin**, then **Pin** / **Unpin** |
 | Facts box, `/mha-fact` | **Facts of this story**, one per line |
 | `/mha-changed` | The list under the facts: whom you play and what your story has changed, as the bot has noted it, with **Not right**, **Strike out** and **Restore** |
-| Gender swap field, `/mha-swap Shoto Todoroki = Shoko` | **Gender swap (one person per line)**, with **In every chat**; what your persona, your facts or the chat say of somebody is listed under it, with **Remove** and **Undo** |
+| Gender swap field, `/mha-swap Shoto Todoroki = Shoko` | **Gender swap (one person per line)**, with a description after a `;` if you like, and **In every chat**; what your persona, your facts or the chat say of somebody is listed under it, with **Remove** and **Undo** |
 | What-ifs, `/mha-whatif Magne lives` | **What-ifs**: those that hold and where each comes from, with **Remove** and **Undo**, and a menu to add one. They switch themselves on when the chat shows them; that can be turned off there |
 | `/mha-dossier Mirko` | **Send a dossier with the next reply** (asking in your message, "Show me the full dossier on Mirko", works as before) |
 | `/mha-story`, status | **Last scan**, and **Check now** to look at the chat without sending anything (during a battle it also shows the event, its step and the fronts sent) |
