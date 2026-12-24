@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.5.3. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.5.4. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 'use strict';
 // ---- lib/whatif.js ----
 const __mha_whatif = (() => {
@@ -2293,7 +2293,7 @@ function formatMenu(menu) {
         // Someone at the other end of a phone, or who appears only as a vision, hallucination or echo, is left out of
         // Cast, and then counts as merely talked about: a few lines of basic information instead of the portrait
         // that says how they speak.
-        'Cast also names anyone who takes part by phone, text, chat or radio, and anyone who appears in the scene only as a vision, hallucination, dream or echo; a short note in brackets after the name may say so, for example Cast: {names}, {name} (on the phone), {name} (hallucination).',
+        'Cast also names anyone who takes part unseen (inside a wall, behind a door, in the dark), by phone, text, chat or radio, and anyone who appears in the scene only as a vision, hallucination, dream or echo; a short note in brackets after the name may say so, for example Cast: {names}, {name} (on the phone), {name} (hallucination).',
         'Use the code of the scene below that your reply plays out. When the reply moves on to another listed scene, use that one. When it is an original scene that none of them describes, write Scene=none.',
     ];
     if (menu.current) lines.push(`Current: ${menuLine(menu.current)}`);
@@ -2846,7 +2846,7 @@ function searchTitles(index, text, limit = 8) {
     return out.sort((a, b) => b.rank - a.rank).slice(0, limit);
 }
 
-return { DEFAULT_SETTINGS, SENSITIVITY, tokenize, plainLetters, analyse, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, stripMarkup, isThere, normalizeEra, parseHud, parseSceneChoice, SIDE_FROM, SHARED_FROM, readProgress, CHANGES_LIMIT, parseChanged, parseHappened, parsePlayer, readChanges, sceneTrail, readState, buildQuery, FACTS_LIMIT, cleanFacts, formatFacts, readTracker, dayOfYear, readSkip, disclosureText, disclosureCall, MEMORY_NOTE, ELSEWHERE_NOTE, sceneIsElsewhere, scenesElsewhere, isPastPeriod, compareEras, buildIndex, storyView, rankScenes, followingEra, formatMenu, memoryScene, afterFlashback, earlierYears, select, searchTitles };
+return { DEFAULT_SETTINGS, SENSITIVITY, tokenize, plainLetters, analyse, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, stripMarkup, isThere, normalizeEra, parseHud, parseSceneChoice, SIDE_FROM, SHARED_FROM, readProgress, CHANGES_LIMIT, parseChanged, parseHappened, parsePlayer, readChanges, sceneTrail, readState, buildQuery, FACTS_LIMIT, cleanFacts, formatFacts, readTracker, dayOfYear, readSkip, ERA_CALENDAR, disclosureText, disclosureCall, MEMORY_NOTE, ELSEWHERE_NOTE, sceneIsElsewhere, scenesElsewhere, isPastPeriod, compareEras, buildIndex, storyView, rankScenes, followingEra, formatMenu, memoryScene, afterFlashback, earlierYears, select, searchTitles };
 })();
 
 // ---- lib/embedded.js ----
@@ -4583,6 +4583,56 @@ function findSceneLineMentions(index, line, here = null) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// People who take part without being in the Cast line
+// ---------------------------------------------------------------------------------------------------------------
+
+/** At most this many from one reply. */
+const HIDDEN_PEOPLE = 3;
+const RE_SECOND_PERSON = /\b(?:you|your|yours|yourself|you(?:'|’)(?:re|ve|ll|d)|ya|y(?:'|’)all)\b/i;
+/** "… bait Mimic inside the shifting concrete walls". */
+const RE_INSIDE = /^\s*(?:in\s+(?:the\s+)?(?:[\w-]+\s+){0,2}?(?:walls|ceiling|masonry|vents|ducts)\b|(?:from\s+)?(?:inside|within|hidden (?:in|inside|behind)|merged (?:in|into|with))\s+(?:the\s+|a\s+)?(?:[\w-]+\s+){0,4}?(?:walls?|ceiling|floor|masonry|concrete|stone(?:work)?|rock|building|corridor|passages?|labyrinth|shadows?|dark(?:ness)?|smoke|fog|mist|rubble|vents?|ducts?)\b)/i;
+/** Whoever is on television or called over a loudspeaker is somewhere else. */
+const RE_ON_AIR = /\b(?:broadcasts?|television|TV|news|footage|livestream)\b/i;
+
+/**
+ * People the Scene line names and somebody in the reply speaks to by name.
+ *
+ * The bot keeps Cast for those who can be seen: Mimic, roaring out of the walls of the Hassaikai's basement at the two who
+ * taunt him, was left out of it. The Scene line alone does not say that somebody is there ("reports that the League is
+ * after Bakugo"), and neither does a name in what people say. Both together nearly always do, and so does a Scene line that
+ * has the person inside the walls.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {string} text The reply, without its HUD
+ * @param {string} line The HUD's Scene line
+ * @returns {string[]}
+ */
+function findHidden(index, text, line) {
+    const named = findSceneLineMentions(index, line);
+    if (!named.length || RE_ON_AIR.test(line)) return [];
+    const quotes = String(text ?? '').replace(/<\/?font[^>]*>/gi, '').match(/["“][^"”\n]+["”]/g) ?? [];
+    const spokenTo = new Set();
+    // "Who's calling?! Maybe it's Giran! Hey, Giran!": a guess at who it is.
+    const guessed = name => quotes.some(q => new RegExp(`\\b(?:maybe|probably)\\s+(?:it(?:'|’)s\\s+)?${escapeRegex(name)}\\b|\\bit(?:'|’)s\\s+${escapeRegex(name)}\\b`, 'i').test(q));
+    for (const quote of quotes) {
+        const you = RE_SECOND_PERSON.test(quote);
+        for (const name of findMentions(index, quote, true)) {
+            const n = escapeRegex(name) + '(?:-?(?:kun|chan|san|sama|sensei|senpai))?';
+            // "Hey, Irinaka! Are you …", "Stop right there, Dabi." Not "Kurogiri?! In jail?!" or "the woman, Nana Shimura."
+            const called = new RegExp(`(?:^["“]\\W*|[.!?…]["*\\s]+|\\b(?:hey|oi|yo|come on|listen|sorry|thanks|right)\\W{1,3})${n}\\s*(?:!(?!\\?)|,|\\.{3}|…|—)`, 'i').test(quote);
+            const atEnd = new RegExp(`,\\s+${n}\\s*(?:[!.…]|\\?|["”]|—)`, 'i').test(quote);
+            if ((called || atEnd) && you && !guessed(name)) spokenTo.add(name);
+        }
+    }
+    const found = [];
+    for (const name of named) {
+        const inside = RE_INSIDE.test(String(line).slice(String(line).indexOf(name) + name.length));
+        if (!inside && ![...spokenTo].some(other => samePeople(index, other, name))) continue;
+        if (!found.some(other => samePeople(index, other, name))) found.push(name);
+    }
+    return found.slice(0, HIDDEN_PEOPLE);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // People on the phone and in messages
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -5456,6 +5506,8 @@ function selectCharacters(index, state, settings = {}) {
     // A scene tracker lists everyone physically there, where the Cast line stops at about six. They come after the
     // people above, so a limit on people per turn keeps the Cast first.
     if (cfg.trackerPresence) for (const name of state.trackerPresent ?? []) addPerson(name, 'placed in the scene by the tracker');
+    // Somebody inside the walls, in the dark or behind a door is seldom in either, though the reply is a quarrel with them.
+    if (cfg.contactsPresent) for (const name of findHidden(index, state.botText ?? '', state.beat)) addPerson(name, 'spoken to in the latest reply');
     // Creatures never go in the Cast line or the tracker, which the bot keeps for people: the High-Ends fought
     // through twenty replies in the Jaku laboratory without once being listed. One named in the latest reply, or
     // in the HUD's Scene line, is in the scene.
@@ -6100,7 +6152,7 @@ function isCharactersBook(index, entries) {
     return same >= entries.length * 0.6;
 }
 
-return { CHARACTER_DEFAULTS, normalizeName, buildCharacterIndex, characterView, dossierPagesToKeep, dossierPageExtras, findDossier, findDossierRequests, findMentions, namesSomeone, findSceneLineMentions, findContacts, splitRecord, addRecordInfo, addStartingStates, cutRecord, formatStateMenu, mergeChanges, whoIsPlayed, formatPlayer, formatChanges, whatIfsNow, selectCharacters, isCharactersBook };
+return { CHARACTER_DEFAULTS, normalizeName, buildCharacterIndex, characterView, dossierPagesToKeep, dossierPageExtras, findDossier, findDossierRequests, findMentions, namesSomeone, findSceneLineMentions, findHidden, findContacts, splitRecord, addRecordInfo, addStartingStates, cutRecord, formatStateMenu, mergeChanges, whoIsPlayed, formatPlayer, formatChanges, whatIfsNow, selectCharacters, isCharactersBook };
 })();
 
 // ---- lib/fronts.js ----
@@ -7144,9 +7196,9 @@ const WORD_TABLES = JSON.parse("{\"note\":\"Shoto Todoroki as a girl, line by li
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.32.4';
+const ROUTER_VERSION = '1.34.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.5.3';
+const PORT_VERSION = '0.5.4';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;

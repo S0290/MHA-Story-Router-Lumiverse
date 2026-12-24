@@ -29,9 +29,9 @@ import WORD_TABLES from '../lib/shoto-girl.json';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.32.4';
+const ROUTER_VERSION = '1.34.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.5.3';
+const PORT_VERSION = '0.5.4';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
