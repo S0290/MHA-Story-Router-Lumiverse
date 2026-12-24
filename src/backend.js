@@ -29,9 +29,9 @@ import WORD_TABLES from '../lib/shoto-girl.json';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.32.2';
+const ROUTER_VERSION = '1.32.3';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.5.1';
+const PORT_VERSION = '0.5.2';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -404,6 +404,19 @@ function isThisWorld(worlds, era, prefs, dossiers, messages, who) {
 /** What the player opened the chat with. */
 const firstWords = messages => messages.filter(m => m?.is_user).slice(0, 2).map(m => String(m.mes ?? '').slice(0, 6000)).join('\n');
 
+/** "I ask Aizawa if there is a Team-Up Mission for us": the one who is asked is not the one who is to go along. */
+const RE_ASKED_OF = /\b(?:ask(?:s|ed|ing)?|tell(?:s|ing)?|told|(?:say|says|said|turn|turns|turned|walk|walks|walked|go|goes|went|talk|talks) (?:up )?to|(?:look|looks|looked|nod|nods|nodded) (?:at|to))\s+(?:Mr\.?\s+|Ms\.?\s+)?[A-Z][\w'’-]*(?:[ -](?:sensei|san|kun|[A-Z][\w'’-]*))*/g;
+/**
+ * Who is to be in the side story the player asks for: those named in that sentence, and the character the player plays.
+ * @returns {{names: string[], weight: number}[]} Each with all of their names
+ */
+function sideCompany(people, text, kin, played) {
+    if (!people?.byName) return [];
+    const withNames = (name, weight) => ({ names: [...new Set([name, ...(people.byName.get(normalizeName(name)) ?? []).flatMap(e => e.names)])], weight });
+    const asked = String(text ?? '').split(/(?<=[.!?])\s+|\n+/).filter(s => kin.some(k => s.toLowerCase().includes(k))).join('\n').replace(RE_ASKED_OF, ' ');
+    return [...findMentions(people, asked).map(n => withNames(n, 2)), ...(played?.name ? [withNames(played.name, 1)] : [])];
+}
+
 /**
  * Who is of the other sex in this chat, or goes by another name (index.js's whoIsRecast, see lib/recast.js).
  * @returns {{swaps: object[], names: ((text: string) => string)|null, say: (text: string, owner?: string) => string}} `names`
@@ -486,7 +499,8 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
             const index = books.get(id)?.story;
             if (!index) continue;
             const progress = cfg.sceneMenu ? readProgress(chat, era) : null;
-            const result = select(storyView(index, on), state, cfg, { ...prefs, active: [...on], progress });
+            const companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whoIsPlayed(people, changes?.players, me, routed.setup) : null);
+            const result = select(storyView(index, on), state, cfg, { ...prefs, active: [...on], progress, companyFor });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id: sceneId, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;

@@ -20,7 +20,7 @@ const chatDir = path.join(root, 'chats', process.env.ST_CHAT_FOLDER ?? 'My Hero 
 const recentChats = count => fs.readdirSync(chatDir).filter(f => f.endsWith('.jsonl')).map(f => ({ f, t: fs.statSync(path.join(chatDir, f)).mtimeMs, n: fs.readFileSync(path.join(chatDir, f), 'utf8').split('\n').length })).filter(x => x.n > 30).sort((a, b) => b.t - a.t).slice(0, count).map(x => x.f);
 const extDir = process.env.EXT_DIR ?? path.join(root, 'extensions/MHA-Story-Router');
 const names = { story: 'mha_3_story_progression_slim', characters: 'mha_1_characters_progression_slim', world: 'mha_2_world_progression_tiered' };
-const books = Object.fromEntries(Object.values(names).map(n => [n, JSON.parse(fs.readFileSync(path.join(root, 'worlds', `${n}.json`), 'utf8'))]));
+const books = Object.fromEntries(Object.values(names).map(n => [n, JSON.parse(fs.readFileSync(path.join(process.env.WORLDS_DIR ?? path.join(root, 'worlds'), `${n}.json`), 'utf8'))]));
 const saved = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')).extension_settings.mha_story_router;
 const chatFiles = process.env.WRITTEN ? [] : process.env.CHATS ? process.env.CHATS.split('|') : recentChats(6);
 

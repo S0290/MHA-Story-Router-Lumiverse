@@ -21,7 +21,7 @@ canon's. Where your story has left canon for good (Magne lives, Mr. Compress kee
 pages that fit it, and a gender swap makes anybody from canon a girl or a boy, with another name if you like. The OVAs, the Team-Up Missions and the School Briefs novels can be played as side stories. Other lorebooks are not touched, and
 a chat that has nothing to do with MHA gets nothing from these books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.32.2), unchanged: `lib/` holds its seven logic files
+The routing is the SillyTavern extension's own code (router 1.32.3), unchanged: `lib/` holds its seven logic files
 and one table of words as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
