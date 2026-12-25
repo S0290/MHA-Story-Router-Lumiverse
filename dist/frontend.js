@@ -183,7 +183,7 @@ export function setup(ctx) {
     root.append(found, pins);
 
     root.appendChild(el('label', { for: 'mha-facts', title: 'Where this story differs from canon, one fact per line: who is alive, who knows what, what your character is. These lines are sent with every reply as your continuity decisions, which the card ranks above any lorebook entry. They are kept with this chat only.' }, 'Facts of this story (one per line)'));
-    const facts = el('textarea', { id: 'mha-facts', rows: '4', placeholder: 'Twice is alive.\nBethoven is a lieutenant of the Black Regiment.' });
+    const facts = el('textarea', { id: 'mha-facts', rows: '4', placeholder: 'Twice is alive.\nRen Aoki is a lieutenant of the Black Regiment.' });
     facts.addEventListener('change', () => send({ type: 'facts', text: facts.value }));
     root.appendChild(facts);
     const factsNote = el('small', { class: 'mha-hint', style: 'margin-left:0' });

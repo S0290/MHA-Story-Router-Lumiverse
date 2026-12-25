@@ -136,8 +136,8 @@ assert.equal(sp.meta.mha_story_router.eraOverride, 'MHA-09');
 out = await front({ type: 'era', value: '' });
 assert.equal(sp.meta.mha_story_router.eraOverride, '');
 
-out = await front({ type: 'facts', text: 'Twice is alive.\n\n  Bethoven is a lieutenant.  ' });
-assert.deepEqual(sp.meta.mha_story_router.facts, ['Twice is alive.', 'Bethoven is a lieutenant.']);
+out = await front({ type: 'facts', text: 'Twice is alive.\n\n  Ren Aoki is a lieutenant.  ' });
+assert.deepEqual(sp.meta.mha_story_router.facts, ['Twice is alive.', 'Ren Aoki is a lieutenant.']);
 state = out.find(p => p.type === 'state');
 assert.match(state.factsNote, /2 facts/);
 answer = await sp.wi(ctxFor(chat, sp.meta));
