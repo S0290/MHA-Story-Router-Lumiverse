@@ -24,16 +24,26 @@ a boy, with another name if you like. The OVAs, the Team-Up Missions and the Sch
 side stories. Other lorebooks are not touched, and a chat that has nothing to do with MHA gets nothing from these
 books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.44.1), unchanged: `lib/` holds its eight logic files
-and two tables of words as they are. Only the connection to the app is new. How the routing works is explained in the
+The routing is the SillyTavern extension's own code (router 1.45.0), unchanged: `lib/` holds its logic files
+and tables as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
-The SillyTavern extension's Hero notebook and what lives in it (diary and recap, quick start, hero license, newspaper,
-the bar above the chat, pictures) are not part of this port, because Lumiverse has no such window.
+Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, see [below](#the-hero-notebook).
 
 **This is a test version.** It has been checked against the SillyTavern extension on recorded chats and written scenes
 (same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
-[below](#differences-from-sillytavern)), but not yet inside a running Lumiverse.
+[below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
+extension interface, button by button.
+
+## What is new in 0.7.0
+
+- **The Hero notebook**, as in SillyTavern: a comic-style window with seven pages (Now, Story, Map, Characters, Diary, News,
+  Settings). Open it with **Open the Hero notebook** in the MHA tab, or with **Hero notebook** in the menu of the message box.
+- **The map of Japan.** It shows the country in the period your story is in: what stands, what is in ruins, where the
+  fighting is and where you are.
+- **Pictures** of people, places and episodes, from the picture pack that is shared beside the extension.
+- **The story so far.** If you want, the bot gets a recap from the diary with every reply, and a long chat can go on in a new one.
+- **Two new permissions**, `chat_mutation` and `images`. Without them the rest works as before.
 
 ## What is new in 0.6.1
 
@@ -92,7 +102,7 @@ With older books everything else works as before.
    - **From the zip:** unzip it so that `spindle.json` ends up at
      `<Lumiverse folder>/data/extensions/mha_story_router/spindle.json`, then use **Import local** in the extension
      manager.
-2. **Permissions.** Allow the five it asks for:
+2. **Permissions.** Allow the seven it asks for:
    - `generation` — to see the lorebook entries just before each reply and pick from them;
    - `interceptor` — to add the scene menu, the state menu, the other fronts of a battle and your facts to the
      prompt;
@@ -104,6 +114,12 @@ With older books everything else works as before.
    - `personas` — to read the name and the description of the persona you are using. Lumiverse's permission covers
      changing personas too; the extension only reads. Without it the bot asks whom you play even when your persona says
      so, and chats that have nothing to do with MHA get the books' always-on pages as before 0.4.0.
+   - `chat_mutation` — for the notebook: to read the chat as it is right now, older and hidden messages included. It
+     writes in one case only, when you press **Go on here** in a new chat: then it copies the last messages of your old
+     chat there, hides the new chat's greeting and leaves the old chat as it is. Without it the diary goes by the messages
+     the last reply was sent with.
+   - `images` — for the notebook: to keep the pictures you add with your Lumiverse images, to show them and to remove
+     them again. It lists your images to find its own (their names begin with `MHA-`) and does not touch the others.
 
    The character's description is read through Lumiverse's own macros (`{{description}}` and so on), which need no
    permission. Both are used to see whom you play and whether the chat is an MHA story, and go nowhere.
@@ -133,6 +149,29 @@ chat** ticked, the lines of the gender swap are kept with your settings and coun
 How the two work is explained in the SillyTavern extension's README under
 [What-ifs](https://github.com/S0290/MHA-Story-Router#what-ifs) and
 [Gender swap](https://github.com/S0290/MHA-Story-Router#gender-swap).
+
+## The Hero notebook
+
+| Page | What is on it |
+| --- | --- |
+| **Now** | Where you are, who is in the scene, what goes on elsewhere, what the last reply got from the books. In a new chat the quick start is here, which writes the first message for you |
+| **Story** | The periods, the scenes of the current one with **Pin**, your facts, and what your story has changed |
+| **Map** | Japan in the period of your story, or in another one. Press a pin to read what the place is like. You can set a place or the whole country to what it is in your story. This is for you only: nothing of the map goes to the bot, so it costs no tokens |
+| **Characters** | Your hero license, gender swaps, what-ifs, dossiers |
+| **Diary** | What has happened, chapter by chapter, with a search, people, stars and numbers; **Keep the story** saves it as a file |
+| **News** | A newspaper of your story's days |
+| **Settings** | Everything from the tab's settings, the look, the pictures |
+
+The first time after Lumiverse is opened, the notebook takes a few seconds, because about 10 MB of the books travel to
+the page. After that it opens at once.
+
+**Pictures.** On the Settings page press **Add picture pack** and choose the ZIP as it is. The pictures are kept with your
+Lumiverse images (about 1,900 of them, 94 MB). Single pictures of your own can be added too; the page says how to name them.
+
+**Continue in a new chat.** Extensions cannot open a chat in Lumiverse, so it takes one step more than in SillyTavern: press
+**Continue in a new chat** on the page Diary, open a new chat with the same bot, open the notebook there and press **Go on here**.
+
+**What is not there:** the bar above the chat, because Lumiverse has no place for it. What it says is on the page Now.
 
 ## Differences from SillyTavern
 
@@ -171,6 +210,9 @@ books are the Lumiverse edition help too.
 node tools/bundle.mjs
 ```
 
+`tools/desk.mjs` takes the notebook out of the SillyTavern extension (`node --expose-internals tools/desk.mjs <its folder>`): it
+copies the modules and cuts the notebook's share out of its `index.js` into `lib/desk.js`.
+
 `tools/lumiverse-books.mjs` makes the Lumiverse edition of a book from the SillyTavern file:
 
 ```
@@ -183,4 +225,5 @@ its requests (`flows.mjs`); both need a SillyTavern folder with the books, the e
 
 ## License
 
-MIT, as the SillyTavern extension.
+MIT, as the SillyTavern extension. The fonts Bangers and Font Awesome Free have licenses of their own, see
+[assets/FONTS.txt](assets/FONTS.txt).

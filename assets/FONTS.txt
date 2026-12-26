@@ -1,0 +1,10 @@
+The notebook brings two fonts along.
+
+Bangers-Regular.ttf
+  Copyright 2010 The Bangers Project Authors (https://github.com/googlefonts/bangers)
+  SIL Open Font License 1.1, see Bangers-OFL.txt.
+
+fa-solid-900.woff2 (Font Awesome Free 6, the solid icons)
+  Copyright (c) Fonticons, Inc. (https://fontawesome.com)
+  The font: SIL Open Font License 1.1 (the text is the same as in Bangers-OFL.txt). The icons: CC BY 4.0.
+  See https://fontawesome.com/license/free

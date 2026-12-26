@@ -20,24 +20,34 @@
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from '../lib/core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, namesSomeone, normalizeName, addRecordInfo, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from '../lib/characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from '../lib/world.js';
-import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, spanOf } from '../lib/fronts.js';
+import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, eventStates, spanOf } from '../lib/fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from '../lib/embedded.js';
 import { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, allowed, applyEdits, withoutGone } from '../lib/whatif.js';
 import { LOOKS_MAX, canonNames, formatSwaps, pageOwners, parseSwaps, peopleTable, personOf, recastText, renameIn, swapsNow } from '../lib/recast.js';
 // What was worked out line by line for people whose pages are often read in the other sex (see recastText in lib/recast.js).
 import WORD_TABLES from '../lib/shoto-girl.json';
+// The Hero notebook: the story so far, the names of the periods, and how its data travels to the window.
+import { RECAP_MAX, RECAP_SIZES, ownRecap, readDiary, recapNote, recapPart, recapText } from '../lib/diary.js';
+import { cleanStars, starred } from '../lib/chronicle.js';
+import { NOTEBOOK_DEFAULTS } from '../lib/looks.js';
+import { PERIODS } from '../lib/periods.js';
+import { pack } from '../lib/wire.js';
+// Its maps, its fonts and its newspaper (assets/), written into the script by tools/bundle.mjs.
+import ASSETS from '../assets/all.json';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.44.1';
+const ROUTER_VERSION = '1.45.0';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.6.1';
+const PORT_VERSION = '0.7.0';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
 const SITUATION_ERA = 'WORLD';
 const SITUATION_MIN_SCORE = 35;
-const ALL_DEFAULTS = Object.freeze({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS, ...FRONTS_DEFAULTS, ...WHATIF_DEFAULTS,
+const ALL_DEFAULTS = Object.freeze({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS, ...FRONTS_DEFAULTS, ...WHATIF_DEFAULTS, ...NOTEBOOK_DEFAULTS,
+    // Lumiverse has no place for a bar above the chat.
+    sceneBar: false,
     // The lines of the "Gender swap" field that count in every chat that has none of its own.
     swapsEverywhere: Object.freeze([]),
 });
@@ -54,6 +64,7 @@ const SETTING_RULES = {
     leadOnMatch: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', otherFronts: 'bool', disclosures: 'bool',
     trackerPresence: 'bool', creaturesPresent: 'bool', contactsPresent: 'bool', notify: 'bool', routeCharacters: 'bool', mentionEntries: 'bool',
     mentionCards: 'bool', stateMenu: 'bool', menuNeedFirst: 'bool', standInStates: 'bool', bookStarts: 'bool',
+    placePictures: 'bool', episodePictures: 'bool', notebookLook: ['auto', 'day', 'night', 'vigilante', 'villain'],
     storyChanges: 'bool', playerCharacter: 'bool', autoWhatIfs: 'bool',
     backstory: 'bool', mannerWhenThin: 'bool', namedCountsAsPresent: 'bool', routeWorld: 'bool', ownOrganisation: 'bool',
     hideLater: 'bool',
@@ -121,6 +132,8 @@ function setSetting(cfg, key, value) {
 function prefsFrom(metadata) {
     const saved = metadata?.[MODULE] ?? {};
     return {
+        // What only the notebook uses (diary, map, newspaper, license) is kept as it stands: lib/desk.js looks it through.
+        ...(saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}),
         eraOverride: typeof saved.eraOverride === 'string' ? saved.eraOverride : '',
         pins: Array.isArray(saved.pins) ? saved.pins : [],
         branches: Array.isArray(saved.branches) ? saved.branches : [],
@@ -568,6 +581,8 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
     // on a front is read from the Cast line (and a scene tracker) only: someone the reply merely mentions is not.
     const fronts = trail && cfg.otherFronts ? frontsNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null;
     if (fronts?.text) fronts.text = recast.say(fronts.text);
+    // How far each part of those events has come, for the map.
+    const events = trail ? eventStates(timetables, trail, era, cfg, on) : null;
     // The note on who is of the other sex goes into detail for people who are in the scene or spoken of.
     const about = new Set(cast?.around ?? []), lately = `${state.userText ?? ''}\n${state.botText ?? ''}`;
     const isHere = s => s.names.some(n => about.has(normalizeName(n)) || lately.includes(n));
@@ -577,6 +592,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
         at: Date.now(),
         ms: now() - started,
         fronts,
+        events,
         earlier,
         // The period a flashback has just been left for, which the bot's own last replies do not carry.
         backTo: backNow && era ? era : null,
@@ -596,7 +612,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
         swaps: recast.swaps,
         swapNote: formatSwaps(recast.swaps, isHere, era),
         player: cast?.player ? { ...cast.player, note: cast.playerText } : null,
-        state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast },
+        state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast, time: state.time, affiliation: state.affiliation },
         duplicateBooks: worlds.story.length > 1 || worlds.characters.length > 1 || worlds.world.length > 1,
     };
 }
@@ -1441,6 +1457,319 @@ async function onFrontend(payload, userId) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The Hero notebook (src/window.js): what it asks for, and what it changes
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What only choosing scenes needs is left out of the story's index: the notebook searches titles and lists periods. */
+const STORY_LEFT_OUT = new Set(['tf', 'sig', 'sigSum', 'sigNames', 'anchors', 'anchorSum', 'titleTerms', 'df', 'cues', 'text']);
+/** An answer goes out in pieces of this many characters. */
+const PIECE = 256 * 1024;
+const PICTURE_NAME = /^MHA-(?:Portraits|Places|Episodes)~[^\\/:*?"<>|]{1,200}\.(?:png|jpe?g|webp|gif|avif)$/i;
+const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif' };
+const PICTURE_MOST = 12 * 1024 * 1024;
+
+/** Whether a permission is there; a Lumiverse that does not say is asked by trying. */
+const allowedTo = name => { try { return spindle.permissions?.has?.(name) !== false; } catch { return true; } };
+/** An extension installed by the owner acts for everyone, and has to say for whom it asks. */
+const forUser = userId => (userOf(userId) ? { userId: userOf(userId) } : {});
+
+/** The chat as it stands, or null when it cannot be read: then the messages of the last reply have to do. */
+async function wholeChat(chatId) {
+    if (!allowedTo('chat_mutation') || !spindle.chat?.getMessages) return null;
+    try {
+        const list = await spindle.chat.getMessages(chatId, { light: true, includeExtra: false });
+        // Without knowing "light" an older Lumiverse sends everything; the pages of a first message are kept either way.
+        return list.map(m => ({ id: m.id, mes: String(m.content ?? ''), is_user: m.role === 'user', is_system: !!(m.hidden ?? m.extra?.hidden) || m.role === 'system', ...(m.name ? { name: String(m.name) } : {}), ...(Number.isInteger(m.swipe_id) ? { swipe_id: m.swipe_id } : {}) }));
+    } catch (error) {
+        log.info(`the chat could not be read (${error?.message ?? error})`);
+        return null;
+    }
+}
+
+/** Every version of the first message: the quick start looks for the bot's command and its empty greeting there. */
+async function firstPages(chatId) {
+    try {
+        const [first] = await spindle.chat.getMessages(chatId, { limit: 1, offset: 0, includeExtra: false });
+        return Array.isArray(first?.swipes) ? first.swipes.map(x => String(x ?? '')) : [];
+    } catch {
+        return [];
+    }
+}
+
+/** Works the decision out anew from the chat as it stands. A chat not seen yet goes through a dry run, which asks no model. */
+async function lookAgain(userId, chatId) {
+    const state = chatState(chatId);
+    if (state.worlds) {
+        const whole = await wholeChat(chatId);
+        if (whole) state.messages = whole.filter(m => !m.is_system).map(m => ({ mes: m.mes, is_user: m.is_user }));
+        if (state.messages) {
+            await route(chatId, userId, state.worlds, state.messages, null, state.who);
+            return;
+        }
+    }
+    await spindle.generate.dryRun({ chatId }, userId);
+}
+
+const deskBook = (state, userId, kind) => {
+    const seen = books.get(state?.worlds?.[kind]?.[0]);
+    return seen?.kind === kind ? seen : booksOf(userId).find(b => b.kind === kind) ?? null;
+};
+/** Which books the notebook would get, and in which version. */
+const versionOf = new WeakMap();
+let versions = 0;
+const deskBooks = (state, userId) => ['story', 'characters', 'world'].map(kind => {
+    const book = deskBook(state, userId, kind);
+    if (book && !versionOf.has(book)) versionOf.set(book, ++versions);
+    return book ? versionOf.get(book) : 0;
+}).join('.');
+
+function deskBookData(state, userId, kind) {
+    const book = deskBook(state, userId, kind === 'wording' ? 'world' : kind);
+    if (!book) return null;
+    if (kind === 'story') return pack(book.story, name => STORY_LEFT_OUT.has(name));
+    if (kind === 'characters') return pack(Object.assign(charactersFactsFromEntries(book.entries), { dossierKeepsPage: dossierPagesToKeep(book.entries), dossierPageExtras: dossierPageExtras(book.entries) }));
+    if (kind === 'world') return pack(worldFactsFromEntries(book.entries));
+    return pack((book.places?.docs ?? []).map(d => ({ uid: d.uid, name: d.name, body: d.body })));
+}
+
+/** Everything small the notebook shows, at once. */
+async function deskState(userId, chatId) {
+    const cfg = await settingsFor(userId), state = chatId ? chatState(chatId) : null;
+    if (chatId && !state.prefs) state.prefs = await readPrefs(chatId, userId).catch(() => null) ?? prefsFrom(null);
+    const prefs = state?.prefs ?? prefsFrom(null), who = state?.who;
+    let persona = { name: who?.name ?? '', text: who?.text ?? '' };
+    if (!persona.name) {
+        const active = await Promise.resolve(spindle.personas?.getActive?.(userOf(userId))).catch(() => null);
+        if (active?.name) persona = { name: String(active.name), text: String(active.description ?? '') };
+    }
+    for (const id of ['story', 'characters', 'world'].flatMap(k => state?.worlds?.[k] ?? [])) await nameOf(id);
+    const factsNote = formatFacts(prefs.facts);
+    return {
+        chatId: chatId ?? null, settings: cfg, prefs, persona, busy: !!state?.busy,
+        can: { messages: allowedTo('chat_mutation'), images: allowedTo('images') && !!spindle.images },
+        factsNote: prefs.facts.length ? `${prefs.facts.length} ${prefs.facts.length === 1 ? 'fact' : 'facts'}, about ${Math.round(factsNote.length / 4)} tokens with every reply.` : 'Nothing is sent while this is empty.',
+        dossiers: state?.dossierAsk ?? [], books: deskBooks(state, userId), carry: await carryOf(userId),
+        decision: state?.decision ? pack(state.decision, name => name === 'ownLore') : null,
+        statusHtml: chatId ? statusHtml(state, cfg) : '<div>Open a chat to see what the router picks.</div>',
+    };
+}
+
+/**
+ * A story that goes on in a new chat. An extension cannot open one, so the player does: the notebook of the old chat
+ * notes what to take along, and the notebook of a chat nobody has written in yet offers to go on from there.
+ */
+const carries = new Map();
+async function carryOf(userId) {
+    const who = userOf(userId) ?? '';
+    if (!carries.has(who)) carries.set(who, await spindle.userStorage.getJson('carry.json', { fallback: null, ...forUser(userId) }).catch(() => null));
+    return carries.get(who);
+}
+async function noteCarry(userId, carry) {
+    carries.set(userOf(userId) ?? '', carry);
+    await spindle.userStorage.setJson('carry.json', carry, forUser(userId)).catch(error => log.warn(`could not note the story to go on with (${error?.message ?? error})`));
+}
+const NO_CHAT = 'This needs the permission "chat_mutation" (reading and writing messages). Allow it for this extension in Lumiverse, then try again.';
+
+async function goOnHere(userId, chatId) {
+    const carry = await carryOf(userId);
+    if (!carry) throw new Error('There is no story to go on with.');
+    const [old, here, from] = [await wholeChat(carry.chatId), await wholeChat(chatId), await spindle.chats.get(carry.chatId, userOf(userId))];
+    if (!old || !here) throw new Error(NO_CHAT);
+    if (!from || !old.length) throw new Error('The old chat is not there any more.');
+    if (carry.chatId === chatId || here.some(m => m.is_user)) throw new Error('Open a new chat first: this one has begun already.');
+    const prefs = prefsFrom(from.metadata), own = prefs.diary ?? {}, seen = old.filter(m => !m.is_system), kept = seen.slice(-carry.keep), first = old.indexOf(kept[0]);
+    const { moments } = readDiary(old), index = books.get(chatState(chatId).worlds?.story?.[0])?.story ?? storyIndexOf(null, userId);
+    // What stands in the messages that come along need not be told again.
+    const before = moments.filter(m => m.at < first), how = { size: carry.recap, upTo: Math.max(0, Math.round(Number(own.upTo)) || 0), name: era => PERIODS[era] ?? index?.eras.get(era)?.overview?.title ?? era ?? '', stars: starred(moments, cleanStars(own.stars)) };
+    const written = String(own.text ?? '').trim(), text = !Object.hasOwn(RECAP_SIZES, carry.recap) ? '' : written ? ownRecap(written, before, how) : recapText(before, how);
+    const part = Math.max(1, Math.round(Number(own.part)) || 1) + 1;
+    await savePrefs(chatId, userId, () => prefsFrom({ [MODULE]: { ...prefs, opener: [], diary: { recap: carry.recap, text: text.slice(0, RECAP_MAX), upTo: 0, part, stars: [] } } }));
+    // The new chat's own greeting is not part of this story.
+    await Promise.resolve(spindle.chat.setMessagesHidden?.(chatId, here.map(m => m.id), true)).catch(error => log.info(`the greeting could not be hidden (${error?.message ?? error})`));
+    for (const m of kept) await spindle.chat.appendMessage(chatId, { role: m.is_user ? 'user' : 'assistant', content: m.mes });
+    await noteCarry(userId, null);
+    return `This is part ${part}. The last ${kept.length} messages have come along, and the old chat is as it was.`;
+}
+
+const plainObject = x => !!x && typeof x === 'object' && !Array.isArray(x);
+const bytesOf = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+
+async function listPictures(userId) {
+    const out = [];
+    if (!allowedTo('images') || !spindle.images) return out;
+    for (let offset = 0; ; offset += 200) {
+        const page = await spindle.images.list({ onlyOwned: true, specificity: 'full', limit: 200, offset, ...forUser(userId) });
+        for (const p of page.data ?? []) if (PICTURE_NAME.test(p.original_filename ?? '')) out.push({ id: p.id, name: p.original_filename, url: p.url });
+        if (!page.data?.length || offset + 200 >= (page.total ?? 0)) return out;
+    }
+}
+/** The ids behind the names, per user: a picture saved under a name that is taken replaces the one there. */
+const pictureIds = new Map();
+async function idsFor(userId, anew = false) {
+    const who = userOf(userId) ?? '';
+    if (anew || !pictureIds.has(who)) {
+        const map = new Map();
+        for (const p of await listPictures(userId)) map.set(p.name, [...(map.get(p.name) ?? []), p.id]);
+        pictureIds.set(who, map);
+    }
+    return pictureIds.get(who);
+}
+const NO_PICTURES = 'Pictures need the permission "images". Allow it for this extension in Lumiverse, then try again.';
+
+/** One request of the notebook. What is returned goes back to it. */
+async function onDesk({ want, ...ask }, userId) {
+    const open = await activeChatId(userId), chatId = ask.chatId || open;
+    switch (want) {
+        case 'open': {
+            await prepare(userOf(userId));
+            // Seen for the first time, or not by the version of the books now in use: the notebook has nothing to show yet.
+            // After a reply, what fits the moment it has led to.
+            if (open && (ask.anew || !chatState(open).decision)) await lookAgain(userId, open).catch(error => log.info(`this chat could not be looked at yet (${error?.message ?? error})`));
+            return deskState(userId, open);
+        }
+        case 'rescan': {
+            if (!open) return deskState(userId, null);
+            const state = chatState(open);
+            if (Array.isArray(ask.dossiers)) state.dossierAsk = [...new Set(ask.dossiers.map(String))].slice(0, 20);
+            await lookAgain(userId, open);
+            setTimeout(() => { showIfOpen(userId, open).catch(() => {}); }, 0);
+            return deskState(userId, open);
+        }
+        case 'chat': {
+            const whole = open ? await wholeChat(open) : null, state = open ? chatState(open) : null;
+            if (whole?.[0] && !whole[0].is_user && whole.length < 3) whole[0].swipes = await firstPages(open);
+            return { chatId: open, messages: whole ?? (state?.messages ?? []).map((m, i) => ({ id: `seen-${i}`, ...m, is_system: false })), card: whole && whole.length > 2 ? '' : state?.who?.card ?? '' };
+        }
+        case 'book':
+            return deskBookData(open ? chatState(open) : null, userId, String(ask.kind));
+        case 'prefs': {
+            if (!chatId || !plainObject(ask.changes)) throw new Error('Open a chat first.');
+            const state = chatState(chatId);
+            state.prefs ??= await readPrefs(chatId, userId);
+            // "asked" is counted here, reply by reply; the notebook only passes on what it was shown.
+            const { asked, ...changes } = ask.changes;
+            await savePrefs(chatId, userId, before => prefsFrom({ [MODULE]: { ...before, ...changes } }));
+            if (chatId === open) {
+                await lookAgain(userId, open);
+                setTimeout(() => { showIfOpen(userId, open).catch(() => {}); }, 0);
+            }
+            return deskState(userId, open);
+        }
+        case 'settings': {
+            const cfg = await settingsFor(userId);
+            for (const [key, value] of Object.entries(plainObject(ask.changes) ? ask.changes : {})) {
+                if (key === 'swapsEverywhere' && Array.isArray(value)) cfg.swapsEverywhere = value.map(l => String(l).trim()).filter(Boolean).slice(0, 40);
+                else setSetting(cfg, key, value);
+            }
+            await saveSettings(userId, cfg);
+            if (open && chatState(open).worlds) await lookAgain(userId, open);
+            setTimeout(() => { sendState(userId, open).catch(() => {}); }, 0);
+            return deskState(userId, open);
+        }
+        case 'greeting': {
+            // The bot's empty greeting instead of the pages of its manual, before anybody has written.
+            if (!open || !Number.isInteger(ask.page)) return null;
+            const [first, second] = await spindle.chat.getMessages(open, { limit: 2, offset: 0, light: true, includeExtra: false });
+            if (first && first.role !== 'user' && !second && ask.page >= 0 && ask.page < (first.swipes?.length ?? 0)) await spindle.chat.updateMessage(open, first.id, { swipe_id: ask.page });
+            return null;
+        }
+        case 'carry': {
+            if (ask.drop) { await noteCarry(userId, null); return null; }
+            const whole = open ? await wholeChat(open) : null, keep = Math.min(400, Math.max(2, Math.round(Number(ask.keep)) || 20));
+            if (!open) throw new Error('No chat is open.');
+            if (!whole) throw new Error(NO_CHAT);
+            if (whole.length <= keep) throw new Error('This chat is shorter than what you want to keep whole.');
+            const chat = await spindle.chats.get(open, userOf(userId));
+            await noteCarry(userId, { chatId: open, name: String(chat?.name ?? '').slice(0, 120), keep, recap: Object.hasOwn(RECAP_SIZES, ask.recap) ? ask.recap : '' });
+            return null;
+        }
+        case 'carry-on':
+            if (!open) throw new Error('No chat is open.');
+            return goOnHere(userId, open);
+        case 'asset':
+            if (!Object.hasOwn(ASSETS, String(ask.name))) throw new Error(`There is no ${ask.name}.`);
+            return ASSETS[ask.name];
+        case 'pictures': {
+            const list = await listPictures(userId), map = new Map();
+            for (const p of list) map.set(p.name, [...(map.get(p.name) ?? []), p.id]);
+            pictureIds.set(userOf(userId) ?? '', map);
+            return list.map(({ name, url }) => ({ name, url }));
+        }
+        case 'save': {
+            if (!allowedTo('images') || !spindle.images) throw new Error(NO_PICTURES);
+            const name = String(ask.name), type = PICTURE_TYPES[name.split('.').pop().toLowerCase()];
+            if (!PICTURE_NAME.test(name) || !type || typeof ask.data !== 'string' || ask.data.length > PICTURE_MOST) throw new Error('This picture cannot be saved.');
+            const ids = await idsFor(userId), [saved] = await spindle.images.uploadMany([{ data: bytesOf(ask.data), filename: name, mime_type: type, skip_thumbnail_processing: true }], forUser(userId));
+            if (!saved?.id) throw new Error(saved?.error ?? 'The picture was not saved.');
+            const old = ids.get(name) ?? [];
+            ids.set(name, [saved.id]);
+            if (old.length) await spindle.images.deleteMany(old, forUser(userId));
+            return null;
+        }
+        case 'remove': {
+            if (!allowedTo('images') || !spindle.images) throw new Error(NO_PICTURES);
+            const ids = await idsFor(userId, true), old = PICTURE_NAME.test(String(ask.name)) ? ids.get(String(ask.name)) ?? [] : [];
+            if (old.length) await spindle.images.deleteMany(old, forUser(userId));
+            ids.delete(String(ask.name));
+            return null;
+        }
+        case 'toast':
+            spindle.toast?.info?.(String(ask.text).slice(0, 600), { title: String(ask.title ?? '').slice(0, 80), duration: 6000, ...forUser(userId) });
+            return null;
+        default:
+            throw new Error(`The notebook asked for something unknown (${want}).`);
+    }
+}
+/** What changes something waits its turn; the rest is answered at once. */
+const IN_TURN = new Set(['open', 'rescan', 'prefs', 'settings', 'greeting', 'carry', 'carry-on']);
+
+async function answerDesk(payload, userId) {
+    const { type: _type, id, ...ask } = payload;
+    try {
+        const text = JSON.stringify(await onDesk(ask, userId) ?? null), of = Math.max(1, Math.ceil(text.length / PIECE));
+        for (let at = 0; at < of; at++) {
+            spindle.sendToFrontend({ type: 'desk-answer', id, at, of, text: text.slice(at * PIECE, (at + 1) * PIECE) }, userId);
+            if (at % 8 === 7) await pause();
+        }
+    } catch (error) {
+        const said = String(error?.message ?? error);
+        log.warn(`the notebook asked for "${ask.want}": ${said}`);
+        spindle.sendToFrontend({ type: 'desk-answer', id, error: /^PERMISSION_DENIED:?\s*images/.test(said) ? NO_PICTURES : said }, userId);
+    }
+}
+
+/** Tells an open notebook that the chat has moved on, once for everything that happens together. */
+const deskCalls = new Map(), deskEnded = new Set();
+function deskChanged(userId, chatId, busy, ended = false) {
+    const who = userOf(userId) ?? '';
+    if (ended) deskEnded.add(who);
+    if (chatId && busy !== undefined) chatState(chatId).busy = busy;
+    clearTimeout(deskCalls.get(who));
+    deskCalls.set(who, setTimeout(() => { deskCalls.delete(who); spindle.sendToFrontend({ type: 'desk-changed', chatId: chatId ?? null, busy: !!(chatId && chats.get(chatId)?.busy), ended: deskEnded.delete(who) }, userOf(userId)); }, 250));
+}
+
+/** "The story so far" (lib/diary.js), as the player has set it on the notebook's diary page. */
+const recaps = new WeakMap();
+function recapFor(state) {
+    const own = state.prefs?.diary, size = own?.recap;
+    if (!size || !Object.hasOwn(RECAP_SIZES, size)) return '';
+    const messages = state.whole ?? state.messages ?? [], mark = JSON.stringify([size, own.text, own.upTo, own.stars]), known = recaps.get(messages);
+    if (known?.mark === mark) return known.text;
+    const { moments } = readDiary(messages), part = recapPart(moments), index = books.get(state.worlds?.story?.[0])?.story;
+    const how = { size, upTo: Math.max(0, Math.round(Number(own.upTo)) || 0), name: era => PERIODS[era] ?? index?.eras.get(era)?.overview?.title ?? era ?? '', stars: starred(moments, cleanStars(own.stars)) };
+    const written = String(own.text ?? '').slice(0, RECAP_MAX), text = recapNote(written.trim() ? ownRecap(written, part, how) : recapText(part, how));
+    recaps.set(messages, { mark, text });
+    return text;
+}
+/** It is old news and goes before the chat itself. */
+function recapIndex(messages) {
+    const at = messages.findIndex(m => m && m.__isChatHistory);
+    if (at >= 0) return at;
+    const first = messages.findIndex(m => m && m.role !== 'system');
+    return first < 0 ? messages.length : first;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Hooks
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -1467,7 +1796,10 @@ async function onWorldInfo(ctx) {
         const state = chatState(ctx.chatId);
         if (Date.now() - (state.savedAt ?? 0) > SAVED_JUST_NOW_MS) state.prefs = prefsFrom(ctx.chatMetadata ?? {});
         state.prefs ??= prefsFrom(ctx.chatMetadata ?? {});
-        const { answer } = await route(ctx.chatId, ctx.userId, worlds, messages, null, await whoIsHere(ctx));
+        // The story so far is made from the whole chat, hidden messages included.
+        const [who, whole] = await Promise.all([whoIsHere(ctx), state.prefs.diary?.recap ? wholeChat(ctx.chatId) : null]);
+        state.whole = whole;
+        const { answer } = await route(ctx.chatId, ctx.userId, worlds, messages, null, who);
         setTimeout(() => { showIfOpen(ctx.userId, ctx.chatId).catch(() => {}); }, 0);
         return { disabled: answer.disabled, forced: answer.forced, mutated: answer.mutated };
     } catch (error) {
@@ -1529,10 +1861,21 @@ async function onPrompt(messages, context) {
                     .catch(error => log.warn(`could not count a question to the bot (${error?.message ?? error})`));
             }, 0);
         }
-        if (!state.note) return messages;
-        const at = noteIndex(messages, Math.max(0, Math.round(Number(cfg.menuDepth)) || 0));
-        const out = [...messages.slice(0, at), { role: 'system', content: state.note }, ...messages.slice(at)];
-        return { messages: out, breakdown: [{ messageIndex: at, name: 'MHA scene menu and facts' }] };
+        const recap = cfg.enabled && !state.decision.otherWorld ? recapFor(state) : '';
+        if (!state.note && !recap) return messages;
+        const out = [...messages], breakdown = [];
+        if (state.note) {
+            const at = noteIndex(messages, Math.max(0, Math.round(Number(cfg.menuDepth)) || 0));
+            out.splice(at, 0, { role: 'system', content: state.note });
+            breakdown.push({ messageIndex: at, name: 'MHA scene menu and facts' });
+        }
+        if (recap) {
+            const at = recapIndex(messages);
+            out.splice(at, 0, { role: 'system', content: recap });
+            for (const b of breakdown) if (b.messageIndex >= at) b.messageIndex++;
+            breakdown.push({ messageIndex: at, name: 'MHA story so far' });
+        }
+        return { messages: out, breakdown };
     } catch (error) {
         log.error('could not add the scene menu', error);
         return messages;
@@ -1599,12 +1942,14 @@ function prepare(userId) {
  * What needs a permission is turned away while it is not granted, and Lumiverse does not ask for it again: someone who
  * switches the extension on first and allows the permissions afterwards would get no routing until the next restart.
  */
-let offEnded = null;
+let offEnded = null, offDesk = [];
 const signUp = {
     generation() {
         spindle.registerWorldInfoInterceptor(onWorldInfo, 100);
         offEnded?.();
         offEnded = spindle.on('GENERATION_ENDED', onEnded);
+        for (const off of offDesk) off?.();
+        offDesk = [['GENERATION_STARTED', true], ['GENERATION_STOPPED', false]].map(([name, busy]) => spindle.on(name, (payload, userId) => deskChanged(userId, payload?.chatId, busy)));
     },
     interceptor() { spindle.registerInterceptor(onPrompt, 100); },
     world_books() { prepare(userOf()); },
@@ -1613,6 +1958,7 @@ function onEnded(payload) {
     // A dossier asked for in the tab goes out with one real reply. Dry runs do not end in this event.
     const state = chats.get(payload?.chatId);
     if (state && state.dossierAsk.length) state.dossierAsk = [];
+    deskChanged(undefined, payload?.chatId, false, true);
 }
 signUp.generation();
 signUp.interceptor();
@@ -1621,6 +1967,7 @@ spindle.permissions?.onChanged?.(({ permission, granted }) => { if (granted && O
 const inLine = new Map();
 const IN_LINE_MS = 15000;
 spindle.onFrontendMessage((payload, userId) => {
+    if (payload?.type === 'desk' && !IN_TURN.has(payload.want)) return void answerDesk(payload, userId);
     const before = inLine.get(userId);
     const turn = (async () => {
         if (before) {
@@ -1629,7 +1976,7 @@ spindle.onFrontendMessage((payload, userId) => {
             await Promise.race([before, new Promise(resolve => { timer = setTimeout(resolve, IN_LINE_MS); })]);
             clearTimeout(timer);
         }
-        await onFrontend(payload, userId);
+        await (payload?.type === 'desk' ? answerDesk(payload, userId) : onFrontend(payload, userId));
     })().catch(error => {
         log.error('could not handle a request from the tab', error);
         notice(userId, `Something went wrong: ${error?.message ?? error}`, 'error');
@@ -1639,6 +1986,8 @@ spindle.onFrontendMessage((payload, userId) => {
 spindle.on('CHAT_SWITCHED', (payload, userId) => {
     sendState(userOf(userId), payload?.chatId ?? null).catch(() => {});
     if (payload?.chatId) prepare(userOf(userId));
+    deskChanged(userId, payload?.chatId);
 });
+for (const name of ['MESSAGE_SENT', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED']) spindle.on(name, (payload, userId) => deskChanged(userId, payload?.chatId));
 setTimeout(() => { prepare(); }, 2000);
 log.info(`ready, router ${ROUTER_VERSION}, Lumiverse port ${PORT_VERSION}`);

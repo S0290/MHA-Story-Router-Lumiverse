@@ -3,6 +3,8 @@
  * pins, facts, gender swaps, what-ifs and dossier requests, and what the router picked for the last reply.
  * Everything is decided in the backend; this file only shows it and sends the changes.
  */
+import { createWindow } from './window.js';
+import NOTEBOOK_CSS from './notebook.css';
 
 const HINTS = {
     enabled: 'Picks scene entries from the HUD\'s era and what is happening, instead of the book\'s own keys.',
@@ -97,7 +99,7 @@ const FORM = [
     { key: 'notify', type: 'check', label: 'Show what was picked on each reply' },
 ];
 
-const CSS = `
+const TAB_CSS = `
 .mha-root { padding: 10px 12px 24px; font-size: 13px; line-height: 1.45; color: var(--lumiverse-text); }
 .mha-root h3 { font-size: 13px; font-weight: 600; margin: 14px 0 6px; padding-top: 10px; border-top: 1px solid var(--lumiverse-border); }
 .mha-root h3:first-child { border-top: none; padding-top: 0; margin-top: 0; }
@@ -112,6 +114,7 @@ const CSS = `
 .mha-root textarea { min-height: 80px; resize: vertical; }
 .mha-root button { padding: 4px 10px; background: var(--lumiverse-fill); color: var(--lumiverse-text); border: 1px solid var(--lumiverse-border);
   border-radius: var(--lumiverse-radius, 6px); cursor: pointer; white-space: nowrap; font: inherit; }
+.mha-root button.mha-notebook { width: 100%; padding: 8px 10px; font-weight: 600; }
 .mha-root button:hover { background: var(--lumiverse-fill-subtle); }
 .mha-root .mha-list { display: flex; flex-direction: column; gap: 3px; margin: 4px 0; }
 .mha-root .mha-item { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; }
@@ -132,8 +135,10 @@ const CSS = `
 
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3.5h9.5L16 6v10.5H4z"/><path d="M7 8h6M7 11h6M7 14h4"/></svg>';
 
+const BOOK_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5z"/><path d="M8 3v14M3.5 6.5h2M3.5 10h2M3.5 13.5h2"/></svg>';
+
 export function setup(ctx) {
-    const removeStyle = ctx.dom.addStyle(CSS);
+    const removeStyle = ctx.dom.addStyle(TAB_CSS);
     const tab = ctx.ui.registerDrawerTab({
         id: 'mha-router',
         title: 'MHA - Helper Bot Extension',
@@ -160,6 +165,9 @@ export function setup(ctx) {
 
     const root = el('div', { class: 'mha-root' });
     tab.root.appendChild(root);
+
+    const openNotebook = el('button', { type: 'button', class: 'mha-notebook' }, 'Open the Hero notebook');
+    root.appendChild(openNotebook);
 
     // ---- this chat ----
     root.appendChild(el('h3', {}, 'This chat'));
@@ -374,8 +382,10 @@ export function setup(ctx) {
         version.textContent = `Router ${s.routerVersion ?? ''} · Lumiverse port ${s.version ?? ''}`;
     };
 
+    // The Hero notebook: a window of its own, opened from this tab or from the menu beside the message box. Made when first wanted.
+    let book = null;
     const unsub = ctx.onBackendMessage(payload => {
-        if (!payload || typeof payload !== 'object') return;
+        if (!payload || typeof payload !== 'object' || book?.take(payload)) return;
         if (payload.type === 'state') render(payload);
         else if (payload.type === 'notice') showNotice(payload.text, payload.level);
         else if (payload.type === 'found') {
@@ -391,12 +401,21 @@ export function setup(ctx) {
             }
         }
     });
+    const openBook = () => { (book ??= createWindow(ctx, { css: NOTEBOOK_CSS, form: FORM, hints: HINTS })).open(); };
+    openNotebook.addEventListener('click', openBook);
+    let action = null;
+    try {
+        action = ctx.ui.registerInputBarAction?.({ id: 'mha_notebook', label: 'Hero notebook', iconSvg: BOOK_ICON });
+        action?.onClick(openBook);
+    } catch (error) { console.warn('[MHA - Helper Bot Extension]', 'no entry in the message box\'s menu', error); }
     const unActivate = tab.onActivate(() => send({ type: 'hello' }));
     send({ type: 'hello' });
 
     return () => {
         unsub();
         unActivate();
+        action?.destroy?.();
+        book?.destroy();
         tab.destroy();
         removeStyle();
         ctx.dom.cleanup();
