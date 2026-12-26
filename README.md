@@ -24,7 +24,7 @@ a boy, with another name if you like. The OVAs, the Team-Up Missions and the Sch
 side stories. Other lorebooks are not touched, and a chat that has nothing to do with MHA gets nothing from these
 books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.44.0), unchanged: `lib/` holds its eight logic files
+The routing is the SillyTavern extension's own code (router 1.44.1), unchanged: `lib/` holds its eight logic files
 and two tables of words as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -34,6 +34,13 @@ the bar above the chat, pictures) are not part of this port, because Lumiverse h
 **This is a test version.** It has been checked against the SillyTavern extension on recorded chats and written scenes
 (same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse.
+
+## What is new in 0.6.1
+
+- **A battle no longer stands still when your story leaves canon.** While an event is fought on several fronts, the bot
+  now says which stage it has reached, also when no scene of the book fits, and the other fronts follow.
+- **The menu offers the scenes of the front you are on**, not those of the front whose scene was named last.
+- **A front counts as yours only while its people are with you.**
 
 ## What is new in 0.6.0
 

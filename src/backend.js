@@ -20,7 +20,7 @@
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from '../lib/core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, namesSomeone, normalizeName, addRecordInfo, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from '../lib/characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from '../lib/world.js';
-import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, spanOf } from '../lib/fronts.js';
+import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, spanOf } from '../lib/fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from '../lib/embedded.js';
 import { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, allowed, applyEdits, withoutGone } from '../lib/whatif.js';
 import { LOOKS_MAX, canonNames, formatSwaps, pageOwners, parseSwaps, peopleTable, personOf, recastText, renameIn, swapsNow } from '../lib/recast.js';
@@ -29,9 +29,9 @@ import WORD_TABLES from '../lib/shoto-girl.json';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.44.0';
+const ROUTER_VERSION = '1.44.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.6.0';
+const PORT_VERSION = '0.6.1';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -505,6 +505,9 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
     const timetables = cfg.enabled ? books.get(worlds.story[0])?.timetables : null;
     const trail = timetables?.has(era) ? sceneTrail(chat) : null;
     const behind = trail && cfg.sceneMenu ? leftBehind(timetables, trail, era, cfg, on) : null;
+    const castRules = rulesOf(worlds.characters[0]);
+    const cast = castRules ? selectCharacters(castRules, routed, cfg) : null;
+    const battle = trail && cfg.sceneMenu && cfg.otherFronts ? battleNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null;
     if (cfg.enabled) {
         const seenIds = new Set();
         for (const id of worlds.story) {
@@ -512,7 +515,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
             if (!index) continue;
             const progress = cfg.sceneMenu ? readProgress(chat, era) : null;
             const companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whoIsPlayed(people, changes?.players, me, routed.setup) : null);
-            const result = select(storyView(index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind });
+            const result = select(storyView(index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id: sceneId, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;
@@ -524,8 +527,6 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
         }
     }
 
-    const castRules = rulesOf(worlds.characters[0]);
-    const cast = castRules ? selectCharacters(castRules, routed, cfg) : null;
     const characters = [];
     if (cfg.routeCharacters) {
         worlds.characters.forEach((id, i) => {
@@ -1009,9 +1010,9 @@ function earlierLine(e) {
 
 /** One line on where an event on several fronts stands. */
 function frontsHead(f) {
-    if (f.over) return `Other fronts: ${f.title}: over by the story's clock. Nothing is sent.`;
+    if (f.over) return `Other fronts: ${f.title}: over ${f.said ? 'in this story' : "by the story's clock"}. Nothing is sent.`;
     const clock = f.passed ? `, moved on by the story's clock (${spanOf(f.passed)})` : '';
-    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself${f.held ? ', as far as it goes until the bot names a later scene' : ''}` : '';
+    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself${f.held ? ', now it waits for the story' : ''}` : f.told ? ', as the bot says' : '';
     return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${clock}${by}: ${f.label}`;
 }
 
