@@ -7,9 +7,10 @@ import { createDesk } from '../lib/desk.js';
 import { shrink } from '../lib/pictures.js';
 import { buildCharacterIndex } from '../lib/characters.js';
 import { buildWorldIndex } from '../lib/world.js';
-import { unpack } from '../lib/wire.js';
+import { AHEAD, unpack } from '../lib/wire.js';
 
-const MODULE = 'mha_story_router', SHELVES = ['MHA-Portraits', 'MHA-Places', 'MHA-Episodes'], WAIT_MS = 120000;
+const MODULE = 'mha_story_router', SHELVES = ['MHA-Portraits', 'MHA-Places', 'MHA-Episodes'], WAIT_MS = 120000, LOST_MS = 15000;
+const NEEDS_IMAGES = 'Pictures need the permission "images".', OWNER_ALLOWS = 'The owner of this Lumiverse allows it: Extensions, MHA - Helper Bot Extension, permissions.';
 const ICONS = {
     'arrow-down-up-across-line': 'e4af', bolt: 'f0e7', book: 'f02d', 'book-open': 'f518', burst: 'e4dc', 'chart-simple': 'e473', 'chevron-left': 'f053', 'chevron-right': 'f054', 'circle-chevron-down': 'f13a',
     dice: 'f522', download: 'f019', 'file-zipper': 'f1c6', 'folder-open': 'f07c', forward: 'f04e', gear: 'f013', hammer: 'f6e3', 'house-crack': 'e3b1', image: 'f03e', 'location-dot': 'f3c5', 'map-location-dot': 'f5a0',
@@ -21,7 +22,8 @@ ${Object.entries(ICONS).map(([name, code]) => `.mha-nb .fa-${name}::before { con
 .mha-nb .fa-regular.fa-star { opacity: 0.45; }
 .mha-nb button, .mha-nb select, .mha-nb input, .mha-nb textarea { font: inherit; }
 .mha-nb .marginBot5 { margin-bottom: 5px; }
-#mha_nb:not([data-page=settings]) .mha-nb-needs { display: none; }`;
+#mha_nb:not([data-page=settings]) .mha-nb-needs { display: none; }
+.mha-nb .mha-nb-note { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 5; margin: 0; }`;
 
 /** The place pages' words (buildPlaceIndex in lib/world.js), put together again from what the backend sends of them. */
 function wordingOf(world, list) {
@@ -36,13 +38,27 @@ function wordingOf(world, list) {
  */
 export function createWindow(ctx, { css, form, hints }) {
     // ---- asking the backend ----
+    // Lumiverse hands an answer to every open tab, so that each tab needs numbers of its own.
+    const own = Math.random().toString(36).slice(2, 8);
     let asks = 0;
     const open = new Map();
     function ask(want, data = {}) {
-        const id = ++asks;
+        const id = `${own}-${++asks}`;
         return new Promise((resolve, reject) => {
             const over = () => { open.delete(id); reject(new Error('The extension did not answer.')); };
-            const entry = { parts: [], resolve, reject, timer: setTimeout(over, WAIT_MS), again() { clearTimeout(this.timer); this.timer = setTimeout(over, WAIT_MS); } };
+            const entry = {
+                parts: [], of: 0, left: 4, resolve, reject, timer: setTimeout(over, WAIT_MS),
+                // A long answer comes in pieces, and each one that has arrived calls for a further one. A piece that was lost on the way is asked for again.
+                again() {
+                    clearTimeout(this.timer);
+                    this.timer = setTimeout(() => {
+                        const next = Array.from({ length: this.of }, (_, i) => i).find(i => this.parts[i] === undefined);
+                        if (next === undefined || !this.left--) return over();
+                        ctx.sendToBackend({ type: 'desk-more', id, at: next });
+                        this.again();
+                    }, LOST_MS);
+                },
+            };
             open.set(id, entry);
             ctx.sendToBackend({ type: 'desk', id, want, chatId: s.chatId, ...data });
         });
@@ -51,9 +67,14 @@ export function createWindow(ctx, { css, form, hints }) {
         const entry = open.get(id);
         if (!entry) return;
         if (error === undefined) {
+            const anew = entry.parts[at] === undefined;
             entry.parts[at] = text;
-            entry.again();
-            if (entry.parts.filter(x => x !== undefined).length < of) return;
+            entry.of = of;
+            if (entry.parts.filter(x => x !== undefined).length < of) {
+                entry.again();
+                if (anew && at + AHEAD < of && entry.parts[at + AHEAD] === undefined) ctx.sendToBackend({ type: 'desk-more', id, at: at + AHEAD });
+                return;
+            }
         }
         clearTimeout(entry.timer);
         open.delete(id);
@@ -75,7 +96,18 @@ export function createWindow(ctx, { css, form, hints }) {
         dispatchEvent() { return true; }, focus() { try { composer()?.focus(); } catch { /* no message box on screen */ } },
     };
     const sendButton = { click() { Promise.resolve(composer()?.send()).catch(error => toast(`The message was not sent: ${error?.message ?? error}`)); } };
-    const toast = (text, title) => { ask('toast', { text: String(text), title: title ?? 'MHA - Helper Bot Extension' }).catch(() => {}); };
+    /** Lumiverse's own messages would stand behind the open notebook, so that it shows them itself. */
+    const note = document.createElement('p');
+    note.className = 'mha-nb-box mha-nb-note';
+    note.setAttribute('role', 'alert');
+    let noteTimer = null;
+    const toast = (text, title) => {
+        if (!dialog?.open) return void ask('toast', { text: String(text), title: title ?? 'MHA - Helper Bot Extension' }).catch(() => {});
+        note.textContent = String(text);
+        dialog.append(note);
+        clearTimeout(noteTimer);
+        noteTimer = setTimeout(() => note.remove(), 9000);
+    };
 
     // The settings, in the shape of SillyTavern's settings panel, from which the notebook draws its page.
     const panel = document.createElement('div'), status = document.createElement('div');
@@ -107,16 +139,66 @@ export function createWindow(ctx, { css, form, hints }) {
     // ---- pictures and files ----
     const shelves = new Map(), assets = new Map();
     let shelf = null, reading = null;
-    const readShelf = () => (reading ??= ask('pictures').then(list => { shelf = new Map(list.map(p => [p.name, p])); }).finally(() => { reading = null; }));
+    // The pictures of the pack can also lie in the extension's own folder (dist/pictures), from where Lumiverse shows them as they are.
+    const bare = name => name.replace(/\.\w+$/, '').toLowerCase();
+    let names = null;
+    async function readFolder() {
+        const at = file => ctx.assets.url(`pictures/${file}`), found = [];
+        try {
+            if (!ctx.assets?.url) return found;
+            names ??= await (await fetch(ctx.assets.url('pictures.json'))).json();
+            // One of the first and one of the last tell whether a folder is there.
+            const there = async file => { const got = await fetch(at(file)); return got.ok && /^image\//.test(got.headers.get('content-type') ?? ''); };
+            await Promise.all(SHELVES.map(async shelf => {
+                const list = names[shelf] ?? [];
+                if (list.length && (await there(`${shelf}/${list[0]}`) || await there(`${shelf}/${list.at(-1)}`))) for (const file of list) found.push({ name: `${shelf}~${file}`, url: at(`${shelf}/${file}`), fixed: true });
+            }));
+        } catch (error) { console.warn('[MHA - Helper Bot Extension] the pictures in the extension\'s folder', error); }
+        return found;
+    }
+    const readShelf = () => (reading ??= Promise.all([readFolder(), ask('pictures')]).then(([folder, kept]) => {
+        const mine = new Set(kept.map(p => bare(p.name)));
+        shelf = new Map([...folder.filter(p => !mine.has(bare(p.name))), ...kept].map(p => [p.name, p]));
+    }).finally(() => { reading = null; }));
     const base64 = data => { let text = ''; for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192)); return btoa(text); };
-    /** Said once for a whole pack, not once for each of its pictures. */
-    let told = 0;
-    function mayKeep() {
-        if (s.can.images !== false) return;
-        const why = 'Pictures need the permission "images". Allow it for this extension in Lumiverse, then try again.';
-        if (Date.now() - told > 20000) toast(why);
-        told = Date.now();
-        throw new Error(why);
+    let fault = '';
+    const keep = async (name, format, data) => {
+        try {
+            if (s.can.images === false) throw new Error(NEEDS_IMAGES);
+            fault = '';
+            return await ask('save', { name, format, data });
+        } catch (error) { fault = String(error?.message ?? error); throw error; }
+    };
+    /** Asks for permissions with Lumiverse's own window. That one would stand behind the notebook, so the notebook steps aside meanwhile. */
+    async function allow(permissions, reason) {
+        const wasOpen = desk.notebook.isOpen();
+        let granted = [];
+        const which = `This needs the permission ${permissions.map(p => `"${p}"`).join(' and ')}.`;
+        if (!ctx.permissions?.request) { toast(`${which} ${OWNER_ALLOWS}`); return false; }
+        if (wasOpen) desk.notebook.close();
+        try { granted = await ctx.permissions.request(permissions, { reason }); } catch (error) { console.warn('[MHA - Helper Bot Extension]', error); }
+        const all = permissions.every(p => granted.includes(p));
+        if (granted.includes('images')) s.can.images = true;
+        if (granted.includes('chat_mutation')) s.can.messages = true;
+        if (wasOpen) { desk.notebook.open(); showNeeds(); }
+        if (all) load().catch(problem);
+        else toast(`${which} ${OWNER_ALLOWS}`);
+        return all;
+    }
+    /** Lets a file be chosen. The field lies beside the pages, where it stays while they are drawn anew. */
+    async function pick(field, key) {
+        if (s.can.images === false) {
+            if (!await allow(['images'], 'To keep the pictures you add to the Hero notebook and to show them.')) return;
+            toast('Allowed. If no window opens to choose the file, press the button once more.');
+            // The page has been drawn anew, and the button on it is another one now.
+            return void (key && dialog?.querySelector(`[data-key="${CSS.escape(key)}"]`)?.click());
+        }
+        const gone = () => { field.remove(); note.remove(); };
+        dialog.append(field);
+        field.value = '';
+        field.addEventListener('change', gone, { once: true });
+        field.addEventListener('cancel', gone, { once: true });
+        field.click();
     }
     function pictures(name) {
         if (shelves.has(name)) return shelves.get(name);
@@ -128,9 +210,12 @@ export function createWindow(ctx, { css, form, hints }) {
             read: async () => { await readShelf(); retried.clear(); return list(); },
             urlOf: file => shelf?.get(full(file))?.url ?? '',
             again(file) { if (retried.has(file)) return null; retried.add(file); const url = own.urlOf(file); return url ? `${url}${url.includes('?') ? '&' : '?'}again=${Date.now()}` : null; },
-            async save(title, file) { mayKeep(); const { base64: data, format } = await shrink(file, name === SHELVES[0] ? 720 : 1280); await ask('save', { name: full(`${title}.${format}`), format, data }); return `${title}.${format}`; },
-            put: async (title, data, format) => { mayKeep(); return ask('save', { name: full(`${title}.${format}`), format, data: base64(data) }); },
-            remove: file => ask('remove', { name: full(file) }),
+            async save(title, file) { const { base64: data, format } = await shrink(file, name === SHELVES[0] ? 720 : 1280); await keep(full(`${title}.${format}`), format, data); return `${title}.${format}`; },
+            put: (title, data, format) => keep(full(`${title}.${format}`), format, base64(data)),
+            async remove(file) {
+                if (shelf?.get(full(file))?.fixed) throw new Error('This picture came with the extension. Choose another one, and that is shown in its place.');
+                return ask('remove', { name: full(file) });
+            },
         };
         shelves.set(name, own);
         return own;
@@ -147,20 +232,21 @@ export function createWindow(ctx, { css, form, hints }) {
     }
 
     // ---- the notebook itself ----
-    let frame = null;
+    let frame = null, dialog = null;
     const desk = createDesk({
         version: '%VERSION%', context: () => context, settings: () => s.settings, savePrefs, rescan, persona: () => s.persona, cardText: () => s.card, busy: () => s.busy,
-        books: s.books, pictures, news: async () => JSON.parse(await (await asset('news.json').done).text()), font: () => asset('Bangers-Regular.ttf').done.catch(() => null),
+        books: s.books, pictures, pick: (field, key) => { pick(field, key).catch(problem); }, pictureFault: () => (fault ? ` ${fault}` : ''), news: async () => JSON.parse(await (await asset('news.json').done).text()), font: () => asset('Bangers-Regular.ttf').done.catch(() => null),
         map(name) { const a = asset(`maps/${name}`); if (!a.url) a.done.then(() => desk.notebook.refresh(), () => {}); return a.url; },
         startHint() {}, turnTo: number => ask('greeting', { page: number }).then(load, () => {}),
         messageElement: at => { const id = s.chat[at]?.id; return id ? ctx.dom.findMessageElement?.(id) ?? null : null; },
         jump: at => jumpTo(at), continueStory,
         document: page, $: few, createSceneBar: () => ({ draw() {}, update() {}, refresh() {}, remove() {}, on: () => false }),
         globalThis: { toastr: { info: (text, title) => { toast(text, title); return true; }, clear() {} } },
-        mount(dialog) {
+        mount(box) {
             // Lumiverse keeps the frame and takes it away with the extension.
             frame = ctx.dom.inject('body', '<div class="mha-nb-frame"></div>');
-            frame.append(dialog);
+            dialog = box;
+            frame.append(box);
         },
     });
 
@@ -177,8 +263,12 @@ export function createWindow(ctx, { css, form, hints }) {
         const text = lines.map(line => { const p = document.createElement('p'); p.textContent = line; return p; }), head = document.createElement('h3'), how = document.createElement('p');
         head.textContent = 'Not allowed in Lumiverse yet';
         how.className = 'mha-nb-dim';
-        how.textContent = 'You grant permissions in Lumiverse, on its page of extensions. Everything else works without them.';
-        needs.replaceChildren(head, ...text, how);
+        how.textContent = `${OWNER_ALLOWS} Everything else works without it.`;
+        const go = document.createElement('button');
+        Object.assign(go, { type: 'button', className: 'mha-nb-button mha-nb-on', textContent: 'Allow it now' });
+        go.dataset.key = 'allow';
+        go.addEventListener('click', () => { allow([s.can.images === false && 'images', s.can.messages === false && 'chat_mutation'].filter(Boolean), 'For the Hero notebook: to keep and show your pictures, and to read the chat as it is right now.').catch(problem); });
+        needs.replaceChildren(head, ...text, ...(ctx.permissions?.request ? [go] : []), how);
         if (needs.parentNode !== page) page.prepend(needs);
     }
 

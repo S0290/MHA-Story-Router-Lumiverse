@@ -33,7 +33,17 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 **This is a test version.** It has been checked against the SillyTavern extension on recorded chats and written scenes
 (same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
-extension interface, button by button.
+extension interface, button by button, and against what its public source code says about permissions, files and limits.
+
+## What is new in 0.7.1
+
+- **The picture pack can be added.** It needs the permission `images`, which Lumiverse never gives by itself, so after the
+  update to 0.7.0 every picture of the pack was turned away, and the notebook did not say why. Now **Add picture pack** asks for the permission
+  in Lumiverse's own window (only the owner or an admin can allow it), and if something still goes wrong, it says what.
+- **A version with the pictures inside**, for which you need neither the ZIP nor the permission, see [below](#with-the-pictures-inside).
+- **Slow connections.** What the notebook needs of the books now travels a little at a time. Before, it went out in one go,
+  and Lumiverse cuts a connection with more than 8 MB waiting.
+- On phones that would not let the ZIP be chosen, every file can be chosen now.
 
 ## What is new in 0.7.0
 
@@ -102,7 +112,8 @@ With older books everything else works as before.
    - **From the zip:** unzip it so that `spindle.json` ends up at
      `<Lumiverse folder>/data/extensions/mha_story_router/spindle.json`, then use **Import local** in the extension
      manager.
-2. **Permissions.** Allow the seven it asks for:
+2. **Permissions.** Allow the seven it asks for. Lumiverse does not give all of them by itself, and an update can bring new
+   ones, so look there again after updating:
    - `generation` — to see the lorebook entries just before each reply and pick from them;
    - `interceptor` — to add the scene menu, the state menu, the other fronts of a battle and your facts to the
      prompt;
@@ -165,8 +176,19 @@ How the two work is explained in the SillyTavern extension's README under
 The first time after Lumiverse is opened, the notebook takes a few seconds, because about 10 MB of the books travel to
 the page. After that it opens at once.
 
-**Pictures.** On the Settings page press **Add picture pack** and choose the ZIP as it is. The pictures are kept with your
-Lumiverse images (about 1,900 of them, 94 MB). Single pictures of your own can be added too; the page says how to name them.
+**Pictures.** On the Settings page press **Add picture pack** and choose the ZIP as it is. Lumiverse asks whether the extension
+may use images; its owner or an admin has to allow that. The pictures are kept with your Lumiverse images (about 1,900 of them, 94 MB). Single pictures of your own can be added too; the page says how to name them.
+
+### With the pictures inside
+
+There is a second version of the extension that already has all the pictures in it. Remove the extension in Lumiverse's extension
+manager, paste the same link again, choose the branch **with-pictures** and install. The download is about 100 MB and may take some
+minutes. Switching the branch of an extension that is already there works on a fast connection only, because Lumiverse gives up on it after
+30 seconds. Pictures you add yourself are shown in place of the ones inside.
+
+If Lumiverse runs on your own computer, you can do the same by hand: unpack the picture pack so that its three folders end up in
+`<Lumiverse folder>/data/extensions/mha_story_router/repo/dist/pictures`, then restart Lumiverse. They stay there when the
+extension is updated.
 
 **Continue in a new chat.** Extensions cannot open a chat in Lumiverse, so it takes one step more than in SillyTavern: press
 **Continue in a new chat** on the page Diary, open a new chat with the same bot, open the notebook there and press **Go on here**.

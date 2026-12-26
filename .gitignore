@@ -1,2 +1,4 @@
 tests/status-sample.html
 tests/dump-*.txt
+# Pictures somebody has put here stay when the extension is updated.
+dist/pictures/

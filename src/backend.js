@@ -31,7 +31,7 @@ import { RECAP_MAX, RECAP_SIZES, ownRecap, readDiary, recapNote, recapPart, reca
 import { cleanStars, starred } from '../lib/chronicle.js';
 import { NOTEBOOK_DEFAULTS } from '../lib/looks.js';
 import { PERIODS } from '../lib/periods.js';
-import { pack } from '../lib/wire.js';
+import { AHEAD, pack } from '../lib/wire.js';
 // Its maps, its fonts and its newspaper (assets/), written into the script by tools/bundle.mjs.
 import ASSETS from '../assets/all.json';
 
@@ -39,7 +39,7 @@ const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
 const ROUTER_VERSION = '1.45.0';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.7.0';
+const PORT_VERSION = '0.7.1';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -1723,14 +1723,26 @@ async function onDesk({ want, ...ask }, userId) {
 /** What changes something waits its turn; the rest is answered at once. */
 const IN_TURN = new Set(['open', 'rescan', 'prefs', 'settings', 'greeting', 'carry', 'carry-on']);
 
+const going = new Map(), GOING_MS = 90000;
+function moreOf({ id, at }, userId) {
+    const rest = going.get(`${userOf(userId) ?? ''}|${id}`);
+    if (!rest || !Number.isInteger(at) || at < 0 || at >= rest.of) return;
+    rest.touch();
+    rest.send(at);
+}
+
 async function answerDesk(payload, userId) {
     const { type: _type, id, ...ask } = payload;
     try {
         const text = JSON.stringify(await onDesk(ask, userId) ?? null), of = Math.max(1, Math.ceil(text.length / PIECE));
-        for (let at = 0; at < of; at++) {
-            spindle.sendToFrontend({ type: 'desk-answer', id, at, of, text: text.slice(at * PIECE, (at + 1) * PIECE) }, userId);
-            if (at % 8 === 7) await pause();
+        const send = at => spindle.sendToFrontend({ type: 'desk-answer', id, at, of, text: text.slice(at * PIECE, (at + 1) * PIECE) }, userId);
+        // Lumiverse hangs up when more than 8 MB are waiting to be sent, which a phone or a slow line would reach. So the rest goes out as the page asks for it.
+        if (of > AHEAD) {
+            const key = `${userOf(userId) ?? ''}|${id}`, rest = { send, of, touch() { clearTimeout(this.timer); this.timer = setTimeout(() => going.delete(key), GOING_MS); } };
+            going.set(key, rest);
+            rest.touch();
         }
+        for (let at = 0; at < Math.min(of, AHEAD); at++) send(at);
     } catch (error) {
         const said = String(error?.message ?? error);
         log.warn(`the notebook asked for "${ask.want}": ${said}`);
@@ -1967,6 +1979,7 @@ spindle.permissions?.onChanged?.(({ permission, granted }) => { if (granted && O
 const inLine = new Map();
 const IN_LINE_MS = 15000;
 spindle.onFrontendMessage((payload, userId) => {
+    if (payload?.type === 'desk-more') return moreOf(payload, userId);
     if (payload?.type === 'desk' && !IN_TURN.has(payload.want)) return void answerDesk(payload, userId);
     const before = inLine.get(userId);
     const turn = (async () => {
