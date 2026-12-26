@@ -4,29 +4,59 @@ A port of the SillyTavern extension [MHA - Helper Bot Extension](https://github.
 [Lumiverse](https://github.com/prolix-oc/Lumiverse), for the "My Hero Academia RPG — The Living World" bot and its
 three lorebooks (story, characters, world).
 
-Before each reply it reads the era, scene, location, cast and state codes from the bot's HUD and routing comment,
-then picks from the three books what fits the moment: the canon scenes, each present person's portrait and state
-for the era, the place, the Quirks of the people in the scene, and a few situation notes. The rest of those books
-stays out of the prompt. It also shows the bot a short menu of the era's scenes and of the states people can move
-to, and sends your story's facts with every reply. During an event fought on several fronts at once (U.S.J.,
-Kamino, Deika, the war at Gunga and Jaku, the final war, the films' climaxes) it also tells the bot what is
-happening on the fronts you are not on, and moves those fronts on step by step. By themselves they go at most two
-steps past the last scene the bot named (a setting), so a long talk cannot run a battle to its end. People who call or
-write messages get their full entries like everyone in the scene. The years long before the story (All For One and
-Yoichi, Nana, the Shimura and Todoroki houses, other early lives) are periods of their own; a memory of them during a
-present scene brings the one scene it is about, and "Return from flashback" goes back to the present. What your story
-changes about people (a lasting injury, a power that comes early, a death that did not happen) is noted by the bot once
-and goes back to it with every reply. If you play a canon character your own way, your version takes the place of
-canon's. Where your story has left canon for good (Magne lives, Mr. Compress keeps his arm), 30 what-ifs give those people
-pages that fit it, and a gender swap makes anybody from canon a girl or a boy, with another name if you like. The OVAs, the Team-Up Missions and the School Briefs novels can be played as side stories. Other lorebooks are not touched, and
-a chat that has nothing to do with MHA gets nothing from these books, even when they are attached globally.
+Before each reply it reads the era, scene, location, cast and state codes from the bot's HUD and routing comment, then
+picks from the three books what fits the moment: the canon scenes, each present person's portrait and state for the
+era, the place, the Quirks of the people in the scene, and a few situation notes. The rest of those books stays out of
+the prompt. It also shows the bot a short menu of the era's scenes and of the states people can move to, and sends
+your story's facts with every reply. During an event fought on several fronts at once (U.S.J., Kamino, Deika, the war
+at Gunga and Jaku, the final war, the films' climaxes) it also tells the bot what is happening on the fronts you are
+not on, and moves those fronts on step by step. By themselves they go at most two steps past the last scene the bot
+named (a setting), so a long talk cannot run a battle to its end; when time passes in the story, they go on by that
+much. Everyday life has pages too (homes, work, shops, clinics, getting around), and they come up by what is going on
+in the scene. People who call or write messages get their full entries like everyone in the scene. The years long
+before the story (All For One and Yoichi, Nana, the Shimura and Todoroki houses, other early lives) are periods of
+their own; a memory of them during a present scene brings the one scene it is about, and "Return from flashback" goes
+back to the present. What your story changes about people (a lasting injury, a power that comes early, a death that
+did not happen) is noted by the bot once and goes back to it with every reply. If you play a canon character your own
+way, your version takes the place of canon's. Where your story has left canon for good (Magne lives, Mr. Compress
+keeps his arm), 30 what-ifs give those people pages that fit it, and a gender swap makes anybody from canon a girl or
+a boy, with another name if you like. The OVAs, the Team-Up Missions and the School Briefs novels can be played as
+side stories. Other lorebooks are not touched, and a chat that has nothing to do with MHA gets nothing from these
+books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.34.1), unchanged: `lib/` holds its seven logic files
-and one table of words as they are. Only the connection to the app is new. How the routing works is explained in the
+The routing is the SillyTavern extension's own code (router 1.44.0), unchanged: `lib/` holds its eight logic files
+and two tables of words as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
-**This is a test version.** It has been checked against the SillyTavern extension on recorded chats (same entries,
-same text, same scene menu on every turn tried), but not yet inside a running Lumiverse.
+The SillyTavern extension's Hero notebook and what lives in it (diary and recap, quick start, hero license, newspaper,
+the bar above the chat, pictures) are not part of this port, because Lumiverse has no such window.
+
+**This is a test version.** It has been checked against the SillyTavern extension on recorded chats and written scenes
+(same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
+[below](#differences-from-sillytavern)), but not yet inside a running Lumiverse.
+
+## What is new in 0.6.0
+
+Since 0.5.4, the last version that was published:
+
+- **Everyday pages.** You look for a flat, work a shift behind a counter, sit in a clinic or miss the last train: the
+  world book's page on it now comes along, even when nobody names the subject. At most two per reply; the number is in
+  the tab's settings (0 switches them off).
+- **A battle goes by the story's clock.** When the time in the HUD jumps by half an hour or more, or you write "3 hours
+  later", the other fronts go on by that much, and after enough time the battle is over. The scenes in between are not
+  offered to the bot any more. **Last scan** says where the battle stands and how much time has passed.
+- **The big what-ifs hold together.** If Hood has killed Endeavor in your story, All Might fell at Kamino, Eri was never
+  found or Shigaraki sits in prison since the U.S.J., the pages about everybody else no longer have that person at work,
+  many people have pages that say what they do now, and the canon scenes that need the person are not offered.
+- **Begin with an episode.** Name one in quotation marks in your first message, as in `Start at MHA-05, with "The
+  obstacle course".`, and it is loaded for the first reply already.
+- **Your own Kai is your own.** A character of yours who shares a first name with somebody from canon no longer brings in
+  that person's pages.
+- **People come back as they were.** Somebody who was away for a few replies keeps the state the bot had given them.
+- **The bot's manual is not a scene.** If the greeting is a page of the bot's manual, the names on it bring no pages in.
+
+The everyday pages and the new pages for the big what-ifs need the lorebooks that are shared together with this version.
+With older books everything else works as before.
 
 ## What you need
 
@@ -38,9 +68,10 @@ same text, same scene menu on every turn tried), but not yet inside a running Lu
   SillyTavern files work too, but some character and world picks then come out slightly differently; the status
   says so when a book lacks the numbers. The years long before the story, and memories of them, need all three books
   from 22 December 2026 or later; the other fronts of a battle need the story book from 17 December 2026 or later. The
-  side stories, and the states of everyone who got them since, need the books of 23 December 2026. The what-ifs need the
-  three books that are shared together with this version; the gender swap works with older ones too, but Shoto was gone
-  through sentence by sentence only for these.
+  side stories, and the states of everyone who got them since, need the books of 23 December 2026. The what-ifs need
+  the books shared together with 1.32.2 of the SillyTavern extension (23 December 2026) or later; the gender swap works
+  with older ones too, but Shoto was gone through sentence by sentence only for these. The everyday pages, and the new
+  pages for the big what-ifs, need the three books that are shared together with this version.
 
 ## Install
 
@@ -87,7 +118,7 @@ Everything the SillyTavern panel and slash commands did is in the tab:
 | Gender swap field, `/mha-swap Shoto Todoroki = Shoko` | **Gender swap (one person per line)**, with a description after a `;` if you like, and **In every chat**; what your persona, your facts or the chat say of somebody is listed under it, with **Remove** and **Undo** |
 | What-ifs, `/mha-whatif Magne lives` | **What-ifs**: those that hold and where each comes from, with **Remove** and **Undo**, and a menu to add one. They switch themselves on when the chat shows them; that can be turned off there |
 | `/mha-dossier Mirko` | **Send a dossier with the next reply** (asking in your message, "Show me the full dossier on Mirko", works as before) |
-| `/mha-story`, status | **Last scan**, and **Check now** to look at the chat without sending anything (during a battle it also shows the event, its step and the fronts sent) |
+| `/mha-story`, status | **Last scan**, and **Check now** to look at the chat without sending anything (during a battle it also shows the event, its step, the time that has passed and the fronts sent) |
 
 Era, pins, facts, what-ifs and gender swaps belong to the chat and are kept in its data, as in SillyTavern. With **In every
 chat** ticked, the lines of the gender swap are kept with your settings and count in every chat that has none of its own.
@@ -141,7 +172,7 @@ node tools/lumiverse-books.mjs MHA_STORY.json books/MHA_STORY.json
 
 `tests/` compares the port with the SillyTavern extension on recorded chats and, with `WRITTEN=1`, on written scenes (`parity.mjs`) and checks the tab and
 its requests (`flows.mjs`); both need a SillyTavern folder with the books, the extension and MHA chats
-(`ST_USER_DIR`).
+(`ST_USER_DIR`). `WORLDS_DIR` and `EXT_DIR` name another folder for the books and the extension.
 
 ## License
 

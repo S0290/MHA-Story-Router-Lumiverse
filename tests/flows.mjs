@@ -17,7 +17,7 @@ const chatFile = path.join(chatDir, recentChats(1)[0]);
 let n = 0;
 const lumiBooks = {};
 for (const name of names) {
-    const book = JSON.parse(fs.readFileSync(path.join(root, 'worlds', `${name}.json`), 'utf8'));
+    const book = JSON.parse(fs.readFileSync(path.join(process.env.WORLDS_DIR ?? path.join(root, 'worlds'), `${name}.json`), 'utf8'));
     lumiBooks[`book-${name}`] = Object.values(book.entries).map(raw => ({
         id: `e${++n}`, world_book_id: `book-${name}`, uid: crypto.randomUUID(), comment: raw.comment || '', content: raw.content || '',
         disabled: raw.disable === true, constant: !!raw.constant, extensions: { ...raw.extensions, mha_st: { uid: raw.uid, order: raw.order } },
@@ -253,7 +253,33 @@ assert.ok(!g.a.mutated.some(m => /\bShoto\b/.test(m.content)), 'nothing turned b
 await front({ type: 'set', key: 'routeWorld', value: true });
 await front({ type: 'swaps', text: '', everywhere: false });
 
-// 3a4. How often the bot was asked about something long past is counted for real replies only.
+// 3a4. Everyday pages come by the signs in a scene, and the tab switches them off. (Books from before 25 December 2026 have none.)
+const everydayPages = Object.values(lumiBooks['book-mha_2_world_progression_tiered']).some(e => e.extensions.mha_router?.near);
+const flat = [{ ...chat[0], content: 'Choose a stage, a role and a place.' }, says('I am Mio Hanabusa, a baker without a Quirk.'), bot('MHA-10', 'The agent spreads three floor plans on the desk.', 'Mio Hanabusa'), says('"I am looking for a flat to rent. How much is the deposit?"')];
+if (everydayPages) {
+    g = await goesOut(flat);
+    assert.match(g.text, /EVERYDAY LIFE — RENTING A FLAT/, 'an everyday page comes up');
+    assert.match((await show()).statusHtml, /everyday life in the scene[^<]*<\/span> [^<]*Renting a flat/, 'and the tab says why');
+    await front({ type: 'set', key: 'maxEveryday', value: 0 });
+    g = await goesOut(flat);
+    assert.ok(!/EVERYDAY LIFE — RENTING A FLAT/.test(g.text), 'none with 0');
+}
+await front({ type: 'set', key: 'maxEveryday', value: 99 });
+assert.equal(sp.saved.maxEveryday, 6, 'clamped to the range');
+await front({ type: 'set', key: 'maxEveryday', value: 2 });
+
+// 3a5. The clock of a battle, as the tab shows it: moved on by the time in the HUD, and over once all of it has passed.
+const clock = (time, scene, cast) => { const b = bot('MHA-09', 'Smoke over the ward.', cast); return { ...b, content: `### WORLD STATE ###\n**Time:** July · ${time}\n**Location:** Yokohama → Kamino Ward\n**Scene:** MHA-09 — the raid\n***\n\n${b.content.replace('Scene=none', `Scene=${scene}`)}` }; };
+const raid = [{ ...chat[0], content: 'Choose a stage, a role and a place.' }, says('I am Ren Aoki, a reporter.'), clock('20:50', '04.02', 'Ren Aoki, Kamui Woods')];
+g = await goesOut([...raid, says('*I go on filming.*'), clock('21:35', 'none', 'Ren Aoki'), says('*I look over the ward.*')]);
+assert.match((await show()).statusHtml, /Other fronts: The Kamino raid[^<]*step \d+ of \d+, moved on by the story&#39;s clock \(about 45 minutes\): /, 'the tab shows the clock');
+assert.match(g.note, /about 45 minutes of story time have passed/);
+g = await goesOut([...raid, says('*Five hours later I am back at my desk.*')]);
+const over = (await show()).statusHtml;
+assert.match(over, /over by the story&#39;s clock\. Nothing is sent\./, 'and that the event is over');
+assert.ok(!/Every front with a line at this step/.test(over) && !/\[Elsewhere right now/.test(g.note));
+
+// 3a6. How often the bot was asked about something long past is counted for real replies only.
 // Two quick changes to the same field, the first still being saved: the last one stays.
 sp.saveMs = 30;
 for (const everywhere of [false, true, false]) sp.front({ type: 'swaps', text: 'Shoto Todoroki = Shoko', everywhere }, 'user-1');
@@ -403,6 +429,12 @@ assert.ok(!o.note, 'the default persona says nothing about this chat');
 sp.persona = 'refused';
 o = await ask('global', baker);
 assert.ok(o.note, 'without the permission no chat is left out');
+// Called like somebody in the book who has a name with a hyphen besides ("Can't Ya See-kun" is a Hiroshi): routed like anybody.
+for (const name of ['Hiroshi', 'Haruhisa', 'Kodama', 'Tsuyoshi', 'Nori']) {
+    sp.persona = { id: 'p4', name, description: 'A gardener.', is_default: false };
+    o = await ask('character', baker);
+    assert.ok(o.a && o.note, `a persona called ${name}: routed as usual`);
+}
 sp.persona = null;
 
 // 3j. Two changes right after each other are both kept.
@@ -513,6 +545,10 @@ assert.equal(maxScenesBox.value, '5', 'settings shown');
 maxScenesBox.value = '7';
 maxScenesBox.fire('change');
 assert.deepEqual(sentToBackend.at(-1), { type: 'set', key: 'maxScenes', value: 7 });
+assert.equal(node('mha-set-maxEveryday').value, '2');
+node('mha-set-maxEveryday').value = '3';
+node('mha-set-maxEveryday').fire('change');
+assert.deepEqual(sentToBackend.at(-1), { type: 'set', key: 'maxEveryday', value: 3 });
 backendHandler({ type: 'found', results: [{ uid: 5, label: 'MHA-05 · Test' }], note: '' });
 let pinButton = null;
 tabRoot.walk(node => { if (node.tagName === 'button' && node.textContent === 'Pin') pinButton = node; });

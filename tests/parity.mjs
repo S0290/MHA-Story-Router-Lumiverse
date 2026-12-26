@@ -33,12 +33,13 @@ const personas = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'u
 /** The persona a recorded message was sent with. */
 const personaOf = m => ({ name: m?.name ?? 'User', text: personas[decodeURIComponent(String(m?.force_avatar ?? '').replace(/.*file=/, ''))]?.description ?? '', card: 'My Hero Academia RPG' });
 const handlers = {}; const commands = []; const extensionPrompts = {};
-const extensionSettings = { mha_story_router: structuredClone(saved) };
+// (The bar above the chat draws on the page and decides nothing; there is no page here.)
+const extensionSettings = { mha_story_router: { ...structuredClone(saved), sceneBar: false } };
 const noop = () => chain;
 const chain = new Proxy(function () {}, { get: (_t, prop) => (prop === 'length' ? 0 : noop), apply: () => chain });
 globalThis.$ = () => chain;
 globalThis.jQuery = fn => (typeof fn === 'function' ? fn() : chain);
-globalThis.document = { getElementById: () => null, activeElement: null };
+globalThis.document = { getElementById: () => null, querySelector: () => null, addEventListener: () => {}, activeElement: null, body: { dataset: {} } };
 globalThis.toastr = { info: () => {}, warning: () => {} };
 globalThis.fetch = async url => ({ ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(fileURLToPath(url), 'utf8')) });
 globalThis.SillyTavern = {
@@ -169,6 +170,9 @@ async function portRun(chat, meta) {
     return out;
 }
 
+/** Which side says what goes on at the other fronts of a battle. */
+const frontsIn = (st, lu) => { const [a, b] = [st, lu].map(x => x.menu.includes('[Elsewhere right now')); return a && b ? 'both' : a ? 'ST only' : b ? 'port only' : ''; };
+
 /** The pages left to their own keys: the same ones, reading the same. */
 function keptSame(st, lu) {
     if (st.kept.ids !== lu.kept.ids) { const a = new Set(st.kept.ids.split(' ')), b = new Set(lu.kept.ids.split(' ')); return `DIFF (only ST: ${[...a].filter(x => !b.has(x)).slice(0, 5)}; only port: ${[...b].filter(x => !a.has(x)).slice(0, 5)})`; }
@@ -203,7 +207,7 @@ for (const file of chatFiles) {
         }
         row.menu = st.menu === lu.menu ? 'same' : 'DIFF';
         row.kept = keptSame(st, lu);
-        row.fronts = st.menu.includes('[Elsewhere right now') ? (lu.menu.includes('[Elsewhere right now') ? 'both' : 'ST only') : (lu.menu.includes('[Elsewhere right now') ? 'port only' : '');
+        row.fronts = frontsIn(st, lu);
         row.menuAt = lu.menuAt;
         rows.push(row);
         if (process.env.DUMP && row[process.env.DUMP] === 'DIFF') {
@@ -217,7 +221,7 @@ for (const [name, scene] of process.env.WRITTEN ? Object.entries(written) : []) 
     const meta = () => (scene.meta ? { mha_story_router: structuredClone(scene.meta) } : {});
     const st = stRun(scene.chat, meta());
     const lu = await portRun(scene.chat, meta());
-    const row = { file: name, turn: scene.chat.length, stMs: st.ms, luMs: lu.ms, menuAt: lu.menuAt, fronts: '' };
+    const row = { file: name, turn: scene.chat.length, stMs: st.ms, luMs: lu.ms, menuAt: lu.menuAt, fronts: frontsIn(st, lu) };
     for (const kind of [...Object.keys(names), 'menu']) row[kind] = st[kind] === lu[kind] ? 'same' : 'DIFF';
     // The scene has to have brought up what it is there for, or the comparison says nothing.
     const all = `${lu.menu}\n${lu.story}`;
@@ -225,6 +229,7 @@ for (const [name, scene] of process.env.WRITTEN ? Object.entries(written) : []) 
     if (scene.nothing && Object.values(names).some((_n, i) => lu[`${Object.keys(names)[i]}Disabled`] < 1000)) row.story = 'DIFF (entries left in the scan)';
     if (scene.not && scene.not.test([all, ...st.charactersTitles, ...st.worldTitles, lu.characters, lu.world].join('\n'))) row.menu = 'DIFF (what should stay out came up)';
     if (scene.want && !scene.want.test(all)) row.menu = 'DIFF (what the scene is for did not come up)';
+    if (scene.page && !scene.page.test(`${lu.characters}\n${lu.world}`)) row.world = 'DIFF (the page the scene is for did not come up)';
     row.kept = keptSame(st, lu);
     const left = scene.never?.exec([lu.story, lu.characters, lu.world, lu.kept.changed].join('\n'));
     if (left) row.characters = `DIFF (still says ${left[0]}: ${left.input.slice(Math.max(0, left.index - 60), left.index + 60).replace(/\n/g, ' ')})`;

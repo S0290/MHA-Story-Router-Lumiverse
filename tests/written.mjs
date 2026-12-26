@@ -1,7 +1,8 @@
 // Written scenes for what recorded chats may not contain: a phone call, a text thread, a memory during a present
 // scene, a flashback that is played out and left again, and stories that begin long before U.A.
 // parity.mjs plays them with WRITTEN=1. `want` is what the note or the story text has to hold for the scene to
-// have been a test of anything; `meta` are choices made in the panel, and `never` is what no text that goes out may hold.
+// have been a test of anything, `page` the same for the pages of the characters and world books; `meta` are choices made in
+// the panel, and `never` is what no text that goes out may hold.
 const greet = { is_user: false, mes: 'Welcome to the Living World. Every arc is yours to walk into. Choose a stage, a role and a place.' };
 const me = mes => ({ is_user: true, mes });
 const bot = (era, place, scene, prose, cast, code, states = '') => ({ is_user: false, mes: `### WORLD STATE ###\n**Time:** Evening\n**Location:** ${place}\n**Scene:** ${era} — ${scene}\n***\n\n${prose}\n\n<!-- MHA_CURRENT ${era} | Scene=${code}; ${states}Cast: ${cast} -->` });
@@ -11,6 +12,12 @@ const flash = me('*A flashback takes me. I am small again. I am Toya, and I run 
 const past = bot('MHA-VIG-FB-06', 'The Todoroki house', 'Toya and the baby', '*Your arms are small and they are burning. Rei has the baby in her lap. Enji is in the doorway.*', 'Toya Todoroki, Shoto Todoroki, Rei Todoroki, Enji Todoroki', '02.01', 'Dabi=DB01; Return=MHA-05 08.01; ');
 const start = [greet, me('I am a first-year in Class 1-A.')];
 const dorm = (prose, cast = '{{user}}') => bot('MHA-13', 'Heights Alliance, the player\'s room', 'an evening at the dorms', prose, cast, 'none');
+
+/** A reply with a clock of its own, for the scenes in which time passes. */
+const at = (time, era, place, scene, prose, cast, code, states = '') => ({ is_user: false, mes: bot(era, place, scene, prose, cast, code, states).mes.replace('**Time:** Evening', `**Time:** ${time}`) });
+const kamino = [greet, me('I am Ren Aoki, a reporter near the Kamino ward.'), at('July · 20:50', 'MHA-09', 'Yokohama → Kamino Ward → back street', 'the raid on the bar', '*The heroes break the door in.*', 'Ren Aoki, Kamui Woods, Edgeshot', '04.02')];
+const todorokis = [greet, me('I am Mio Hanabusa, a friend of the family.'), bot('MHA-17', 'The Todoroki house → Dining room', 'a dinner in winter', '*Fuyumi sets the table.*', 'Fuyumi Todoroki, Shoto Todoroki, Natsuo Todoroki', 'none', 'Fuyumi Todoroki=FU17; '), me('*I sit down beside Fuyumi and Natsuo.*')];
+const mirio = [greet, me('I am Ren Aoki, a third-year at U.A.'), bot('MHA-19', 'U.A. High School → a corridor', 'a spring day', '*Mirio grins at Tamaki.*', 'Mirio Togata, Tamaki Amajiki', 'none'), me('*I wave at Mirio.*')];
 
 /** Real cards are long; one of two lines counts as too little to tell. */
 const LONG = ' The house has two floors and a garden with an old apple tree. In the evening the lamps are lit and somebody reads aloud.'.repeat(36);
@@ -45,6 +52,8 @@ export const written = {
     'a few short English sentences': { who: { name: 'Robin', text: '', card: 'A baker in a small town by the sea.' + LONG }, chat: [{ is_user: false, mes: '*The bell over the door rings.* "Good morning! Fresh bread?"' }, me('I go on. I go on. I go on.')], nothing: true },
     'another card, but the chat is of this world': { who: { name: 'Robin', text: 'A gardener.', card: 'A narrator for any story.' }, chat: [{ is_user: false, mes: 'What shall we play?' }, me('Let us play My Hero Academia. I am a first-year at U.A.')], want: /Whom the player plays/, not: /Nothing here says yet/ },
     'a girl by the field': { meta: { swaps: ['Shoto Todoroki = Shoko'] }, chat: [...start, dorm('*Shoko sets down her tea.*', 'Shoko Todoroki, Izuku Midoriya, Momo Yaoyorozu'), me('*I sit down across from Shoko.* "How is your sister?"')], want: /Shoko/, never: /\bShoto\b/ },
+    'an own character called Kai': { who: { name: 'Kai', text: 'Kai Mori, a first-year in Class 1-A. Quirk: Ember Palm.' }, chat: [greet, me('I sit down next to Iida.'), bot('MHA-11', 'Heights Alliance, the common room', 'an evening at the dorms', '*Iida looks up.* "Kai! There you are."', 'Tenya Iida, Kai', 'none', 'Player: own character; '), me('"Here I am."')], person: 'Tenya Iida', not: /Kai Chisaki — character portrait|Quirk — Overhaul/ },
+    'a Kai whom the bot has not been told about yet': { who: { name: 'Kai', text: 'villain. fire hands' }, chat: [greet, me('I sit down.'), bot('MHA-11', 'A bar', 'an evening', '*Spinner looks up.* "Kai."', 'Spinner, Kai', 'none'), me('hi')], want: /they are somebody new who shares a first name/, not: /Kai Chisaki — character portrait|Quirk — Overhaul/ },
     'a girl by the persona': { who: { name: 'Shoko Todoroki', text: 'Shoko Todoroki is a female Shoto Todoroki, with long hair, half white and half red. She is in Class 1-A.' }, chat: [...start, dorm('*The others are already at the table.*', 'Izuku Midoriya, Momo Yaoyorozu, Endeavor'), me('*I sit down.*')], want: /Shoko/, never: /\bShoto\b/ },
     // Shoko is also Koichi Haimawari's mother.
     'a girl by her first name only': { meta: { swaps: ['Shoto Todoroki = Shoko'] }, chat: [...start, dorm('*Shoko sets down her tea.*', 'Shoko, Izuku'), me('*I wave at Shoko.*')], want: /Shoko Todoroki/, never: /\bShoto\b|Haimawari/ },
@@ -57,5 +66,21 @@ export const written = {
     'a what-if from the panel': { meta: { branches: ['COMPRESS_ARM', 'MAGNE_ALIVE'] }, chat: [...start, bot('MHA-16', 'the League\'s hideout', 'an evening with the League', '*Mr. Compress shuffles his cards. Magne leans on the bar.*', 'Mr. Compress, Magne, Tomura Shigaraki', 'none'), me('*I watch the cards.*')], want: /still has both of his own arms/, person: 'Magne' },
     'what-ifs from the facts': { meta: { facts: ['Magne is alive.', 'Twice is alive.', 'Mirko still has both her arms.'] }, chat: [...start, bot('MHA-20', 'the hideout in the woods', 'after the war at Gunga', '*Magne and Twice are arguing about breakfast.*', 'Magne, Twice, Himiko Toga', 'none'), me('*I look from one to the other.*')], want: /Magne/, person: 'Twice' },
     'both at once': { meta: { swaps: ['Mr. Compress = Atsuko'], branches: ['COMPRESS_ARM'] }, chat: [...start, bot('MHA-17', 'the villa', 'an evening with the Front', '*Compress bows, hat in both hands.*', 'Mr. Compress, Himiko Toga, Spinner', 'none'), me('*I clap.*')], want: /both of h(?:er|is) own arms/, never: /\bAtsuhiro\b/ },
+    // The clock of a battle: forty-five minutes in the HUD, then a skip in the player's own words.
+    'a battle goes on by the clock': { chat: [...kamino, me('*I film from across the street.*'), at('July · 21:35', 'MHA-09', 'Yokohama → Kamino Ward → a rooftop', 'above the ward', '*You climb a fire ladder.*', 'Ren Aoki', 'none'), me('*I look over the ward.*')], want: /\[Elsewhere right now: The Kamino raid[\s\S]*about 45 minutes of story time have passed\. The event "The Kamino raid[^"]*" has gone on to this point: The League gives chase/, never: /over by now/ },
+    'a time skip out of a battle': { chat: [...kamino, me('*Five hours later I am back at my desk.*')], want: /about 5 hours of story time have passed\. The event "The Kamino raid[^"]*" is over by now/, not: /\[Elsewhere right now/ },
+    'the same battle with no time passing': { chat: [...kamino, me('*I film from across the street.*')], want: /\[Elsewhere right now: The Kamino raid/, not: /of story time ha(?:s|ve) passed/ },
+    'looking for a flat': { chat: [greet, me('I am Mio Hanabusa, a baker without a Quirk.'), bot('MHA-10', 'Hosu City → a rental office', 'a new home', '*The agent spreads three floor plans on the desk.*', 'Mio Hanabusa', 'none'), me('*I look at the plans.* "I am looking for a flat to rent. How much is the deposit?"')], page: /EVERYDAY LIFE — RENTING A FLAT/ },
+    'an everyday matter in the player\'s own words': { chat: [greet, me('I am Mio Hanabusa, with a pair of ram horns.'), bot('MHA-13', 'Musutafu → a small office', 'a Monday', '*A colleague waves from her desk.*', 'Mio Hanabusa', 'none'), me('*My horns keep catching on the back of the chair, and I give up on sitting.*')], page: /WHEN THE CHAIR DOESN['’]T FIT/i },
+    // Two routes of the story: the pages of those who are left have to read as if it had happened.
+    'the Todorokis in canon': { chat: todorokis, page: /When her father rings/ },
+    'the Todorokis after Endeavor\'s death': { meta: { branches: ['HOOD_END'] }, chat: todorokis, want: /Endeavor: dead; Hood killed him at Hakata/, page: /When Shoto rings[\s\S]*/, never: /When her father rings|MHA-15\): named Number One, and trying to make amends|- Number one: Endeavor/ },
+    'Mirio in canon': { chat: mirio, page: /his again since Eri's Rewind/ },
+    'Mirio while Eri is missing': { meta: { branches: ['ERI_MISSING'] }, chat: mirio, want: /Eri still missing/, page: /Eri was not found in the raid/, never: /since Eri's Rewind|Eri rewound his body|rewinds his body to before the bullet/ },
+    'a story that begins with an episode': { chat: [greet, me('Start at MHA-05 (U.A. Sports Festival), with "The obstacle course".\nI play Ren Aoki, an original character: a first-year in Class 1-A.')], want: /Midnight starts the obstacle race at a crowded exit/ },
+    // The bot's manual names half the world; somebody from it is not in the scene for that.
+    'a greeting that is a page of the manual': { chat: [{ is_user: false, mes: '# CATALOG: ROLES & FACTIONS\n\n**Reference page.**\n\nPlay somebody from canon, such as Himiko Toga or Gang Orca, or a character of your own at the Hosu police.' }, me('Start at MHA-03. I am Mio Hanabusa, a first-year in Class 1-A.')], want: /MHA-03/, not: /Himiko|Toga|Gang Orca|Hosu/ },
+    // Iida was given the state of December, was somewhere else for a reply, and comes back without a code.
+    'somebody comes back as they were': { chat: [...start, bot('MHA-15', 'Heights Alliance → Common room', 'December', '*Iida wipes the table.*', 'Tenya Iida', 'none', 'Tenya Iida=TY16; '), me('*I go for a walk.*'), bot('MHA-15', 'U.A. High School → a path', 'December', '*Snow on the path.*', '{{user}}', 'none'), me('*I walk on.*'), bot('MHA-15', 'Heights Alliance → Common room', 'December', '*Iida looks up from the table.*', 'Tenya Iida', 'none'), me('"Still at it, Iida?"')], page: /TY16 — December, after the joint training/ },
     'an ordinary beginning': { chat: [greet, me('I am a first-year in Class 1-A on the first day at U.A.')] },
 };
