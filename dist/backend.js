@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.7.3. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.7.4. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 'use strict';
 // ---- lib/whatif.js ----
 const __mha_whatif = (() => {
@@ -9318,7 +9318,7 @@ const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
 const ROUTER_VERSION = '1.45.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.7.3';
+const PORT_VERSION = '0.7.4';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -10565,22 +10565,70 @@ function notice(userId, text, level = 'info') {
  * only the connection marked as default for it, and answers "No connection profile found" to a player who chats with one
  * that is not. Then one of the player's own is named: for a trial run it does not matter which.
  */
-async function trialRun(userId, chatId) {
+async function askTrial(userId, chatId) {
     try {
-        return await spindle.generate.dryRun({ chatId }, userId);
+        await spindle.generate.dryRun({ chatId }, userId);
     } catch (error) {
         if (!/no connection profile/i.test(String(error?.message ?? error))) throw error;
         const all = await Promise.resolve(spindle.connections?.list?.(userId)).catch(() => null);
         if (!Array.isArray(all)) throw error;
         if (!all.length) throw new Error('Lumiverse has no connection to an AI yet: add one under Connections');
         const [one] = [...all].sort((a, b) => !!b.is_default - !!a.is_default || !!b.has_api_key - !!a.has_api_key || (b.updated_at ?? 0) - (a.updated_at ?? 0));
-        return spindle.generate.dryRun({ chatId, connectionId: one.id }, userId);
+        await spindle.generate.dryRun({ chatId, connectionId: one.id }, userId);
+    }
+}
+
+/** How long a button waits for a trial run, and how long one that has not come back keeps the next from starting. */
+const TRIAL_MS = 8000, TRIAL_SHORT_MS = 2500, TRIAL_STUCK_MS = 300000;
+const trials = new Map();
+/**
+ * Waits for a trial run, but not for long: some never come back, and in 0.7.3 the notebook, a pin and "Check now" waited
+ * with them. One that is late still counts: the tab and the notebook are told when it is there.
+ */
+async function trialRun(userId, chatId, wait = TRIAL_MS) {
+    let run = trials.get(chatId);
+    if (!run || Date.now() - run.at > TRIAL_STUCK_MS) {
+        run = { at: Date.now(), done: askTrial(userId, chatId) };
+        trials.set(chatId, run);
+        const over = () => { if (trials.get(chatId) === run) trials.delete(chatId); };
+        run.done.then(() => { over(); deskChanged(userId, chatId); }, over);
+    }
+    let timer;
+    try {
+        await Promise.race([run.done, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Lumiverse has not answered yet')), Math.max(0, wait - (Date.now() - run.at))); })]);
+    } finally {
+        clearTimeout(timer);
     }
 }
 
 /**
- * Recomputes the status from what the interceptor saw last, with the current settings and facts. When the chat
- * has not been seen yet, asks Lumiverse for a dry run, which goes through the interceptor without calling the model.
+ * Works out a chat no reply has gone through yet without asking Lumiverse for a trial run: from the chat itself and the MHA
+ * books in the library. Which of them are switched on only a reply or a trial run can say, and that then counts.
+ * @returns {Promise<boolean>} false when the chat cannot be read, is not of this bot, or there are no books
+ */
+async function ownLook(userId, chatId) {
+    const whole = await wholeChat(chatId);
+    if (!whole?.some(m => !m.is_user && /MHA_CURRENT|### WORLD STATE/.test(m.mes))) return false;
+    const state = chatState(chatId);
+    if (!state.worlds) await prepare(userOf(userId));
+    let worlds = state.worlds;
+    if (!worlds) {
+        // Of several copies the one made for Lumiverse, and of these the fullest.
+        const kind = name => [...books.entries()].filter(([, b]) => b.kind === name && (!b.user || b.user === userOf(userId))).sort((a, b) => !!b[1].exact - !!a[1].exact || b[1].entries.length - a[1].entries.length).slice(0, 1).map(([id]) => id);
+        worlds = { story: kind('story'), characters: kind('characters'), world: kind('world'), attached: false };
+        if (!(worlds.story.length + worlds.characters.length + worlds.world.length)) return false;
+    }
+    state.prefs ??= await readPrefs(chatId, userId);
+    const who = state.who ?? await whoIsHere({ chatId, userId });
+    // A reply that came in the meantime knows better.
+    if (state.worlds && state.worlds !== worlds) return true;
+    await route(chatId, userId, worlds, whole.filter(m => !m.is_system).map(m => ({ mes: m.mes, is_user: m.is_user })), null, who);
+    return true;
+}
+
+/**
+ * Recomputes the status from what the interceptor saw last, with the current settings and facts. A chat not seen yet is
+ * worked out from what stands in it (see ownLook), and Lumiverse is asked for a trial run, which nothing waits for then.
  */
 async function refresh(userId, chatId, look = false) {
     const state = chatState(chatId);
@@ -10592,12 +10640,22 @@ async function refresh(userId, chatId, look = false) {
         }
         return;
     }
-    try {
-        await trialRun(userId, chatId);
-    } catch (error) {
-        notice(userId, `Could not check this chat now (${error?.message ?? error}). The status updates with the next reply.`, 'warning');
-        if (look && state.messages) await refresh(userId, chatId);
-    }
+    const seen = await ownLook(userId, chatId).catch(error => { log.warn(`could not work the chat out (${error?.message ?? error})`); return false; });
+    if (seen && !look) return;
+    const failed = async error => {
+        const why = error?.message ?? error, open = await activeChatId(userId);
+        if (open && open !== chatId) return;
+        notice(userId, seen ? `This was worked out from the chat itself, because Lumiverse could not check it now (${why}). The next reply shows which of your lorebooks are switched on.`
+            : `Could not check this chat now (${why}). The status updates with the next reply.`, seen ? 'info' : 'warning');
+    };
+    if (seen) return void trialRun(userId, chatId).catch(failed);
+    // The next button is not held up for longer than a moment, even if the answer comes later.
+    let timer;
+    await Promise.race([
+        trialRun(userId, chatId).catch(async error => { await failed(error); return look && state.messages && state.worlds ? refresh(userId, chatId) : null; }),
+        new Promise(resolve => { timer = setTimeout(resolve, TRIAL_SHORT_MS); }),
+    ]);
+    clearTimeout(timer);
 }
 
 async function onFrontend(payload, userId) {
@@ -10793,7 +10851,7 @@ async function firstPages(chatId) {
     }
 }
 
-/** Works the decision out anew from the chat as it stands. A chat not seen yet goes through a dry run, which asks no model. */
+/** Works the decision out anew from the chat as it stands, also of a chat no reply has gone through yet. */
 async function lookAgain(userId, chatId) {
     const state = chatState(chatId);
     if (state.worlds) {
@@ -10804,7 +10862,12 @@ async function lookAgain(userId, chatId) {
             return;
         }
     }
-    await trialRun(userId, chatId);
+    const seen = await ownLook(userId, chatId).catch(error => { log.warn(`could not work the chat out (${error?.message ?? error})`); return false; });
+    // Once for each chat, and without waiting: which of the books are switched on.
+    const asked = state.tried;
+    state.tried = true;
+    if (!seen) await trialRun(userId, chatId, TRIAL_SHORT_MS);
+    else if (!asked) trialRun(userId, chatId).catch(error => log.info(`no trial run (${error?.message ?? error})`));
 }
 
 const deskBook = (state, userId, kind) => {

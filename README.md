@@ -35,6 +35,12 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
 
+## What is new in 0.7.4
+
+- **The buttons work again.** With 0.7.3 the notebook, **Pin** and **Check now** could do nothing at all: they waited for a look at the
+  chat that Lumiverse does not always answer. Now the extension reads the chat and your MHA lorebooks by itself and shows the result
+  at once. Lumiverse is still asked which of the books are switched on, but nothing waits for that any more.
+
 ## What is new in 0.7.3
 
 - **"No connection profile found. Create one first."** Up to version 1.1.6 Lumiverse said so under **Check now** and left **Last scan** empty

@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.7.3. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.7.4. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 // ---- lib/episodes.js ----
 const __mha_episodes = (() => {
 
@@ -13236,7 +13236,7 @@ function createWindow(ctx, { css, form, hints }) {
     // ---- the notebook itself ----
     let frame = null, dialog = null;
     const desk = createDesk({
-        version: '0.7.3 (router 1.45.1)', context: () => context, settings: () => s.settings, savePrefs, rescan, persona: () => s.persona, cardText: () => s.card, busy: () => s.busy,
+        version: '0.7.4 (router 1.45.1)', context: () => context, settings: () => s.settings, savePrefs, rescan, persona: () => s.persona, cardText: () => s.card, busy: () => s.busy,
         books: s.books, pictures, pick: (field, key) => { pick(field, key).catch(problem); }, pictureFault: () => (fault ? ` ${fault}` : ''), news: async () => JSON.parse(await (await asset('news.json').done).text()), font: () => asset('Bangers-Regular.ttf').done.catch(() => null),
         map(name) { const a = asset(`maps/${name}`); if (!a.url) a.done.then(() => desk.notebook.refresh(), () => {}); return a.url; },
         startHint() {}, turnTo: number => ask('greeting', { page: number }).then(load, () => {}),
