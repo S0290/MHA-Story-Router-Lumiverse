@@ -555,6 +555,39 @@ const ctx = {
     spindle.chats.getActive = activeChat;
     sp.dry = null;
 }
+// A trial run that never comes back: the notebook, a pin and "Check now" do not wait for it.
+{
+    const activeChat = spindle.chats.getActive, chatApi = spindle.chat, within = async (ms, payload, done) => { sp.sent.length = 0; const from = Date.now(); Promise.resolve(sp.front(payload, 'user-1')).catch(() => {}); while (Date.now() - from < ms) { if (sp.sent.some(done)) return Date.now() - from; await new Promise(r => setTimeout(r, 20)); } return null; };
+    const isFilled = p => p.type === 'state' && /MHA-\d\d/.test(p.statusHtml ?? ''), opened = p => p.type === 'desk-answer' && !p.error;
+    for (const [what, dry, readable] of [
+        ['never answers', () => new Promise(() => {}), true],
+        ['never answers, chat not readable', () => new Promise(() => {}), false],
+        ['fails', async () => { throw new Error('Tokenizer could not be loaded'); }, true],
+    ]) {
+        const took = {};
+        for (const [button, payload, done] of [['notebook', { type: 'desk', id: 1, want: 'open' }, opened], ['pin', { type: 'pin', uid: 5 }, p => p.type === 'state'], ['check now', { type: 'refresh' }, isFilled]]) {
+            const id = `hang-${what}-${button}`;
+            spindle.chats.getActive = async () => ({ id, metadata: {} });
+            spindle.chat = readable ? { getMessages: async (_id, { limit = 9999, offset = 0 } = {}) => chat.slice(offset, offset + limit).map(m => ({ ...m, mes: m.content })) } : undefined;
+            sp.dry = dry;
+            took[button] = await within(Number(process.env.WITHIN ?? 20000), payload.type === 'pin' ? { ...payload, chatId: id } : payload, readable ? done : button === 'check now' ? p => p.type === 'notice' : done);
+        }
+        if (process.env.VERBOSE) console.log(sp.sent.filter(p => p.type === 'notice').map(p => p.text));
+        console.log(`trial run ${what}: ${Object.entries(took).map(([k, v]) => `${k} ${v === null ? 'NOTHING' : `${v} ms`}`).join(', ')}`);
+        if (readable) {
+            // What it worked out by itself is what a reply finds.
+            const html = () => (sp.sent.filter(isFilled).at(-1)?.statusHtml ?? '').replace(/\d+(?:\.\d+)? ?ms|\d\d:\d\d(?::\d\d)?/g, '');
+            const own = html(), id = `hang-${what}-check now`;
+            sp.sent.length = 0;
+            await sp.wi({ ...ctxFor(chat, {}), chatId: id });
+            await new Promise(r => setTimeout(r, 60));
+            console.log(`   by itself ${own.length} characters of status, with a reply ${html().length}, ${own === html() ? 'the same' : 'DIFFERENT'}`);
+            assert.equal(own, html(), `${what}: the same as with a reply`);
+        }
+        if (!process.env.LOOK) for (const [button, ms] of Object.entries(took)) assert.ok(ms !== null && ms < (readable ? 3000 : 9000), `${what}: ${button}`);
+    }
+    Object.assign(spindle.chats, { getActive: activeChat }); spindle.chat = chatApi; sp.dry = null;
+}
 const { setup } = await import(pathToFileURL(path.join(here, '../dist/frontend.js')).href);
 const cleanup = setup(ctx);
 assert.deepEqual(sentToBackend[0], { type: 'hello' });
