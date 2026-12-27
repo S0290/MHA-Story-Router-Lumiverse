@@ -41,7 +41,7 @@ const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
 const ROUTER_VERSION = '1.45.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.7.5';
+const PORT_VERSION = '0.7.6';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -275,6 +275,7 @@ function normalizeBook(list) {
             content: String(e.content ?? ''),
             extensions: e.extensions ?? {},
             key: Array.isArray(e.key) ? e.key.map(String) : [],
+            key2: Array.isArray(e.keysecondary) ? e.keysecondary.map(String) : [],
             disable: !!e.disabled,
             constant: !!e.constant,
             group: String(e.group_name ?? ''),
@@ -731,7 +732,7 @@ function takeOut(decision, cfg) {
             if (!e.disable) disabled.push(e.id);
         }
     }
-    return { disabled, forced: [], mutated: [], sent: [], removed };
+    return { disabled, forced: [], mutated: [], sent: [], removed, pages: [] };
 }
 
 /** Pages already read for the people who are of the other sex, for the last few sets of such people: the same pages go out reply after reply. */
@@ -799,6 +800,8 @@ function answerFor(decision, cfg, messages, who) {
     const forced = [];
     const mutated = [];
     const sent = [];
+    /** Every page that goes along, in order: to be able to tell in the finished prompt whether it got there. */
+    const pages = [];
     const removed = { story: 0, characters: 0, world: 0 };
     const period = cfg.hideLater ? periodNumber(decision.state?.era) : null;
 
@@ -820,6 +823,7 @@ function answerFor(decision, cfg, messages, who) {
         forced.push(carrier.entry.id);
         mutated.push({ id: carrier.entry.id, content });
         for (const p of parts) if (p !== carrier) disabled.push(p.entry.id);
+        pages.push(...parts.map(p => ({ id: p.entry.id, book: bookId, text: p.text })));
         sent.push({ book: bookId, counter, carrier: carrier.entry.id, parts: parts.map(p => ({ uid: p.entry.uid, title: p.entry.comment, chars: p.text.length })), chars: content.length });
     };
 
@@ -932,7 +936,7 @@ function answerFor(decision, cfg, messages, who) {
     for (const id of [...decision.worlds.story, ...decision.worlds.characters, ...decision.worlds.world]) {
         if (!routed.has(id)) for (const e of books.get(id).entries) keptPage(e, books.get(id).rules);
     }
-    return { disabled, forced, mutated, sent, removed };
+    return { disabled, forced, mutated, sent, removed, pages };
 }
 
 /** Which of the chat's books are the MHA story, characters and world books, building their indexes as needed. */
@@ -996,6 +1000,7 @@ async function route(chatId, userId, worlds, messages, metadata, who) {
     state.note = noteOf(decision, cfg, prefs);
     decision.menuShown = !!state.note;
     state.decision = decision;
+    state.answer = answer;
     state.decidedAt = Date.now();
     return { decision, answer, cfg };
 }
@@ -1110,10 +1115,12 @@ function statusHtml(state, cfg) {
     const worlds = d?.worlds ?? state?.worlds;
     if (!worlds) return '<div>Open an MHA chat and send a message, or press Check now, to see what the router picks.</div>';
     if (!d || !(worlds.story.length + worlds.characters.length + worlds.world.length)) {
-        return '<div>No MHA story, characters or world lorebook is attached to this chat, so there is nothing to route. Attach the three books to the character, the chat or globally.</div>';
+        return '<div>No MHA story, characters or world lorebook is attached to this chat, so there is nothing to route. Import the three books; whether you also attach them does not matter.</div>';
     }
     if (d.otherWorld) return otherWorldLines(d).map(line => `<div>${escapeHtml(line)}</div>`).join('');
-    const lines = d.unsure ? [`<div class="mha-dim">${UNSURE}</div>`] : [];
+    const how = state.how === 'late' ? 'Lumiverse did not wait for the extension this time (it allows ten seconds), so the extension put its pages into the prompt itself. Replies start sooner if you take the three MHA lorebooks off the character, the chat and the global list: the extension then reads them from your library.'
+        : state.how === 'library' ? 'The MHA lorebooks are not attached to this chat. That is fine, and the fastest way: the extension reads them from your library and puts the pages into the prompt itself.' : '';
+    const lines = [...(how ? [`<div class="mha-dim">${how}</div>`] : []), ...(d.unsure ? [`<div class="mha-dim">${UNSURE}</div>`] : [])];
     const off = (ids, kind, what) => `<div class="mha-book">${escapeHtml(ids.map(id => bookLabel(id, kind)).join(', '))}</div><div class="mha-dim">${what} routing is off. The book is using its own keys.</div>`;
     const inexact = [...d.worlds.story, ...d.worlds.characters, ...d.worlds.world].filter(id => books.get(id) && !books.get(id).exact);
     if (inexact.length) lines.push(`<div class="mha-warn">${escapeHtml(inexact.map(id => bookLabel(id, books.get(id).kind)).join(', '))}: ${inexact.length === 1 ? 'this is an older or changed copy of the MHA lorebook' : 'these are older or changed copies of the MHA lorebooks'}. The story still works, but now and then a page can be missing. Import the newest MHA lorebooks to fix it.</div>`);
@@ -1360,6 +1367,14 @@ async function trialRun(userId, chatId, wait = TRIAL_MS) {
     }
 }
 
+/** The MHA lorebooks of the player's library, for a chat they are not attached to; null when there are none. */
+function fromLibrary(userId) {
+    // Of several copies the one with the most MHA pages, of these the one with the fewest others, and then the newest.
+    const kind = name => [...books.entries()].filter(([, b]) => b.kind === name && (!b.user || b.user === userOf(userId))).sort((a, b) => b[1].pages - a[1].pages || (b[1].pages ? a[1].entries.length - b[1].entries.length : b[1].entries.length - a[1].entries.length) || (b[1].changed ?? 0) - (a[1].changed ?? 0)).slice(0, 1).map(([id]) => id);
+    const worlds = { story: kind('story'), characters: kind('characters'), world: kind('world'), attached: false };
+    return worlds.story.length + worlds.characters.length + worlds.world.length ? worlds : null;
+}
+
 /**
  * Works out a chat no reply has gone through yet without asking Lumiverse for a trial run: from the chat itself and the MHA
  * books in the library. Which of them are switched on only a reply or a trial run can say, and that then counts.
@@ -1372,10 +1387,8 @@ async function ownLook(userId, chatId) {
     if (!state.worlds) await prepare(userOf(userId));
     let worlds = state.worlds;
     if (!worlds) {
-        // Of several copies the one with the most MHA pages, and of these the one with the fewest others.
-        const kind = name => [...books.entries()].filter(([, b]) => b.kind === name && (!b.user || b.user === userOf(userId))).sort((a, b) => b[1].pages - a[1].pages || (b[1].pages ? a[1].entries.length - b[1].entries.length : b[1].entries.length - a[1].entries.length)).slice(0, 1).map(([id]) => id);
-        worlds = { story: kind('story'), characters: kind('characters'), world: kind('world'), attached: false };
-        if (!(worlds.story.length + worlds.characters.length + worlds.world.length)) return false;
+        worlds = fromLibrary(userId);
+        if (!worlds) return false;
     }
     state.prefs ??= await readPrefs(chatId, userId);
     const who = state.who ?? await whoIsHere({ chatId, userId });
@@ -1913,7 +1926,16 @@ async function showIfOpen(userId, chatId) {
 }
 
 /** Runs before Lumiverse activates its lorebooks, with every candidate entry and the chat's messages. */
-async function onWorldInfo(ctx) {
+/** What Lumiverse has handed over for a chat's next prompt: the second hook waits for it, however long Lumiverse itself did. */
+const handedOver = new Map();
+
+function onWorldInfo(ctx) {
+    const at = Date.now(), work = lookAtEntries(ctx);
+    handedOver.set(ctx.chatId, { at, work });
+    return work;
+}
+
+async function lookAtEntries(ctx) {
     try {
         const worlds = worldsOf(ctx.entries ?? [], userOf(ctx.userId));
         if (!(worlds.story.length + worlds.characters.length + worlds.world.length)) {
@@ -1976,11 +1998,132 @@ function notify(decision, userId) {
 }
 
 /** Runs after the prompt is assembled: adds the note with the menus and the facts inside the chat history. */
-async function onPrompt(messages, context) {
+/** How long a reply may wait for the books to be read. Lumiverse gives this hook as long as spindle.json asks for. */
+const READY_MS = 200000;
+/** How long anything else asked of Lumiverse may take meanwhile. */
+const ASK_MS = 10000;
+const within = (work, ms) => {
+    let timer;
+    return Promise.race([work, new Promise(resolve => { timer = setTimeout(() => resolve(null), ms); })]).finally(() => clearTimeout(timer));
+};
+
+/** A few lines of a page to know it by in the finished prompt, where names are filled in and scripts may have changed a line. */
+function isIn(prompt, text) {
+    const lines = text.split('\n').map(l => l.trim()).filter(l => l.length >= 40 && !l.includes('{{'));
+    const step = Math.max(1, Math.ceil(lines.length / 6)), known = lines.filter((_l, i) => i % step === 0);
+    if (!known.length) return prompt.includes(text.trim().split('{{')[0].slice(0, 40));
+    return known.filter(l => prompt.includes(l)).length * 2 >= known.length;
+}
+
+/**
+ * The chat worked out from the MHA books in the library: for a prompt Lumiverse has not handed them over for, because they
+ * are not attached to the chat. Whether the chat is one of this bot at all is decided like for books switched on everywhere.
+ * @returns {Promise<boolean>} whether there is a decision for this prompt now
+ */
+async function lookFromLibrary(given, context) {
+    const { chatId, userId } = context, cfg = await settingsFor(userId);
+    if (!(cfg.enabled || cfg.routeCharacters || cfg.routeWorld)) return false;
+    await within(prepare(userOf(userId)), READY_MS);
+    const worlds = fromLibrary(userId), whole = worlds && await within(wholeChat(chatId), ASK_MS);
+    if (!whole) return false;
+    // As far as this prompt goes: a reply that is being made anew is not part of it.
+    const last = given.filter(m => m?.__isChatHistory && m.sourceMessageId).pop()?.sourceMessageId;
+    const at = last ? whole.findIndex(m => m.id === last) : -1;
+    let read = at >= 0 ? whole.slice(0, at + 1) : whole;
+    if (at < 0 && ['regenerate', 'swipe'].includes(context.generationType) && read.length > 1 && !read[read.length - 1].is_user) read = read.slice(0, -1);
+    const state = chatState(chatId);
+    state.prefs ??= await within(readPrefs(chatId, userId), ASK_MS) ?? prefsFrom(null);
+    state.whole = state.prefs.diary?.recap ? whole : null;
+    const who = await whoIsHere({ chatId, userId });
+    const messages = read.filter(m => !m.is_system).map(m => ({ mes: m.mes, is_user: m.is_user }));
+    const { decision, answer } = await route(chatId, userId, worlds, messages, null, who);
+    if (!decision.otherWorld && !decision.unsure) answer.pages.push(...byOwnKeys(decision, answer, messages));
+    return true;
+}
+
+/**
+ * Whether a page's own keys are in the last two messages: one of its keys, and one of its second keys where it has any. The
+ * long dossiers have second keys that are only there when the player asks for one. The latest message comes first, each
+ * behind a \x01, which is how the books' patterns expect them.
+ */
+function firesIn(messages) {
+    const text = messages.slice(-2).reverse().map(m => `\x01${m.mes}`).join('\n');
+    const found = k => {
+        const re = /^\/(.+)\/([a-z]*)$/s.exec(k);
+        try { return (re ? new RegExp(re[1], re[2].replace(/[gy]/g, '')) : new RegExp(`(?<![\\p{L}\\p{N}])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu')).test(text); } catch { return false; }
+    };
+    return e => e.constant || (e.key.some(found) && (!e.key2.length || e.key2.some(found)));
+}
+
+/** The pages the rules leave to their own keys, as Lumiverse would find them. */
+function byOwnKeys(decision, answer, messages) {
+    const gone = new Set([...answer.disabled, ...answer.pages.map(p => p.id)]), changed = new Map(answer.mutated.map(m => [m.id, m.content]));
+    const fires = firesIn(messages), out = [];
+    for (const id of Object.values(decision.worlds).flatMap(x => (Array.isArray(x) ? x : []))) for (const e of books.get(id)?.entries ?? []) {
+        if (e.disable || !e.content || gone.has(e.id) || !fires(e)) continue;
+        out.push({ id: e.id, book: id, text: changed.get(e.id) ?? e.content });
+    }
+    return out;
+}
+
+/**
+ * Puts the chosen pages into the prompt that did not get there: Lumiverse gives the first hook ten seconds and then goes
+ * on without it, and it hands over no books that are not attached to the chat.
+ */
+async function withPages(given, state, context, all) {
+    const nothing = { messages: given, added: [] }, answer = state.answer;
+    if (!answer?.pages?.length || context.generationType === 'quiet') return nothing;
+    const textOf = m => (typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.map(p => p?.text ?? '').join('\n') : '');
+    const prompt = given.map(textOf).join('\n');
+    const missing = answer.pages.filter(p => !isIn(prompt, p.text));
+    if (!missing.length) return nothing;
+    const name = state.who?.name || 'the player';
+    let text = missing.map(p => p.text).join('\n');
+    if (text.includes('{{')) {
+        const asked = within(Promise.resolve(spindle.macros.resolve(text, { chatId: context.chatId, commit: false, ...forUser(context.userId) })).catch(() => null), ASK_MS);
+        text = String((await asked)?.text || text).replaceAll('{{user}}', name);
+    }
+    // Without the extension's answer Lumiverse went by the books' own keys: what these brought up and the rules leave out goes again.
+    let messages = [...given];
+    if (!all) {
+        const out = new Set(answer.disabled), byId = id => { for (const b of books.values()) if (b.byId.has(id)) return b.byId.get(id); };
+        for (const id of (context.activatedWorldInfo ?? []).map(e => e?.id).filter(id => out.has(id))) {
+            const page = (byId(id)?.content ?? '').replaceAll('{{user}}', name).trim();
+            if (page.length < 40 || missing.some(p => p.id === id)) continue;
+            messages = messages.map(m => (typeof m?.content === 'string' && !m.__isChatHistory && m.content.includes(page) ? { ...m, content: m.content.replace(page, () => '') } : m));
+        }
+        messages = messages.filter((m, i) => m === given[i] || String(m.content).trim() || !m.__isWorldInfoEntry);
+    }
+    // A chat Lumiverse has shortened to fit the model gives up as much more as the pages take.
+    const history = messages.filter(m => m?.__isChatHistory);
+    if (history.length > 8 && history[0].sourceMessageId) {
+        const first = (await within(wholeChat(context.chatId), ASK_MS))?.find(m => !m.is_system)?.id;
+        if (first && first !== history[0].sourceMessageId) {
+            const drop = new Set();
+            for (let i = 0, n = 0; i < history.length - 8 && n < text.length; i++) { drop.add(history[i]); n += textOf(history[i]).length; }
+            messages = messages.filter(m => !drop.has(m));
+        }
+    }
+    const at = recapIndex(messages);
+    messages.splice(at, 0, { role: 'system', content: text });
+    log.info(`${missing.length} of ${answer.pages.length} pages were not in the prompt and were added (${text.length} characters)`);
+    return { messages, added: [at] };
+}
+
+async function onPrompt(given, context) {
     try {
-        const state = chats.get(context?.chatId);
-        if (!state?.decision || Date.now() - state.decidedAt > FRESH_MS) return messages;
+        const handed = handedOver.get(context?.chatId);
+        handedOver.delete(context?.chatId);
+        if (handed) await within(handed.work, READY_MS);
+        let state = chats.get(context?.chatId), how = '';
+        if (!(handed && state?.decision && state.decidedAt >= handed.at) && context?.chatId && context.generationType !== 'quiet') {
+            if (await lookFromLibrary(given, context).catch(error => { log.warn(`could not work the chat out (${error?.message ?? error})`); return false; })) how = 'library';
+            state = chats.get(context.chatId);
+        }
+        if (!state?.decision || Date.now() - state.decidedAt > FRESH_MS) return given;
         const cfg = await settingsFor(context.userId);
+        const { messages, added } = await withPages(given, state, context, how === 'library');
+        state.how = added.length ? how || 'late' : '';
         const real = !(context.isDryRun ?? context.dryRun) && context.generationType !== 'quiet';
         if (cfg.notify && real) notify(state.decision, context.userId);
         // A turning point this chat had long behind it is asked about a few times and no more, so that is counted.
@@ -1993,11 +2136,12 @@ async function onPrompt(messages, context) {
             }, 0);
         }
         const recap = cfg.enabled && !state.decision.otherWorld ? recapFor(state) : '';
-        if (!state.note && !recap) return messages;
-        const out = [...messages], breakdown = [];
+        if (!state.note && !recap && !added.length) return messages;
+        const out = [...messages], breakdown = added.map(at => ({ messageIndex: at, name: 'MHA lorebook pages' }));
         if (state.note) {
             const at = noteIndex(messages, Math.max(0, Math.round(Number(cfg.menuDepth)) || 0));
             out.splice(at, 0, { role: 'system', content: state.note });
+            for (const b of breakdown) if (b.messageIndex >= at) b.messageIndex++;
             breakdown.push({ messageIndex: at, name: 'MHA scene menu and facts' });
         }
         if (recap) {
@@ -2009,8 +2153,14 @@ async function onPrompt(messages, context) {
         return { messages: out, breakdown };
     } catch (error) {
         log.error('could not add the scene menu', error);
-        return messages;
+        return given;
     }
+}
+
+/** A book that was changed or deleted in the library: whatever was worked out from it goes with it. */
+function forget(bookId) {
+    books.delete(bookId);
+    for (const state of chats.values()) if (['story', 'characters', 'world'].some(k => state.worlds?.[k]?.includes(bookId))) Object.assign(state, { worlds: null, decision: null, answer: null, note: '' });
 }
 
 /** Books found not to be MHA books, so they are not read again. */
@@ -2037,11 +2187,19 @@ function prepare(userId) {
                 const page = await spindle.world_books.list({ limit: 200, offset, ...(userId ? { userId } : {}) });
                 for (const book of page.data ?? []) {
                     bookNames.set(book.id, book.name);
-                    if (books.has(book.id)) books.get(book.id).name = book.name;
+                    const known = books.get(book.id);
+                    if (known) {
+                        known.name = book.name;
+                        // Edited since it was read: read again.
+                        if (known.changed && book.updated_at && known.changed !== book.updated_at) forget(book.id);
+                        else { known.changed = book.updated_at; known.listed = true; }
+                    }
                     found.push(book);
                 }
                 if (!page.data?.length || offset + 200 >= (page.total ?? 0)) break;
             }
+            const there = new Set(found.map(b => b.id));
+            for (const [id, b] of books) if (b.listed && b.user === who && !there.has(id)) forget(id);
             for (const book of found) {
                 if (books.has(book.id) || otherBooks.has(book.id)) continue;
                 const first = await spindle.world_books.entries.list(book.id, { limit: 200, offset: 0, ...(userId ? { userId } : {}) });
@@ -2058,7 +2216,7 @@ function prepare(userId) {
                 }
                 await pause();
                 // A reply may have read the book in the meantime.
-                if (!books.has(book.id)) bookFor(book.id, all, userId);
+                if (!books.has(book.id)) Object.assign(bookFor(book.id, all, userId), { changed: book.updated_at, listed: true });
             }
         } catch (error) {
             log.info(`books not read ahead (${error?.message ?? error}); they are read with the first reply instead`);

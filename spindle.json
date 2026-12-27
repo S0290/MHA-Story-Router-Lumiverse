@@ -1,5 +1,5 @@
 {
-  "version": "0.7.5",
+  "version": "0.7.6",
   "name": "MHA - Helper Bot Extension",
   "identifier": "mha_story_router",
   "author": "S0290",
@@ -7,6 +7,7 @@
   "github": "https://github.com/S0290/MHA-Story-Router-Lumiverse",
   "homepage": "https://github.com/S0290/MHA-Story-Router-Lumiverse",
   "permissions": ["generation", "interceptor", "chats", "world_books", "personas", "chat_mutation", "images"],
+  "interceptorTimeoutMs": 240000,
   "entry_backend": "dist/backend.js",
   "entry_frontend": "dist/frontend.js"
 }

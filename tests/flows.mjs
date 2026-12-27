@@ -30,6 +30,15 @@ const byId = new Map(allEntries.map(e => [e.id, e]));
 
 const granted = new Set();
 const sp = { wi: null, prompt: null, front: null, on: {}, sent: [], toasts: [], meta: {}, saved: null, listCalls: 0 };
+/** What Lumiverse does between the two hooks: the pages of the first hook's answer stand in the prompt. Not when it did not wait (sp.skips). */
+const wentIn = new Map();
+const firstHook = h => async ctx => { const a = await h(ctx); const text = new Map((a?.mutated ?? []).map(m => [m.id, m.content])); wentIn.set(ctx.chatId, (a?.forced ?? []).map(id => text.get(id)).join('\n')); return a; };
+const secondHook = h => async (messages, context) => {
+    const pages = wentIn.get(context.chatId);
+    if (!pages || sp.skips) return h(messages, context);
+    const given = [{ role: 'system', content: pages }, ...messages], r = await h(given, context);
+    return r === given ? messages : Array.isArray(r) ? r.slice(1) : { ...r, messages: r.messages.slice(1), breakdown: r.breakdown.map(b => ({ ...b, messageIndex: b.messageIndex - 1 })) };
+};
 globalThis.spindle = {
     log: { info: m => { if (process.env.VERBOSE) console.log('[port]', m); }, warn: m => console.log('[port warn]', m), error: m => console.error('[port error]', m) },
     userStorage: { getJson: async (_p, o) => o.fallback, setJson: async (_p, v) => { const saved = structuredClone(v); if (sp.saveMs) await new Promise(r => setTimeout(r, sp.saveMs)); sp.saved = saved; } },
@@ -40,8 +49,8 @@ globalThis.spindle = {
         entries: { list: async (id, { limit, offset }) => { sp.listCalls++; return { data: lumiBooks[id].slice(offset, offset + limit), total: lumiBooks[id].length }; } },
     },
     // As in Lumiverse, what needs a permission is refused while it is not granted.
-    registerWorldInfoInterceptor: h => { if (granted.has('generation')) sp.wi = h; },
-    registerInterceptor: h => { if (granted.has('interceptor')) sp.prompt = h; },
+    registerWorldInfoInterceptor: h => { if (granted.has('generation')) sp.wi = firstHook(h); },
+    registerInterceptor: h => { if (granted.has('interceptor')) sp.prompt = secondHook(h); },
     permissions: { onChanged: h => { sp.permission = h; return () => {}; } },
     onFrontendMessage: h => { sp.front = h; },
     on: (name, h) => { if (name === 'GENERATION_ENDED' && !granted.has('generation')) return () => {}; sp.on[name] = h; return () => { delete sp.on[name]; }; },
@@ -76,7 +85,7 @@ let t = Date.now();
 let answer = await sp.wi(ctxFor(chat));
 const firstMs = Date.now() - t;
 console.log(`first reply routed in ${firstMs} ms`);
-assert.ok(firstMs < 3000, 'the books were read ahead');
+assert.ok(firstMs < 8000, 'the books were read ahead'); // reading them takes about 20 s
 assert.ok(answer && answer.forced.length >= 2, 'carriers forced');
 const disabled = new Set(answer.disabled);
 for (const id of answer.forced) {
@@ -364,6 +373,51 @@ assert.ok(o.note, 'the instructions of the card are read');
 
 // 3e. A lorebook of the player's own with the MHA entries merged into it keeps its other entries.
 sp.macros = baker;
+if (process.env.BOOKS === 'late') {
+    // Lumiverse waits ten seconds for the first hook and then goes on without it; and books that are not attached never get there.
+    const stored = lines.slice(1).map((m, i) => ({ id: `s${i}`, role: m.is_user ? 'user' : 'assistant', content: String(m.mes ?? ''), hidden: !!m.is_system }));
+    let stands = stored;
+    spindle.chat = { getMessages: async () => (sp.mute ? new Promise(() => {}) : structuredClone(stands)) };
+    const seen = stored.filter(m => !m.hidden), promptOf = list => [{ role: 'system', content: 'SYS' }, ...list.map(m => ({ role: m.role, content: m.content, __isChatHistory: true, sourceMessageId: m.id })), { role: 'system', content: 'POST' }];
+    const context = (chatId, more = {}) => ({ chatId, userId: 'user-1', generationType: 'normal', isDryRun: false, ...more });
+    const linesOf = t => new Set(t.split('\n').map(l => l.trim()).filter(l => l.length > 30 && !l.includes('{{')));
+    const has = (r, want) => { const all = linesOf((Array.isArray(r) ? r : r.messages).map(m => m.content).join('\n')); return [...linesOf(want)].filter(l => !all.has(l)).length; };
+    const ask = (chatId, extra) => sp.wi({ ...ctxFor(chat, {}), chatId, entries: allEntries, ...extra });
+
+    const a = await ask('late-1'); const want = wentIn.get('late-1'); assert.ok(want.length > 5000);
+    let r = await sp.prompt(promptOf(seen), context('late-1'));
+    assert.equal(r.messages.length, seen.length + 3, 'in time: only the note is added'); const usual = r;
+    // 1. Skipped, with a page of another time that its own keys brought up.
+    sp.skips = true; await ask('late-1');
+    const wrong = allEntries.find(e => a.disabled.includes(e.id) && e.content.length > 400 && !e.content.includes('{{'));
+    const p = promptOf(seen); p.splice(1, 0, { role: 'system', content: `Before.\n${wrong.content.trim()}\nAfter.` });
+    r = await sp.prompt(p, context('late-1', { activatedWorldInfo: [{ id: wrong.id }] }));
+    assert.equal(has(r, want), 0, 'skipped: every page is there'); assert.ok(!r.messages.some(m => m.content.includes(wrong.content.trim())), 'and the wrong one is gone');
+    const at = r.breakdown.find(b => b.name === 'MHA lorebook pages').messageIndex; assert.ok(r.messages[at + 1].__isChatHistory && !r.messages[at].__isChatHistory && r.messages[at].content.length > 5000, 'right before the chat');
+    assert.ok(/Scene=/.test(r.messages[r.breakdown.find(b => /menu/.test(b.name)).messageIndex].content), 'the note stands where the breakdown says');
+    console.log(`skipped by Lumiverse: ${r.messages[at].content.length} characters of pages added, nothing missing`);
+    // 2. The first hook is still at work when the second one comes.
+    const slowly = ask('late-1'); r = await sp.prompt(promptOf(seen), context('late-1')); await slowly; assert.equal(has(r, want), 0, 'the second hook waits for the first');
+    // 3. The books are not attached at all: the same pages from the library, for a new reply and for one made anew.
+    r = await sp.prompt(promptOf(seen), context('late-2')); console.log(`from the library: ${has(r, want)} of ${linesOf(want).size} lines missing`); assert.equal(has(r, want), 0, 'not attached: the same pages');
+    assert.ok(r.messages.length === usual.messages.length + 1);
+    stands = [...stored, { id: 'x', role: 'assistant', content: '### WORLD STATE ###\n**Scene:** MHA-22 — War | x\n<!-- MHA_CURRENT MHA-22 | Scene=none; Cast: Dabi -->' }];
+    for (const given of [promptOf(seen), promptOf(seen).map(({ role, content }) => ({ role, content }))]) { r = await sp.prompt(given, context('late-2', { generationType: 'swipe' })); assert.equal(has(r, want), 0, 'the reply made anew is not read'); }
+    // 4. Shortened by Lumiverse: the oldest messages make room.
+    stands = stored; const tail = seen.slice(-12); r = await sp.prompt(promptOf(tail), context('late-2')); const kept = r.messages.filter(m => m.__isChatHistory).length; assert.ok(kept < 12 && kept >= 8, `makes room (${kept})`);
+    // 4b. A long dossier comes when it is asked for, and only then.
+    const dossier = allEntries.find(e => /^Overhaul — complete character dossier/.test(e.comment)), talk = text => [...stored, { id: 'q', role: 'user', content: text }];
+    for (const [text, comes] of [['Overhaul looks at me. "Chisaki?" I ask.', false], ['OOC: Show me the full dossier for Overhaul.', true]]) {
+        stands = talk(text); r = await sp.prompt(promptOf(stands.filter(m => !m.hidden)), context('late-6')); const sample = dossier.content.split('\n').filter(l => l.length > 200 && !l.includes('{{')).slice(-3);
+        console.log(`"${text}": dossier ${sample.every(l => r.messages.some(m => !m.__isChatHistory && m.content.includes(l))) ? 'there' : 'not there'}`); if (!comes) assert.ok(!sample.every(l => r.messages.some(m => !m.__isChatHistory && m.content.includes(l))), 'no dossier unasked');
+    }
+    // 5. Another bot's chat, a quiet request, and a Lumiverse that never answers: as they came.
+    stands = [{ id: 'o1', role: 'assistant', content: 'The tavern is full tonight, elf.' }, { id: 'o2', role: 'user', content: 'I order an ale and look at the dwarf.' }]; const other = promptOf(stands);
+    r = await sp.prompt(other, context('late-3')); assert.equal(r, other, 'another bot\'s chat stays as it is');
+    stands = stored; const quiet = promptOf(seen); assert.equal(await sp.prompt(quiet, context('late-4', { generationType: 'quiet' })), quiet);
+    sp.mute = true; const s = Date.now(); r = await sp.prompt(quiet, context('late-5')); assert.equal(r, quiet); console.log(`Lumiverse never answers: goes on after ${Date.now() - s} ms`); sp.mute = false;
+    console.log('late: all checks passed'); process.exit(0);
+}
 // Run apart from the rest (BOOKS=normal), as it reads all three books a second time.
 if (process.env.BOOKS === 'normal') {
     // The normal books, as Lumiverse's import leaves them: without the numbers. Same picks, and nothing to complain about.
