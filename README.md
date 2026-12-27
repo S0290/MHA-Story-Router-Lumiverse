@@ -35,6 +35,16 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
 
+## What is new in 0.7.6
+
+- **The pages arrive on slow computers too.** Lumiverse gives an extension ten seconds to choose the lorebook pages and then goes
+  on without it. On a slower computer that is not enough, above all for the first message after a start, and the bot got none of
+  the pages. Now the extension checks the finished prompt and adds what is missing itself.
+- **The lorebooks need not be attached any more.** It is faster if they are not: attached, Lumiverse hands over all 15,000 entries
+  with every message. Import the three books, take them off the character, the chat and the global list, and the extension reads
+  them from your library.
+- The first message after starting Lumiverse can take a while on a slow computer, because the books are read then.
+
 ## What is new in 0.7.5
 
 - **The normal lorebooks work exactly.** Lumiverse drops the number of every entry when it imports a book. With the SillyTavern
@@ -156,8 +166,8 @@ With older books everything else works as before.
 
    The character's description is read through Lumiverse's own macros (`{{description}}` and so on), which need no
    permission. Both are used to see whom you play and whether the chat is an MHA story, and go nowhere.
-3. **The books.** Import the three Lumiverse-edition books as world books and attach them to the character (or to
-   the chat, or globally).
+3. **The books.** Import the three books as world books. Attaching them is not needed, and replies start sooner if you
+   do not: the extension reads them from your library and uses them in chats with this bot only.
 4. Open the **MHA** tab in the side drawer. After your next message it shows what was picked.
 
 ## The MHA tab

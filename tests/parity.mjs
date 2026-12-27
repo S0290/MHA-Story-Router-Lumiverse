@@ -91,7 +91,7 @@ globalThis.spindle = {
     chats: { get: async id => ({ id, metadata: sp.meta }), update: async (id, input) => { sp.meta = input.metadata; return { id, metadata: sp.meta }; }, getActive: async () => ({ id: 'chat-1' }) },
     world_books: { list: async () => ({ data: [], total: 0 }), get: async id => ({ id, name: id.replace('book-', '') }), entries: { list: async () => ({ data: [], total: 0 }) } },
     registerWorldInfoInterceptor: h => { sp.wi = h; },
-    registerInterceptor: h => { sp.prompt = h; },
+    registerInterceptor: h => { sp.prompt = async (messages, context) => { const pages = sp.pages ?? '', given = pages ? [{ role: 'system', content: pages }, ...messages] : messages; const r = await h(given, context); return !pages ? r : Array.isArray(r) ? r.slice(1) : { ...r, messages: r.messages.slice(1), breakdown: r.breakdown.map(b => ({ ...b, messageIndex: b.messageIndex - 1 })) }; }; },
     onFrontendMessage: h => { sp.front = h; },
     on: (name, h) => { sp.on[name] = h; },
     sendToFrontend: payload => sp.sent.push(payload),
@@ -140,6 +140,7 @@ function keptOf(list) {
     return { ids: own.map(([world, uid]) => `${world}:${uid}`).sort().join(' '), changed: own.filter(([world, uid, text]) => text !== isOwn(world, uid).content).map(([world, uid, text]) => `${world}:${uid}\n${text}`).sort().join('\n\n') };
 }
 
+const library = { turns: 0, pages: 0, missing: 0, note: 0, extra: [], which: [] };
 /** What the port sends per book: the carrier's text, and the note the prompt interceptor adds. */
 async function portRun(chat, meta) {
     sp.meta = meta;
@@ -161,12 +162,25 @@ async function portRun(chat, meta) {
         out[`${kind}Disabled`] = lumiBooks[name].filter(e => disabled.has(e.id)).length;
     }
     const forced = new Set(answer?.forced ?? []);
+    // The chosen pages stand in the prompt, as Lumiverse puts them there.
+    sp.pages = [...forced].map(id => mutated.get(id)).join('\n');
     out.kept = keptOf(lumiEntries.filter(e => !e.disabled && !disabled.has(e.id) && !forced.has(e.id)).map(e => [e.world_book_id.replace('book-', ''), e._uid, mutated.get(e.id) ?? e.content]));
     const prompt = [{ role: 'system', content: 'SYSTEM' }, ...chat.map(m => ({ role: m.is_user ? 'user' : 'assistant', content: m.mes, __isChatHistory: true }))];
     const res = await sp.prompt(prompt, { chatId: 'chat-1', userId: 'user-1', generationType: 'normal', isDryRun: true });
     const added = Array.isArray(res) ? null : res.messages[res.breakdown[0].messageIndex];
     out.menu = added?.content ?? '';
     out.menuAt = Array.isArray(res) ? -1 : res.breakdown[0].messageIndex;
+    if (process.env.LIBRARY) {
+        // The same turn with the books not attached: the same pages and the same note have to be in the prompt.
+        const inTime = sp.pages; sp.pages = '';
+        spindle.chat = { getMessages: async () => chat.map((m, i) => ({ id: `m${i}`, role: m.is_user ? 'user' : 'assistant', content: m.mes })) };
+        const r = await sp.prompt(prompt, { chatId: `library-${++library.turns}`, userId: 'user-1', generationType: 'normal', isDryRun: true });
+        const others = (Array.isArray(r) ? r : r.messages).filter(m => !m.__isChatHistory).map(m => m.content), linesIn = t => new Set(t.split('\n').map(l => l.trim()).filter(l => l && !l.includes('{{')));
+        const there = linesIn(others.join('\n')), wanted = linesIn(inTime), missing = [...wanted].filter(l => !there.has(l)).length;
+        library.pages += wanted.size ? 1 : 0; library.missing += missing ? 1 : 0; library.note += (out.menu && !others.includes(out.menu)) ? 1 : 0;
+        const page = Array.isArray(r) ? '' : r.messages[r.breakdown.find(b => /pages/.test(b.name))?.messageIndex]?.content ?? ''; library.extra.push(page.length - inTime.length);
+        if (missing || (out.menu && !others.includes(out.menu))) library.which.push(`${library.turns}: ${missing} of ${wanted.size}`);
+    }
     return out;
 }
 
@@ -243,5 +257,6 @@ for (const r of rows) {
     console.log(`${r.file.padEnd(27)} #${String(r.turn).padStart(4)}  ${flags}  (ST ${r.stMs} ms, port ${r.luMs} ms)`);
     for (const k of ['story', 'characters', 'world']) if (r[`${k}Info`]) console.log(`      ${k}: ST ${r[`${k}Info`].st} chars, port ${r[`${k}Info`].lu} chars`);
 }
+if (process.env.LIBRARY) console.log(`from the library: ${library.turns} turns, ${library.pages} with pages; pages missing in ${library.missing}, another note in ${library.note}; median ${library.extra.sort((a, b) => a - b)[library.extra.length >> 1]} characters more by their own keys, most ${library.extra.at(-1)}`, library.which.slice(0, 8));
 console.log(`\nmode ${mode}: ${rows.length} turns, ${bad} with a difference`);
 console.log(`other fronts of a battle in the note: ${rows.filter(r => r.fronts === 'both').length} turns on both sides, ${rows.filter(r => r.fronts && r.fronts !== 'both').length} on one side only`);
