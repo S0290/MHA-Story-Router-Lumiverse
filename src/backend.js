@@ -39,7 +39,7 @@ const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
 const ROUTER_VERSION = '1.45.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.7.2';
+const PORT_VERSION = '0.7.3';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -1282,6 +1282,24 @@ function notice(userId, text, level = 'info') {
 }
 
 /**
+ * A trial run of the next prompt: it goes through the interceptor, and no model is called. Up to 1.1.6 Lumiverse takes
+ * only the connection marked as default for it, and answers "No connection profile found" to a player who chats with one
+ * that is not. Then one of the player's own is named: for a trial run it does not matter which.
+ */
+async function trialRun(userId, chatId) {
+    try {
+        return await spindle.generate.dryRun({ chatId }, userId);
+    } catch (error) {
+        if (!/no connection profile/i.test(String(error?.message ?? error))) throw error;
+        const all = await Promise.resolve(spindle.connections?.list?.(userId)).catch(() => null);
+        if (!Array.isArray(all)) throw error;
+        if (!all.length) throw new Error('Lumiverse has no connection to an AI yet: add one under Connections');
+        const [one] = [...all].sort((a, b) => !!b.is_default - !!a.is_default || !!b.has_api_key - !!a.has_api_key || (b.updated_at ?? 0) - (a.updated_at ?? 0));
+        return spindle.generate.dryRun({ chatId, connectionId: one.id }, userId);
+    }
+}
+
+/**
  * Recomputes the status from what the interceptor saw last, with the current settings and facts. When the chat
  * has not been seen yet, asks Lumiverse for a dry run, which goes through the interceptor without calling the model.
  */
@@ -1296,7 +1314,7 @@ async function refresh(userId, chatId, look = false) {
         return;
     }
     try {
-        await spindle.generate.dryRun({ chatId }, userId);
+        await trialRun(userId, chatId);
     } catch (error) {
         notice(userId, `Could not check this chat now (${error?.message ?? error}). The status updates with the next reply.`, 'warning');
         if (look && state.messages) await refresh(userId, chatId);
@@ -1507,7 +1525,7 @@ async function lookAgain(userId, chatId) {
             return;
         }
     }
-    await spindle.generate.dryRun({ chatId }, userId);
+    await trialRun(userId, chatId);
 }
 
 const deskBook = (state, userId, kind) => {

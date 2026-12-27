@@ -35,6 +35,12 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
 
+## What is new in 0.7.3
+
+- **"No connection profile found. Create one first."** Up to version 1.1.6 Lumiverse said so under **Check now** and left **Last scan** empty
+  when none of your connections was marked as default, even if you were chatting with one. Now the extension names one of yours
+  for this look at the chat. Nothing is sent to it.
+
 ## What is new in 0.7.2
 
 - **Skipped events no longer stay on offer** (router 1.45.1). If you began something, such as the room contest, and walked away
