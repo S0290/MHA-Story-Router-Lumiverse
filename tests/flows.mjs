@@ -364,6 +364,19 @@ assert.ok(o.note, 'the instructions of the card are read');
 
 // 3e. A lorebook of the player's own with the MHA entries merged into it keeps its other entries.
 sp.macros = baker;
+// Run apart from the rest (BOOKS=normal), as it reads all three books a second time.
+if (process.env.BOOKS === 'normal') {
+    // The normal books, as Lumiverse's import leaves them: without the numbers. Same picks, and nothing to complain about.
+    const bare = Object.entries(lumiBooks).flatMap(([, list]) => list.map(e => { const { mha_st, ...extensions } = e.extensions ?? {}; return { ...e, id: `bare-${e.id}`, world_book_id: `bare-${e.world_book_id}`, extensions }; }));
+    const all = Object.values(lumiBooks).flat(), title = new Map([...all, ...bare].map(e => [e.id, e.comment]));
+    const shown = r => { const out = new Set(r.disabled); return [...title.keys()].filter(id => !out.has(id)); };
+    const chatOf = async (entries, chatId) => { const r = await sp.wi({ ...ctxFor(chat, {}), chatId, entries }); const has = new Set(entries.map(e => e.id)); return shown(r).filter(id => has.has(id)).map(id => title.get(id)); };
+    const [a, b] = [await chatOf(all, 'chat-31'), await chatOf(bare, 'chat-32')];
+    assert.ok(a.length > 0 && a.length < all.length);
+    assert.deepEqual(b, a, 'the normal books bring up the same pages');
+    console.log(`normal books: ${b.length} entries left in, the same as with the Lumiverse edition`);
+    process.exit(0);
+}
 const mixed = [...lumiBooks['book-mha_1_characters_progression_slim'], ...Array.from({ length: 300 }, (_, i) => ({ id: `own${i}`, world_book_id: 'x', comment: `Silverwood ${i}`, content: 'Elves.', disabled: false, constant: i < 3, extensions: {}, key: ['elf'], order_value: i, group_name: '', priority: 10 }))].map(e => ({ ...e, world_book_id: 'book-mixed', book_source: 'global' }));
 let m = await sp.wi({ ...ctxFor(other, {}), chatId: 'chat-3', entries: mixed });
 assert.equal(m.disabled.filter(id => id.startsWith('own')).length, 0, 'the other entries of a merged book stay');
