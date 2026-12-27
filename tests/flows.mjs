@@ -47,7 +47,8 @@ globalThis.spindle = {
     on: (name, h) => { if (name === 'GENERATION_ENDED' && !granted.has('generation')) return () => {}; sp.on[name] = h; return () => { delete sp.on[name]; }; },
     sendToFrontend: payload => sp.sent.push(payload),
     toast: { info: (...a) => sp.toasts.push(a) },
-    generate: { dryRun: async () => ({}) },
+    generate: { dryRun: async (input, userId) => (sp.dry ? sp.dry(input, userId) : {}) },
+    connections: { list: async userId => { if (!userId) throw new Error('userId is required for operator-scoped extensions'); return structuredClone(sp.connections ?? []); } },
     personas: { getActive: async userId => { if (!userId) throw new Error('userId is required for operator-scoped extensions'); if (sp.persona === 'refused') throw new Error('PERMISSION_DENIED'); return sp.persona ?? null; } },
     macros: { resolve: async (template, options = {}) => { if (!options.userId) throw new Error('userId is required for operator-scoped extensions'); if (sp.macroMs) await new Promise(r => setTimeout(r, sp.macroMs)); sp.macroCalls = (sp.macroCalls ?? 0) + 1; if (sp.macros === 'fail') throw new Error('no macros'); if (sp.macros === 'hang') return new Promise(() => {}); return { text: template.replace(/\{\{(\w+)\}\}/g, (m, k) => sp.macros?.[k] ?? { user: 'User', persona: '', isGroupChat: 'no', char: 'Card', description: 'My Hero Academia RPG', personality: '', scenario: '', system: '' }[k] ?? m), diagnostics: [] }; } },
 };
@@ -515,6 +516,45 @@ const ctx = {
     sendToBackend: payload => sentToBackend.push(payload),
     onBackendMessage: fn => { backendHandler = fn; return () => {}; },
 };
+// "Check now" in a chat not seen yet, with the connections as Lumiverse picks them for a trial run: up to 1.1.6 the one named
+// or the default and no other, later any of the player's.
+{
+    const shown = [];
+    const lumiverse = old => async ({ chatId, connectionId }, userId) => {
+        const all = sp.connections ?? [], active = old ? null : all.find(c => c.id === sp.active) ?? all.find(c => c.is_default) ?? all[0];
+        const one = connectionId ? all.find(c => c.id === connectionId) : old ? all.find(c => c.is_default) : active;
+        if (!one) throw new Error(old ? 'No connection profile found. Create one first.' : 'No connection profile found. Configure a default connection or select one for this chat.');
+        shown.push(one.id);
+        await sp.wi({ ...ctxFor(chat), chatId, userId });
+        await sp.prompt(prompt, { chatId, userId, generationType: 'normal', isDryRun: true });
+        return {};
+    };
+    const conn = (id, more = {}) => ({ id, name: id, provider: 'openai', model: 'm', is_default: false, has_api_key: true, updated_at: 1, ...more });
+    const activeChat = spindle.chats.getActive;
+    let round = 0;
+    for (const [what, old, connections, expected] of [
+        ['old, none is the default', true, [conn('no-key', { has_api_key: false, updated_at: 9 }), conn('a'), conn('b', { updated_at: 5 })], 'b'],
+        ['old, one is the default', true, [conn('a', { updated_at: 5 }), conn('d', { is_default: true })], 'd'],
+        ['old, only one without a key', true, [conn('local', { has_api_key: false })], 'local'],
+        ['old, no connection at all', true, [], null],
+        ['new, none is the default', false, [conn('a'), conn('b')], 'a'],
+        ['new, no connection at all', false, [], null],
+    ]) {
+        const id = `check-${++round}`;
+        spindle.chats.getActive = async () => ({ id, metadata: {} });
+        Object.assign(sp, { connections, dry: lumiverse(old) });
+        shown.length = 0;
+        const sent = await front({ type: 'refresh' });
+        const said = sent.filter(p => p.type === 'notice').map(p => p.text).join(' '), filled = /MHA-\d\d/.test(sent.filter(p => p.type === 'state').at(-1)?.statusHtml ?? '');
+        console.log(`check now, ${what}: ${shown.join() || 'no trial run'}${said ? ` | ${said}` : ''} | status ${filled ? 'filled' : 'empty'}`);
+        assert.equal(shown.join(), expected ?? '', what);
+        assert.equal(filled, !!expected, `${what}: Last scan`);
+        if (expected) assert.equal(said, '', `${what}: no warning`);
+        else assert.ok(/no connection to an AI yet: add one under Connections/.test(said), `${what}: says what to do`);
+    }
+    spindle.chats.getActive = activeChat;
+    sp.dry = null;
+}
 const { setup } = await import(pathToFileURL(path.join(here, '../dist/frontend.js')).href);
 const cleanup = setup(ctx);
 assert.deepEqual(sentToBackend[0], { type: 'hello' });
