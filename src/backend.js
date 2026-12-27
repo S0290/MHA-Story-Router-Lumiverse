@@ -34,12 +34,14 @@ import { PERIODS } from '../lib/periods.js';
 import { AHEAD, pack } from '../lib/wire.js';
 // Its maps, its fonts and its newspaper (assets/), written into the script by tools/bundle.mjs.
 import ASSETS from '../assets/all.json';
+import { NUMBERS } from './numbers.js';
+import { titleHash } from './titles.js';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
 const ROUTER_VERSION = '1.45.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.7.4';
+const PORT_VERSION = '0.7.5';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -202,10 +204,45 @@ function unchanged(info, list) {
     });
 }
 
+let numberTables = null;
+
+/**
+ * The numbers and orders of a normal (SillyTavern) MHA book, which Lumiverse's import drops: found again by the entries'
+ * titles. Entries of the player's own in the same book get numbers after all of these. Null when it is no MHA book, or
+ * so old or changed that the titles no longer fit.
+ */
+function numbersByTitle(list) {
+    numberTables ??= NUMBERS.map(text => {
+        const byTitle = new Map(), rows = text.split(' ');
+        for (const row of rows) {
+            const [h, uid, order] = row.split('.').map(x => parseInt(x, 36));
+            if (byTitle.has(h)) byTitle.get(h).push({ uid, order }); else byTitle.set(h, [{ uid, order }]);
+        }
+        return { size: rows.length, byTitle };
+    });
+    // Titles used more than once are told apart by their place in the book.
+    const inOrder = list.map(e => ({ id: e.id, at: Number(e.order_value) || 0, h: titleHash(String(e.comment ?? '')) })).sort((a, b) => a.at - b.at);
+    for (const { size, byTitle } of numberTables) {
+        const used = new Map(), found = new Map();
+        for (const { id, h } of inOrder) {
+            const n = used.get(h) ?? 0, hit = byTitle.get(h)?.[n];
+            if (hit) { found.set(id, hit); used.set(h, n + 1); }
+        }
+        if (found.size < size * 0.9) continue;
+        found.known = found.size;
+        let next = 1000000;
+        for (const { id, at } of inOrder) if (!found.has(id)) found.set(id, { uid: next++, order: at });
+        return found;
+    }
+    return null;
+}
+
 /** Lumiverse's entries of one book in the shape the rules were written for (SillyTavern's). */
 function normalizeBook(list) {
-    const stOf = e => e.extensions?.mha_st;
-    const exact = list.length > 0 && list.every(e => Number.isFinite(Number(stOf(e)?.uid)));
+    const stored = list.length > 0 && list.every(e => Number.isFinite(Number(e.extensions?.mha_st?.uid)));
+    const byTitle = stored ? null : numbersByTitle(list);
+    const stOf = byTitle ? e => byTitle.get(e.id) : e => e.extensions?.mha_st;
+    const exact = stored || !!byTitle;
     let uidOf;
     if (exact) {
         uidOf = e => Number(stOf(e).uid);
@@ -229,6 +266,7 @@ function normalizeBook(list) {
     };
     return {
         exact,
+        known: stored ? list.length : byTitle?.known ?? 0,
         entries: list.map(e => ({
             id: e.id,
             uid: uidOf(e),
@@ -250,8 +288,8 @@ function bookFor(bookId, list, userId) {
     const known = books.get(bookId);
     if (known && unchanged(known, list)) return known;
     const started = now();
-    const { exact, entries } = normalizeBook(list);
-    const info = { user: userId ?? '', name: bookNames.get(bookId) ?? '', kind: 'other', source: '', entries, byId: new Map(entries.map(e => [e.id, e])), rules: null, story: null, timetables: null, situations: null, places: null, dated: new Map(), exact };
+    const { exact, known: pages, entries } = normalizeBook(list);
+    const info = { user: userId ?? '', name: bookNames.get(bookId) ?? '', kind: 'other', source: '', entries, byId: new Map(entries.map(e => [e.id, e])), rules: null, story: null, timetables: null, situations: null, places: null, dated: new Map(), exact, pages };
     if (entries.some(isStoryEntry)) {
         info.kind = 'story';
         // The timetables of the events fought on several fronts are not scenes: they are read apart (see lib/fronts.js).
@@ -287,7 +325,7 @@ function bookFor(bookId, list, userId) {
     }
     for (const k of [...scenePeople.keys()]) if (k.startsWith(`${bookId}.`)) scenePeople.delete(k);
     books.set(bookId, info);
-    if (info.kind !== 'other') log.info(`"${info.name || bookId}" is the ${info.kind} book (${entries.length} entries${exact ? '' : ', no stored entry numbers'}), read in ${Math.round(now() - started)} ms`);
+    if (info.kind !== 'other') log.info(`"${info.name || bookId}" is the ${info.kind} book (${entries.length} entries${exact ? '' : ', an older or changed copy'}), read in ${Math.round(now() - started)} ms`);
     return info;
 }
 
@@ -1078,7 +1116,7 @@ function statusHtml(state, cfg) {
     const lines = d.unsure ? [`<div class="mha-dim">${UNSURE}</div>`] : [];
     const off = (ids, kind, what) => `<div class="mha-book">${escapeHtml(ids.map(id => bookLabel(id, kind)).join(', '))}</div><div class="mha-dim">${what} routing is off. The book is using its own keys.</div>`;
     const inexact = [...d.worlds.story, ...d.worlds.characters, ...d.worlds.world].filter(id => books.get(id) && !books.get(id).exact);
-    if (inexact.length) lines.push(`<div class="mha-warn">${escapeHtml(inexact.map(id => bookLabel(id, books.get(id).kind)).join(', '))}: ${inexact.length === 1 ? 'this book has' : 'these books have'} no stored entry numbers, so ties are broken by the import's display order. Use the books made for Lumiverse for the exact behaviour.</div>`);
+    if (inexact.length) lines.push(`<div class="mha-warn">${escapeHtml(inexact.map(id => bookLabel(id, books.get(id).kind)).join(', '))}: ${inexact.length === 1 ? 'this is an older or changed copy of the MHA lorebook' : 'these are older or changed copies of the MHA lorebooks'}. The story still works, but now and then a page can be missing. Import the newest MHA lorebooks to fix it.</div>`);
 
     if (d.player && d.storyOn) lines.push(`<div class="mha-pick">${escapeHtml(playedLine(d.player))}</div>`);
     for (const s of d.swaps ?? []) lines.push(`<div class="mha-pick">${escapeHtml(swapText(s))}</div>`);
@@ -1334,8 +1372,8 @@ async function ownLook(userId, chatId) {
     if (!state.worlds) await prepare(userOf(userId));
     let worlds = state.worlds;
     if (!worlds) {
-        // Of several copies the one made for Lumiverse, and of these the fullest.
-        const kind = name => [...books.entries()].filter(([, b]) => b.kind === name && (!b.user || b.user === userOf(userId))).sort((a, b) => !!b[1].exact - !!a[1].exact || b[1].entries.length - a[1].entries.length).slice(0, 1).map(([id]) => id);
+        // Of several copies the one with the most MHA pages, and of these the one with the fewest others.
+        const kind = name => [...books.entries()].filter(([, b]) => b.kind === name && (!b.user || b.user === userOf(userId))).sort((a, b) => b[1].pages - a[1].pages || (b[1].pages ? a[1].entries.length - b[1].entries.length : b[1].entries.length - a[1].entries.length)).slice(0, 1).map(([id]) => id);
         worlds = { story: kind('story'), characters: kind('characters'), world: kind('world'), attached: false };
         if (!(worlds.story.length + worlds.characters.length + worlds.world.length)) return false;
     }

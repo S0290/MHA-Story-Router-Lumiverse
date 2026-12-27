@@ -35,6 +35,12 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
 
+## What is new in 0.7.5
+
+- **The normal lorebooks work exactly.** Lumiverse drops the number of every entry when it imports a book. With the SillyTavern
+  files some place and character pages could therefore be missing or be the wrong ones. The extension now finds the numbers again
+  by the entries' titles, so there is only one set of books for SillyTavern and Lumiverse. No need to import anything again.
+
 ## What is new in 0.7.4
 
 - **The buttons work again.** With 0.7.3 the notebook, **Pin** and **Check now** could do nothing at all: they waited for a look at the
@@ -107,11 +113,9 @@ With older books everything else works as before.
 
 - Lumiverse, with its owner account (only the owner can install extensions).
 - The Living World card.
-- The three lorebooks, **Lumiverse edition** (`MHA_CHARACTERS.json`, `MHA_WORLD.json`, `MHA_STORY.json` from the
-  `books` folder of this release). They are the same books as the SillyTavern ones, with each entry's SillyTavern
-  number and order kept in the entry: Lumiverse's import drops both, and the rules use them to break ties. The
-  SillyTavern files work too, but some character and world picks then come out slightly differently; the status
-  says so when a book lacks the numbers. The years long before the story, and memories of them, need all three books
+- The three lorebooks (`MHA_CHARACTERS.json`, `MHA_WORLD.json`, `MHA_STORY.json`), the same files as for SillyTavern. If you
+  have the Lumiverse edition of an earlier release, that works just as well. **Last scan** says so when a book is an
+  older or changed copy. The years long before the story, and memories of them, need all three books
   from 22 December 2026 or later; the other fronts of a battle need the story book from 17 December 2026 or later. The
   side stories, and the states of everyone who got them since, need the books of 23 December 2026. The what-ifs need
   the books shared together with 1.32.2 of the SillyTavern extension (23 December 2026) or later; the gender swap works
@@ -239,8 +243,8 @@ extension is updated.
 
 ## Reporting problems
 
-Say what happened, which era, and copy the **Last scan** text from the tab. Lumiverse's version and whether the
-books are the Lumiverse edition help too.
+Say what happened, which era, and copy the **Last scan** text from the tab. Lumiverse's version and the date of
+your lorebooks help too.
 
 ## Building
 
@@ -252,6 +256,9 @@ node tools/bundle.mjs
 
 `tools/desk.mjs` takes the notebook out of the SillyTavern extension (`node --expose-internals tools/desk.mjs <its folder>`): it
 copies the modules and cuts the notebook's share out of its `index.js` into `lib/desk.js`.
+
+`tools/numbers.mjs` writes the table of entry numbers (`src/numbers.js`) from the three lorebooks. Run it for every new edition of
+the books, before `tools/bundle.mjs`.
 
 `tools/lumiverse-books.mjs` makes the Lumiverse edition of a book from the SillyTavern file:
 
