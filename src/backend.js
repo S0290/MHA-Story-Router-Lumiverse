@@ -39,9 +39,9 @@ import { titleHash } from './titles.js';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.47.1';
+const ROUTER_VERSION = '1.47.2';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.7.10';
+const PORT_VERSION = '0.7.11';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -560,7 +560,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
     const castRules = rulesOf(worlds.characters[0]);
     const cast = castRules ? selectCharacters(castRules, routed, cfg) : null;
     // Also with the other fronts switched off: nobody is sent on to the next arc in the middle of a battle.
-    const fight = trail && cfg.sceneMenu && (cfg.otherFronts || cfg.leadWhenOver) ? battleNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null, battle = cfg.otherFronts ? fight : null;
+    const fight = trail && cfg.sceneMenu ? battleNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null, battle = cfg.otherFronts ? fight : null;
     if (cfg.enabled) {
         const seenIds = new Set();
         for (const id of worlds.story) {
@@ -568,7 +568,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
             if (!index) continue;
             const progress = cfg.sceneMenu ? readProgress(chat, era) : null;
             const companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whoIsPlayed(people, changes?.players, me, routed.setup) : null);
-            const result = select(storyView(index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle, inBattle: !!fight, before: { messages: read, clean: s => withoutSharedNames(people, s) } });
+            const result = select(storyView(index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle, fight, before: { messages: read, clean: s => withoutSharedNames(people, s) } });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id: sceneId, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;

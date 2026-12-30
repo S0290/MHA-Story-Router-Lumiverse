@@ -22,6 +22,8 @@ const extDir = process.env.EXT_DIR ?? path.join(root, 'extensions/MHA-Story-Rout
 const names = { story: 'mha_3_story_progression_slim', characters: 'mha_1_characters_progression_slim', world: 'mha_2_world_progression_tiered' };
 const books = Object.fromEntries(Object.values(names).map(n => [n, JSON.parse(fs.readFileSync(path.join(process.env.WORLDS_DIR ?? path.join(root, 'worlds'), `${n}.json`), 'utf8'))]));
 const saved = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')).extension_settings.mha_story_router;
+// Other settings than the saved ones: SETTINGS='{"otherFronts":false}'
+if (process.env.SETTINGS) Object.assign(saved, JSON.parse(process.env.SETTINGS));
 const chatFiles = process.env.WRITTEN ? [] : process.env.CHATS ? process.env.CHATS.split('|') : recentChats(6);
 
 // ---------------------------------------------------------------- SillyTavern side
