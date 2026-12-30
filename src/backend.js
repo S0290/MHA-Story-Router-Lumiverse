@@ -39,9 +39,9 @@ import { titleHash } from './titles.js';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.46.0';
+const ROUTER_VERSION = '1.47.0';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.7.8';
+const PORT_VERSION = '0.7.9';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -63,7 +63,7 @@ const STORY_KIND_ORDER = { reference: 200, scene: 210, interlude: 210, aftermath
 /** What the settings may be set to from the drawer tab. */
 const SETTING_RULES = {
     enabled: 'bool', neighbourEras: 'bool', sceneMenu: 'bool', holdAhead: 'bool', playedScenes: 'bool', skipHint: 'bool',
-    leadOnMatch: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', otherFronts: 'bool', disclosures: 'bool',
+    leadOnMatch: 'bool', leadWhenOver: 'bool', guardFromMatch: 'bool', moveOnStall: 'bool', markElsewhere: 'bool', otherFronts: 'bool', disclosures: 'bool',
     trackerPresence: 'bool', creaturesPresent: 'bool', contactsPresent: 'bool', notify: 'bool', routeCharacters: 'bool', mentionEntries: 'bool',
     mentionCards: 'bool', stateMenu: 'bool', menuNeedFirst: 'bool', standInStates: 'bool', bookStarts: 'bool',
     placePictures: 'bool', episodePictures: 'bool', notebookLook: ['auto', 'day', 'night', 'vigilante', 'villain'],
@@ -559,7 +559,8 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
     const behind = trail && cfg.sceneMenu ? leftBehind(timetables, trail, era, cfg, on) : null;
     const castRules = rulesOf(worlds.characters[0]);
     const cast = castRules ? selectCharacters(castRules, routed, cfg) : null;
-    const battle = trail && cfg.sceneMenu && cfg.otherFronts ? battleNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null;
+    // Also with the other fronts switched off: nobody is sent on to the next arc in the middle of a battle.
+    const fight = trail && cfg.sceneMenu && (cfg.otherFronts || cfg.leadWhenOver) ? battleNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null, battle = cfg.otherFronts ? fight : null;
     if (cfg.enabled) {
         const seenIds = new Set();
         for (const id of worlds.story) {
@@ -567,7 +568,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
             if (!index) continue;
             const progress = cfg.sceneMenu ? readProgress(chat, era) : null;
             const companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whoIsPlayed(people, changes?.players, me, routed.setup) : null);
-            const result = select(storyView(index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle });
+            const result = select(storyView(index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle, inBattle: !!fight });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id: sceneId, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;
@@ -1028,6 +1029,9 @@ function progressText(result) {
 function endingText(result) {
     const next = result.menu.ending.era;
     if (result.menu.ending.skip) return `Time skip: the menu shows the bot the periods that follow ${result.era} and asks it to set the one the story now stands in. To set it yourself, write "Set stage ${next}." (or another code) in your message.`;
+    const over = result.menu.ending.over, how = `To go there at once, press "Next arc" in the Hero notebook or write "Set stage ${next}." in your message.`;
+    if (over?.kind === 'missed') return `A new day begins, and no scene of ${result.era} has come up for a while: the bot is asked whether the story has moved on to ${next}. ${how}`;
+    if (over) return `${result.era} is over in this story: the bot is asked to go on to ${next} ${over.gap && over.reached !== true ? 'when the story gets to that time' : over.morning || over.reached ? 'now' : 'with the next new day'}, also in a scene of your own. ${how}`;
     if (result.menu.ending.byMatch) return `What is happening matches scenes of ${next}, the period after ${result.era}: the menu shows them to the bot and asks it to switch the code if its reply plays one. To switch it yourself, write "Set stage ${next}." in your message.`;
     return `${result.era} is ending: the menu also shows the bot where ${next} begins and asks it to switch the code when the story gets there. To switch it yourself, write "Set stage ${next}." in your message.`;
 }
