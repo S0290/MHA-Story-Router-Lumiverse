@@ -24,7 +24,7 @@ a boy, with another name if you like. The OVAs, the Team-Up Missions and the Sch
 side stories. Other lorebooks are not touched, and a chat that has nothing to do with MHA gets nothing from these
 books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.46.0), unchanged: `lib/` holds its logic files
+The routing is the SillyTavern extension's own code (router 1.47.0), unchanged: `lib/` holds its logic files
 and tables as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -34,6 +34,14 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 (same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
+
+## What is new in 0.7.9
+
+- **The story goes on to the next arc by itself** (router 1.47.0). In a story of your own the bot often stayed in an arc that was
+  long over, until you wrote "Set stage". Now it is told when an arc's main event is over in your story, and that the next arc
+  begins with the next new day or time jump, also in a scene that is not from canon. Arcs that lie weeks apart wait for the date.
+- **"Next arc" in the Hero notebook**, on the first page, for when it still does not: it puts the line into your message.
+- The books stay as they are.
 
 ## What is new in 0.7.8
 
