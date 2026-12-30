@@ -39,9 +39,9 @@ import { titleHash } from './titles.js';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.47.0';
+const ROUTER_VERSION = '1.47.1';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.7.9';
+const PORT_VERSION = '0.7.10';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -568,7 +568,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
             if (!index) continue;
             const progress = cfg.sceneMenu ? readProgress(chat, era) : null;
             const companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whoIsPlayed(people, changes?.players, me, routed.setup) : null);
-            const result = select(storyView(index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle, inBattle: !!fight });
+            const result = select(storyView(index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle, inBattle: !!fight, before: { messages: read, clean: s => withoutSharedNames(people, s) } });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id: sceneId, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;
@@ -1017,7 +1017,7 @@ function escapeHtml(text) {
 function progressText(result) {
     const p = result.progress;
     if (!p) return '';
-    const where = p.moved ? `the bot named no scene after one near the end of its chapter, and the best matches agree that the story has moved on to chapter ${p.chapter}`
+    const where = p.moved ? `the bot named no scene in its last reply, and the best matches agree that the story has moved on to chapter ${p.chapter}`
         : p.named ? `the story has reached chapter ${p.chapter}`
         : p.own ? `the bot names no scene in ${result.era} (a story of its own), so its place is taken from the best match of the moment (chapter ${p.chapter})`
         : `the bot has named no scene in ${result.era} yet, so the story counts as at its start (chapter ${p.chapter})`;
