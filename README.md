@@ -24,7 +24,7 @@ a boy, with another name if you like. The OVAs, the Team-Up Missions and the Sch
 side stories. Other lorebooks are not touched, and a chat that has nothing to do with MHA gets nothing from these
 books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.45.2), unchanged: `lib/` holds its logic files
+The routing is the SillyTavern extension's own code (router 1.46.0), unchanged: `lib/` holds its logic files
 and tables as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -34,6 +34,14 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 (same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
+
+## What is new in 0.7.8
+
+- **The right Nomu** (router 1.46.0). The bot nearly always writes just "Nomu", and then only a short general page came. Now the
+  extension works out which one is meant, from the period, the place and the description: the one at the U.S.J., the three in Hosu,
+  the one with the saws at the training camp, Hood, the High-Ends and Near High-Ends of Jaku. The ones from the Kamino warehouse,
+  the ordinary ones under the hospital in Jaku and the white ones in Fukuoka have pages of their own.
+- For this you need the new characters lorebook (`MHA_CHARACTERS.json`): import it again. With the old one everything stays as it was.
 
 ## What is new in 0.7.7
 

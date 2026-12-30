@@ -6,6 +6,9 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
+// On a busy computer: SLOW=5 waits five times as long everywhere.
+const SLOW = Number(process.env.SLOW) || 1, pause = ms => new Promise(r => setTimeout(r, ms * SLOW));
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 // A SillyTavern user folder with the three books, the SillyTavern extension and MHA chats.
 const root = process.env.ST_USER_DIR ?? 'C:/sillytavern_install/SillyTavern-Launcher/SillyTavern/data/default-user';
@@ -70,7 +73,7 @@ for (const permission of ['generation', 'interceptor', 'chats', 'world_books', '
 assert.ok(sp.wi && sp.prompt && sp.on.GENERATION_ENDED, 'signed up once the permissions are there');
 // Reading ahead starts two seconds after loading; wait until its page reads stop (building blocks the timers).
 for (let last = -1, still = 0; still < 3; ) {
-    await new Promise(r => setTimeout(r, 500));
+    await pause(500);
     if (sp.listCalls > 0 && sp.listCalls === last) still++; else still = 0;
     last = sp.listCalls;
 }
@@ -85,7 +88,7 @@ let t = Date.now();
 let answer = await sp.wi(ctxFor(chat));
 const firstMs = Date.now() - t;
 console.log(`first reply routed in ${firstMs} ms`);
-assert.ok(firstMs < 8000, 'the books were read ahead'); // reading them takes about 20 s
+assert.ok(firstMs < 8000 * SLOW, 'the books were read ahead'); // reading them takes about 20 s
 assert.ok(answer && answer.forced.length >= 2, 'carriers forced');
 const disabled = new Set(answer.disabled);
 for (const id of answer.forced) {
@@ -116,7 +119,7 @@ res = await sp.prompt(prompt, { chatId: 'other-chat', userId: 'user-1', generati
 assert.ok(Array.isArray(res), 'no note in a chat that was not routed');
 
 // 3. The tab's requests.
-const front = async payload => { sp.sent.length = 0; await sp.front(payload, 'user-1'); await new Promise(r => setTimeout(r, 20)); return sp.sent.slice(); };
+const front = async payload => { sp.sent.length = 0; await sp.front(payload, 'user-1'); await pause(20); return sp.sent.slice(); };
 let out = await front({ type: 'hello' });
 let state = out.find(p => p.type === 'state');
 assert.ok(state && state.statusHtml.includes('mha-book'), 'status shown');
@@ -293,7 +296,7 @@ assert.ok(!/Every front with a line at this step/.test(over) && !/\[Elsewhere ri
 // Two quick changes to the same field, the first still being saved: the last one stays.
 sp.saveMs = 30;
 for (const everywhere of [false, true, false]) sp.front({ type: 'swaps', text: 'Shoto Todoroki = Shoko', everywhere }, 'user-1');
-await new Promise(r => setTimeout(r, 400));
+await pause(400);
 sp.saveMs = 0;
 await front({ type: 'hello' });
 assert.deepEqual(sp.saved.swapsEverywhere, [], 'not in every chat after all');
@@ -302,13 +305,13 @@ const late = [{ ...chat[0] }, says('I join the League.'), bot('MHA-11', 'Mr. Com
 g = await goesOut(late);
 assert.deepEqual(mine().asked ?? {}, {}, 'a dry run counts nothing');
 await goesOut(late, sp.meta, { isDryRun: false, generationType: 'quiet' });
-await new Promise(r => setTimeout(r, 30));
+await pause(30);
 assert.deepEqual(mine().asked ?? {}, {}, 'nor does a quiet one');
 await goesOut(late, sp.meta, { isDryRun: false });
-await new Promise(r => setTimeout(r, 30));
+await pause(30);
 assert.deepEqual(Object.values(mine().asked ?? {}), [1], 'a real one does');
 await goesOut(late, sp.meta, { isDryRun: false });
-await new Promise(r => setTimeout(r, 30));
+await pause(30);
 assert.deepEqual(Object.values(mine().asked ?? {}), [2], 'once per reply');
 console.log(`asked about turning points long past: ${JSON.stringify(mine().asked)}`);
 sp.meta = { ...sp.meta, mha_story_router: { ...mine(), asked: {} } };
@@ -440,7 +443,7 @@ assert.equal(m.disabled.length, mixed.filter(e => !e.id.startsWith('own') && !e.
 sp.macros = null; sp.macroMs = 300;
 const before = structuredClone(sp.meta);
 const preparing = sp.wi(ctxFor(chat, structuredClone(sp.meta)));
-await new Promise(r => setTimeout(r, 60));
+await pause(60);
 await front({ type: 'era', value: 'MHA-09' });
 await preparing; sp.macroMs = 0;
 state = (await front({ type: 'hello' })).find(p => p.type === 'state');
@@ -458,7 +461,7 @@ assert.equal(sent.filter(p => p.type === 'state').at(-1)?.chatId, 'chat-1', 'the
 // A reply that ends in a chat that is no longer open does not take over the tab.
 sp.sent.length = 0;
 await sp.wi({ ...ctxFor(chat, sp.meta), chatId: 'chat-4' });
-await new Promise(r => setTimeout(r, 80));
+await pause(80);
 assert.ok(!sp.sent.some(p => p.type === 'state' && p.chatId === 'chat-4'), 'the state of a chat in the background is not sent');
 
 // 3g. So little is said that nobody could tell: the books stay in, the note says so first, and so does the tab.
@@ -511,7 +514,7 @@ await sp.wi(ctxFor(chat, sp.meta));
 await front({ type: 'pin', uid: 5 });
 const both = [sp.front({ type: 'facts', text: 'Twice is alive.' }, 'user-1'), sp.front({ type: 'unpin', uid: 5 }, 'user-1')];
 await Promise.all(both);
-await new Promise(r => setTimeout(r, 60));
+await pause(60);
 assert.deepEqual(sp.meta.mha_story_router.facts, ['Twice is alive.'], 'the facts are kept');
 assert.deepEqual(sp.meta.mha_story_router.pins, [], 'and the pin is gone');
 await front({ type: 'facts', text: '' });
@@ -624,7 +627,7 @@ const ctx = {
 }
 // A trial run that never comes back: the notebook, a pin and "Check now" do not wait for it.
 {
-    const activeChat = spindle.chats.getActive, chatApi = spindle.chat, within = async (ms, payload, done) => { sp.sent.length = 0; const from = Date.now(); Promise.resolve(sp.front(payload, 'user-1')).catch(() => {}); while (Date.now() - from < ms) { if (sp.sent.some(done)) return Date.now() - from; await new Promise(r => setTimeout(r, 20)); } return null; };
+    const activeChat = spindle.chats.getActive, chatApi = spindle.chat, within = async (ms, payload, done) => { sp.sent.length = 0; const from = Date.now(); Promise.resolve(sp.front(payload, 'user-1')).catch(() => {}); while (Date.now() - from < ms * SLOW) { if (sp.sent.some(done)) return Date.now() - from; await new Promise(r => setTimeout(r, 20)); } return null; };
     const isFilled = p => p.type === 'state' && /MHA-\d\d/.test(p.statusHtml ?? ''), opened = p => p.type === 'desk-answer' && !p.error;
     for (const [what, dry, readable] of [
         ['never answers', () => new Promise(() => {}), true],
@@ -647,7 +650,7 @@ const ctx = {
             const own = html(), id = `hang-${what}-check now`;
             sp.sent.length = 0;
             await sp.wi({ ...ctxFor(chat, {}), chatId: id });
-            await new Promise(r => setTimeout(r, 60));
+            await pause(60);
             console.log(`   by itself ${own.length} characters of status, with a reply ${html().length}, ${own === html() ? 'the same' : 'DIFFERENT'}`);
             assert.equal(own, html(), `${what}: the same as with a reply`);
         }
