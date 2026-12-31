@@ -39,9 +39,9 @@ import { titleHash } from './titles.js';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.47.2';
+const ROUTER_VERSION = '1.48.0';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.7.11';
+const PORT_VERSION = '0.7.12';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -619,7 +619,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
 
     // What is happening on the other fronts of a battle at this moment, for the fronts the player is not on. Who is
     // on a front is read from the Cast line (and a scene tracker) only: someone the reply merely mentions is not.
-    const fronts = trail && cfg.otherFronts ? frontsNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null;
+    const fronts = trail && cfg.otherFronts ? frontsNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on, { played: cast?.player?.name, alias: n => (people?.byName?.get(normalizeName(n)) ?? []).flatMap(e => e.names ?? []) }) : null;
     if (fronts?.text) fronts.text = recast.say(fronts.text);
     // How far each part of those events has come, for the map.
     const events = trail ? eventStates(timetables, trail, era, cfg, on) : null;
@@ -1166,6 +1166,7 @@ function statusHtml(state, cfg) {
         const f = d.fronts;
         lines.push(`<div class="mha-pick"><b>${escapeHtml(frontsHead(f))}</b></div>`);
         if (f.here.length) lines.push(`<div class="mha-dim">${escapeHtml(`Left out, the player is there: ${f.here.join('; ')}`)}</div>`);
+        if (f.near?.length) lines.push(`<div class="mha-dim">${escapeHtml(`Near enough to come to the player: ${f.near.join(', ')}`)}</div>`);
         if (f.text && d.menuShown) lines.push(`<details><summary>Sent to the bot (${f.shown.length} ${f.shown.length === 1 ? 'front' : 'fronts'})</summary><div class="mha-menu">${escapeHtml(f.text)}</div></details>`);
         else if (!f.text && !f.over) lines.push('<div class="mha-dim">Every front with a line at this step is one the player is on: nothing to send.</div>');
     }
