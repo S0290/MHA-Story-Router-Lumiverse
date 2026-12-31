@@ -24,7 +24,7 @@ a boy, with another name if you like. The OVAs, the Team-Up Missions and the Sch
 side stories. Other lorebooks are not touched, and a chat that has nothing to do with MHA gets nothing from these
 books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.47.2), unchanged: `lib/` holds its logic files
+The routing is the SillyTavern extension's own code (router 1.48.0), unchanged: `lib/` holds its logic files
 and tables as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -34,6 +34,12 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 (same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
+
+## What is new in 0.7.12
+
+- **People come to your front of a battle by themselves** (router 1.48.0). If your story skipped the scenes that bring people in,
+  nobody ever came. The bot is now told who is near enough to join you, heroes and villains, where they are and what would bring
+  them. Needs the story book that comes with 0.7.12; with an older one everything works as before.
 
 ## What is new in 0.7.11
 
