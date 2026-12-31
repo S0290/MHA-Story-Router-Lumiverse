@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.7.13. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.7.14. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 // ---- lib/episodes.js ----
 const __mha_episodes = (() => {
 
@@ -1171,6 +1171,22 @@ function parseHud(mes) {
     return { fields, end: afterHead + (divider ? divider.index + divider[0].length : block.length) };
 }
 
+/**
+ * What ends a Quirk, for the ones the model has its own idea of. The page in the world book says that Erasure lasts until the
+ * eyes blink, also when the one who is caught gets out of sight. In a chat where that page was loaded the model wrote it down
+ * while it was thinking, and twenty lines later the Quirk was back because a cloud had come in between: "line of sight" is what
+ * it has learned about Erasure everywhere else, and its own earlier replies said so too. So the rule stands in the note beside
+ * the scene menu, where the model reads what to do, for as long as the Quirk is in play.
+ */
+const QUIRK_RULES = Object.freeze([{
+    name: 'Erasure',
+    sign: /\bErasure\b(?!\s+(?:Hero|Spot)\b)|\beras(?:e|es|ed|ing)\b[^.!?\n]{0,30}\bquirks?\b/i,
+    text: 'Erasure in this story: sight is needed only to catch someone. From then on their Quirk stays off until the one using Erasure blinks or shuts their eyes; that frees everyone at once, and they have to be seen again to be caught again. Losing sight of somebody who is caught ends nothing: not cover, smoke, cloud, glare or distance, and not the user turning away or looking at something else. Erasure needs no continuous line of sight, whatever earlier replies say. If it ends, the text shows the blink; as long as there is none, it holds. To keep such a fight open, never hand a Quirk back: those who are caught fight on without it, or they and their allies go for the eyes with grit, water or a blow. Against a player who is using it that is an attempt and no more: whether they blink is for their own next message to say.',
+}]);
+
+/** The rules of the Quirks in play, for the note, or ''. */
+const quirkRulesText = state => QUIRK_RULES.filter(x => state?.quirkRules?.includes(x.name)).map(x => `[${x.text}]`).join('\n');
+
 /** The HUD of a reply as it stands there, or '' without one. */
 function hudText(mes) {
     const text = String(mes ?? ''), hud = parseHud(text);
@@ -1673,6 +1689,10 @@ function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
         sceneTitle: '', beat: '', location: '',
         /** The HUD's Affiliation line: the player's own organisation and rank. */
         affiliation: '',
+        /** The HUD's Quirk line and its Condition line ("Erasure · Stolen", "Erasure active"). */
+        quirks: '', condition: '',
+        /** The Quirks in play whose rule goes into the note (see QUIRK_RULES). */
+        quirkRules: [],
         /** The HUD's Time line, and that of the bot's reply before it with the era it carried: for time skips. */
         time: '', prevTime: '', prevEra: null,
         cast: [], branches: [],
@@ -1780,6 +1800,10 @@ function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
         }
         if (hud?.fields.location) state.location = hud.fields.location.replace(/\*+/g, '').trim();
         if (hud?.fields.affiliation) state.affiliation = hud.fields.affiliation.replace(/\*+/g, '').trim();
+        state.quirks = (hud?.fields.quirk ?? '').replace(/\*+/g, '').trim();
+        state.condition = (hud?.fields.condition ?? '').replace(/\*+/g, '').trim();
+        // (The hidden updates count too: "Condition: Quirk suppressed by Erasure".)
+        state.quirkRules = QUIRK_RULES.filter(x => x.sign.test(mes) || (newest?.is_user && x.sign.test(String(newest.mes ?? '')))).map(x => x.name);
         if (hud?.fields.time) {
             state.time = hud.fields.time.replace(/\*+/g, '').trim();
             // The bot's reply before this one, to see whether the clock jumped between them.
@@ -3919,7 +3943,7 @@ function searchTitles(index, text, limit = 8) {
     return out.sort((a, b) => b.rank - a.rank).slice(0, limit);
 }
 
-return { DEFAULT_SETTINGS, SENSITIVITY, tokenize, plainLetters, analyse, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, stripMarkup, restage, arcIn, isThere, normalizeEra, parseHud, hudText, parseCurrent, parseSceneChoice, startScene, SIDE_FROM, SHARED_FROM, readProgress, leftSince, comesBack, CHANGES_LIMIT, parseChanged, parseHappened, parsePlayer, readChanges, sceneTrail, isAside, splitSceneLine, isManual, readState, buildQuery, FACTS_LIMIT, cleanFacts, formatFacts, readTracker, dayOfYear, minutesBetween, skipMinutes, readSkip, ERA_CALENDAR, MAIN_EVENT, overNight, disclosureText, disclosureCall, MEMORY_NOTE, ELSEWHERE_NOTE, sceneIsElsewhere, scenesElsewhere, isPastPeriod, compareEras, runThrough, buildIndex, indexing, storyView, rankScenes, followingEra, formatMenu, memoryScene, afterFlashback, earlierCodes, earlierYears, select, searchTitles };
+return { DEFAULT_SETTINGS, SENSITIVITY, tokenize, plainLetters, analyse, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, stripMarkup, restage, arcIn, isThere, normalizeEra, parseHud, QUIRK_RULES, quirkRulesText, hudText, parseCurrent, parseSceneChoice, startScene, SIDE_FROM, SHARED_FROM, readProgress, leftSince, comesBack, CHANGES_LIMIT, parseChanged, parseHappened, parsePlayer, readChanges, sceneTrail, isAside, splitSceneLine, isManual, readState, buildQuery, FACTS_LIMIT, cleanFacts, formatFacts, readTracker, dayOfYear, minutesBetween, skipMinutes, readSkip, ERA_CALENDAR, MAIN_EVENT, overNight, disclosureText, disclosureCall, MEMORY_NOTE, ELSEWHERE_NOTE, sceneIsElsewhere, scenesElsewhere, isPastPeriod, compareEras, runThrough, buildIndex, indexing, storyView, rankScenes, followingEra, formatMenu, memoryScene, afterFlashback, earlierCodes, earlierYears, select, searchTitles };
 })();
 
 // ---- lib/everyday.data.js ----
@@ -4433,6 +4457,9 @@ function hideLaterLines(text, now) {
     return { text: cleaned.join('\n').replace(/\n{3,}/g, '\n\n').trim(), hidden };
 }
 
+/** The Quirk a page of the Quirk section is about: "Quirk — Erasure — after Jaku" is about Erasure. */
+const quirkOf = e => (e.kind === 't' && /^Quirk$/i.test(e.comment.split(' — ')[0]) ? norm(e.comment.split(' — ')[1] ?? '') : '');
+
 /**
  * @param {object} facts Parsed world.facts.json
  * @param {Set<string>} [on] The what-ifs that hold (see worldView)
@@ -4542,11 +4569,14 @@ function buildWorldIndex(facts, on = new Set()) {
             byAdoption.get(owner).push(e);
         }
     }
+    // The pages of the Quirk section by the name of the Quirk, for reading the HUD's Quirk line.
+    const byQuirk = new Map();
+    for (const e of entries) if (quirkOf(e)) byQuirk.set(quirkOf(e), [...(byQuirk.get(quirkOf(e)) ?? []), e]);
     // Names that belong to at least one tiered place.
     const tieredTerms = new Set([...byTerm].filter(([, list]) => list.some(e => e.tier > 0)).map(([key]) => key));
     // Ordinary words a page also answers to ("stadium", "hospital"). They count when they stand alone.
     const plainWords = new Set(entries.flatMap(e => e.terms).filter(t => /^[a-z]+$/.test(t)));
-    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, byAdoption, tieredTerms, plainWords, rules: entries.filter(e => e.kind === 'r'), everyday: entries.filter(e => e.kind === 't' && (e.cues.length || e.strong.length || e.places.length)), strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: all.length, facts, whatIfs: new Set(all.flatMap(e => (e.whatIf ? [...e.whatIf.when, ...e.whatIf.unless, ...(e.whatIf.more ?? []).flatMap(x => x[0])] : []))) };
+    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byQuirk, byOwner, byAdoption, tieredTerms, plainWords, rules: entries.filter(e => e.kind === 'r'), everyday: entries.filter(e => e.kind === 't' && (e.cues.length || e.strong.length || e.places.length)), strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: all.length, facts, whatIfs: new Set(all.flatMap(e => (e.whatIf ? [...e.whatIf.when, ...e.whatIf.unless, ...(e.whatIf.more ?? []).flatMap(x => x[0])] : []))) };
 }
 
 /** How many combinations of what-ifs are kept ready. */
@@ -4679,10 +4709,15 @@ function undatedQuirkPage(text) {
     return `[How these powers work. How far this person has them, and at what cost, is what this story says.]\n${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}`;
 }
 
+/** Words beside a Quirk in the HUD that say it was somebody else's: "Erasure · Stolen". */
+const RE_NOT_THEIRS = /\b(?:stolen|stole|taken|took|copied|copy|borrowed|acquired|received|given|granted|transferred|inherited)\b/i;
+/** How many pages the status panel brings at most: one who takes Quirks can have a long list. */
+const PANEL_PAGES = 6;
+
 /**
  * Chooses the topic entries for this turn.
  * @param {ReturnType<typeof buildWorldIndex>} index
- * @param {{era: string|null, location: string, affiliation?: string, userText: string, botText: string, recentText: string}} state
+ * @param {{era: string|null, location: string, affiliation?: string, quirks?: string, condition?: string, userText: string, botText: string, recentText: string}} state
  * @param {Partial<typeof WORLD_DEFAULTS>} [settings]
  * @param {{presentPeople?: {label: string, aliases: string[]}[], places?: ReturnType<typeof buildPlaceIndex>}} [extra]
  *   The people in the scene with every normalised spelling of their names, so their Quirks come along, and the
@@ -4763,6 +4798,22 @@ function selectWorld(index, state, settings = {}, extra = {}) {
             if (page) own.set(page.uid, { entry: page, score: 3.6, term, reason: 'your organisation in the HUD' });
         }
     }
+    // Quirks that stand in the HUD without their owner being there and mostly without anybody naming them: one the player has
+    // taken or copied, and one the Condition line names ("Erasure active"). (A player who had stolen Erasure held it for ten
+    // replies, five of them without its page, and in one of those it ended because they turned their head.)
+    // A Quirk of the player's own that only has the same name as one of canon's brings nothing: it is another one.
+    const panel = new Map();
+    const intoPanel = (pages, term) => {
+        const page = (pages.some(e => e.owners.length) ? pages.filter(e => e.owners.length) : pages).map(e => ({ e, gap: has(e.def, eraIdx) ? -1 : longAgo ? null : gapBefore(e.def, eraIdx, index.eras) }))
+            .filter(x => x.gap !== null).sort((a, b) => a.gap - b.gap || width(a.e.def) - width(b.e.def) || b.e.order - a.e.order || a.e.uid - b.e.uid)[0]?.e;
+        if (page && panel.size < PANEL_PAGES && !panel.has(page.uid)) panel.set(page.uid, { entry: page, score: 2.1, term, reason: 'Quirk in the HUD' });
+    };
+    for (const item of String(state.quirks ?? '').split(/[;,|\n]/).filter(x => RE_NOT_THEIRS.test(x))) {
+        for (const part of item.split(/[·•:()[\]–—]| - /)) if (index.byQuirk.has(norm(part))) intoPanel(index.byQuirk.get(norm(part)), norm(part));
+    }
+    const suffers = new Map();
+    countTerms(index, state.condition, suffers, 'panel');
+    for (const term of suffers.keys()) intoPanel(index.byTerm.get(term).filter(e => quirkOf(e) === term), term);
     // A place with a general name ("Shopping District") only counts while one of the places it lies inside
     // is named somewhere this turn.
     // The whole text is searched for the ancestor's names, because a longer name can swallow a shorter one
@@ -4914,12 +4965,13 @@ function selectWorld(index, state, settings = {}, extra = {}) {
     const told = new Set([...brought.values()].filter(x => x.ahead).flatMap(x => x.entry.terms.map(norm)));
     if (told.size) for (const [uid, x] of scored) if (/^Quirk$/i.test(x.entry.comment.split(' — ')[0]) && !x.entry.owners.length && told.has(norm(x.term))) scored.delete(uid);
     for (const uid of replaced) if (!brought.has(uid)) scored.delete(uid);
-    for (const uid of brought.keys()) { scored.delete(uid); chain.delete(uid); own.delete(uid); }
+    for (const uid of brought.keys()) { scored.delete(uid); chain.delete(uid); own.delete(uid); panel.delete(uid); }
+    for (const uid of panel.keys()) { if (replaced.has(uid)) panel.delete(uid); else scored.delete(uid); }
     // The player's organisation is listed once, as theirs, and does not use up a place among the named entries.
     for (const uid of own.keys()) { scored.delete(uid); chain.delete(uid); }
     result.picks = [...[...scored.values()]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
-        .slice(0, Math.max(0, cfg.maxWorld)), ...own.values(), ...brought.values(), ...chain.values(), ...called]
+        .slice(0, Math.max(0, cfg.maxWorld)), ...own.values(), ...brought.values(), ...panel.values(), ...chain.values(), ...called]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
         .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score, ...(x.ahead ? { ahead: true } : {}) }));
     return result;
@@ -13872,7 +13924,7 @@ function createWindow(ctx, { css, form, hints }) {
     // ---- the notebook itself ----
     let frame = null, dialog = null;
     const desk = createDesk({
-        version: '0.7.13 (router 1.48.1)', context: () => context, settings: () => s.settings, savePrefs, rescan, persona: () => s.persona, cardText: () => s.card, busy: () => s.busy,
+        version: '0.7.14 (router 1.48.2)', context: () => context, settings: () => s.settings, savePrefs, rescan, persona: () => s.persona, cardText: () => s.card, busy: () => s.busy,
         books: s.books, pictures, pick: (field, key) => { pick(field, key).catch(problem); }, pictureFault: () => (fault ? ` ${fault}` : ''), news: async () => JSON.parse(await (await asset('news.json').done).text()), font: () => asset('Bangers-Regular.ttf').done.catch(() => null),
         map(name) { const a = asset(`maps/${name}`); if (!a.url) a.done.then(() => desk.notebook.refresh(), () => {}); return a.url; },
         startHint() {}, turnTo: number => ask('greeting', { page: number }).then(load, () => {}),

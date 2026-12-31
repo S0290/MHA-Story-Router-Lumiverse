@@ -17,7 +17,7 @@
  * number (uid) or its insertion order, which the rules use to break ties. A book whose entries carry
  * extensions.mha_st = { uid, order } gives both back exactly; without it the import's display order stands in.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from '../lib/core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT, quirkRulesText } from '../lib/core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, namesSomeone, normalizeName, addRecordInfo, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from '../lib/characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from '../lib/world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, eventStates, spanOf } from '../lib/fronts.js';
@@ -39,9 +39,9 @@ import { titleHash } from './titles.js';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.48.1';
+const ROUTER_VERSION = '1.48.2';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.7.13';
+const PORT_VERSION = '0.7.14';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -652,7 +652,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who) {
         swaps: recast.swaps,
         swapNote: formatSwaps(recast.swaps, isHere, era),
         player: cast?.player ? { ...cast.player, note: cast.playerText } : null,
-        state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast, time: state.time, affiliation: state.affiliation },
+        state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast, time: state.time, affiliation: state.affiliation, quirkRules: state.quirkRules },
         duplicateBooks: worlds.story.length > 1 || worlds.characters.length > 1 || worlds.world.length > 1,
     };
 }
@@ -709,7 +709,7 @@ function noteOf(decision, cfg, prefs) {
     // new name; the facts are the player's own words and stay as they are.
     const pairs = (decision?.swaps ?? []).flatMap(s => s.rename);
     const named = [played, changed, fronts, earlier, back, menu?.text, states].map(x => (x && pairs.length ? renameIn(x, pairs) : x));
-    const parts = [facts, decision?.swapNote, ...named].filter(Boolean);
+    const parts = [facts, decision?.swapNote, ...named, cfg.enabled && cfg.routeWorld ? quirkRulesText(decision?.state) : ''].filter(Boolean);
     if (decision?.unsure && parts.length) parts.unshift(NOT_SURE_NOTE);
     return parts.join('\n');
 }
@@ -1208,6 +1208,7 @@ function statusHtml(state, cfg) {
         }
     }
     if (state.dossierAsk.length) lines.push(`<div class="mha-dim">Dossier going out with the next reply: ${escapeHtml(state.dossierAsk.join(', '))}</div>`);
+    if (cfg.routeWorld && d.state?.quirkRules?.length) lines.push(`<div class="mha-dim">Sent beside the scene menu: what ends ${escapeHtml(d.state.quirkRules.join(', '))}.</div>`);
     if (d.facts) lines.push(`<div class="mha-dim">Facts of this story: ${d.facts.lines} sent with every reply (about ${Math.round(d.facts.chars / 4)} tokens).</div>`);
 
     if (d.worlds.world.length && !d.worldOn) lines.push(off(d.worlds.world, 'world', 'World'));
