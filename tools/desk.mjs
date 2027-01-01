@@ -103,7 +103,13 @@ while (need.length) { const f = need.pop(); if (done.has(f)) continue; done.add(
         const periods = /^const PERIODS = \{[\s\S]*?^\};/m.exec(t);
         put('lib/periods.js', `/** The names of the periods, as the notebook shows them. Taken from notebook.js by tools/desk.mjs. */\nexport ${periods[0]}\n`);
     }
-    if (f === './pictures.js') t = t.replace(/^async function shrink\(/m, 'export async function shrink(');
+    if (f === './pictures.js') {
+        t = t.replace(/^async function shrink\(/m, 'export async function shrink(');
+        // The folder on SillyTavern's server stays behind: here the window keeps the pictures (src/window.js). The background part reads
+        // this file too, and Lumiverse does not start an extension with a request to the web in that part, used or not (allowed.mjs).
+        const folder = /\n\/\*\* The extension Character Library cuts [\s\S]*?\nexport function createPictureFolder\([\s\S]*?\n\}\n/;
+        if (!folder.test(t)) throw new Error('pictures.js: the picture folder was not found'); t = t.replace(folder, '');
+    }
     put(`lib/${f.slice(2)}`, t); }
 for (const f of ['core.js', 'characters.js', 'world.js', 'embedded.js', 'fronts.js', 'whatif.js', 'recast.js', 'everyday.js', 'everyday.data.js', 'shoto-girl.json']) put(`lib/${f}`, get(f));
 const css = get('style.css'), at = css.indexOf('@font-face');

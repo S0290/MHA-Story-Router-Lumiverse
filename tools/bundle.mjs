@@ -3,10 +3,12 @@
 // become reads of the earlier modules' exports, and an imported .json file is written into the script as text.
 // The window's modules (see `inWindow`) are joined the same way in front of src/frontend.js; what is in assets/ goes into
 // the backend's script and is sent when it is needed, so nothing depends on how Lumiverse serves an extension's files.
+// Before anything is written, allowed.mjs looks for what Lumiverse refuses to start.
 // Usage: node tools/bundle.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { refusedIn } from './allowed.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const everything = () => JSON.stringify(Object.fromEntries(fs.readdirSync(path.join(root, 'assets'), { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => path.relative(path.join(root, 'assets'), path.join(f.parentPath ?? f.path, f.name)).replace(/\\/g, '/')).sort().map(f => [f, fs.readFileSync(path.join(root, 'assets', f)).toString('base64')])));
@@ -67,11 +69,15 @@ function wrap(rel, bare = false) {
 }
 
 const banner = `// MHA - Helper Bot Extension, Lumiverse port ${version}. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.\n`;
-fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 modules = modulesOf('src/backend.js');
-fs.writeFileSync(path.join(root, 'dist/backend.js'), `${banner}'use strict';\n${modules.map(rel => wrap(rel)).join('\n')}`);
+const backend = `${banner}'use strict';\n${modules.map(rel => wrap(rel)).join('\n')}`;
 forWindow = true;
 modules = modulesOf('src/frontend.js');
 const router = /const ROUTER_VERSION = '([^']+)'/.exec(read('src/backend.js'))[1];
-fs.writeFileSync(path.join(root, 'dist/frontend.js'), banner + modules.map(rel => wrap(rel, rel === 'src/frontend.js')).join('\n').replaceAll('%VERSION%', `${version} (router ${router})`));
+const frontend = banner + modules.map(rel => wrap(rel, rel === 'src/frontend.js')).join('\n').replaceAll('%VERSION%', `${version} (router ${router})`);
+const refused = Object.entries({ backend, frontend }).flatMap(([part, code]) => refusedIn(code, part).map(f => `${part}, ${f.what}: ${f.near}`));
+if (refused.length) { console.error(`Nothing written. Lumiverse would not start this:\n${refused.join('\n')}`); process.exit(1); }
+fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
+fs.writeFileSync(path.join(root, 'dist/backend.js'), backend);
+fs.writeFileSync(path.join(root, 'dist/frontend.js'), frontend);
 console.log(`dist/backend.js ${fs.statSync(path.join(root, 'dist/backend.js')).size} bytes, dist/frontend.js ${fs.statSync(path.join(root, 'dist/frontend.js')).size} bytes`);

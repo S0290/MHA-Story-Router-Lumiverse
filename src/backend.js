@@ -43,7 +43,7 @@ const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
 const ROUTER_VERSION = '1.49.2';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.8.2';
+const PORT_VERSION = '0.8.3';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -508,12 +508,15 @@ async function whoIsHere(ctx) {
     // A macro this Lumiverse does not know stays as it was written.
     const got = Object.fromEntries(WHO_FIELDS.map((f, i) => [f, !whole || parts[i] === `{{${f}}}` ? null : parts[i]]));
     const readable = got.isGroupChat !== null && !/^(?:yes|true|1)$/i.test(got.isGroupChat) && got.description !== null;
+    // From 1.3.0 on Lumiverse keeps the card to itself and answers with an empty one. What the bot is called stands at its messages too.
+    const first = readable && !got.description ? await ask(() => spindle.chat.getMessages(ctx.chatId, { limit: 3, offset: 0, light: true, includeExtra: false })) : null;
+    const char = first?.find(m => m.role === 'assistant' && m.name)?.name ?? got.char ?? '';
     const written = String(persona?.description ?? '');
     return {
         id: persona?.id, name: persona ? persona.name ?? got.user ?? '' : '', written,
         text: !persona ? '' : persona.name === undefined || persona.is_default ? got.persona ?? written : written,
-        card: readable ? [got.char, got.description, got.personality, got.scenario, got.system, got.mesExamples, got.charPostHistoryInstructions].filter(Boolean).join('\n') : null,
-        char: got.char ?? '',
+        card: readable ? [char, got.description, got.personality, got.scenario, got.system, got.mesExamples, got.charPostHistoryInstructions].filter(Boolean).join('\n') : null,
+        char,
         // The author's note of this chat.
         note: typeof metadata?.authors_note?.content === 'string' ? metadata.authors_note.content : '',
     };
