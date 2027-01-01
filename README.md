@@ -35,6 +35,16 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
 
+## What is new in 0.8.3
+
+- **It starts again.** Lumiverse 1.3.0 refused to start 0.8.0, 0.8.1 and 0.8.2 and said: *Extension "mha_story_router" uses blocked
+  backend capabilities: direct fetch API usage*. Press **Update**, and **Restart** if it is not running after that. Your settings and
+  chats are as you left them. If the extension is not in your list because installing it failed, install it from the link again. (A
+  request to SillyTavern's own picture folder had got into the background part. It was never used, but since 1.3.0 Lumiverse does not
+  start an extension that has one there. Every version is now checked for this before it is built.)
+- **The first reply of a new chat.** Since 1.3.0 Lumiverse does not tell an extension what is on the card. If your first message named
+  nobody and nothing from My Hero Academia, the reply came without the lorebooks. The extension now goes by the bot's name.
+
 ## What is new in 0.8.2
 
 A second, closer look at how the extension reads a story (router 1.49.2), and at going on in a new chat.
@@ -267,7 +277,8 @@ With older books everything else works as before.
      them again. It lists your images to find its own (their names begin with `MHA-`) and does not touch the others.
 
    The character's description is read through Lumiverse's own macros (`{{description}}` and so on), which need no
-   permission. Both are used to see whom you play and whether the chat is an MHA story, and go nowhere.
+   permission; from 1.3.0 on Lumiverse keeps it back, and the bot's name has to do. Both are used to see whom you play and
+   whether the chat is an MHA story, and go nowhere.
 3. **The books.** Import the three books as world books. Attaching them is not needed, and replies start sooner if you
    do not: the extension reads them from your library and uses them in chats with this bot only.
 4. Open the **MHA** tab in the side drawer. After your next message it shows what was picked.
@@ -371,6 +382,9 @@ your lorebooks help too.
 ```
 node tools/bundle.mjs
 ```
+
+It writes nothing when the result holds something Lumiverse does not let an extension do, such as a request to the web in the
+background part (the list is in `tools/allowed.mjs`; `node tests/allowed.mjs` checks the list itself and `dist/`).
 
 `tools/desk.mjs` takes the notebook out of the SillyTavern extension (`node --expose-internals tools/desk.mjs <its folder>`): it
 copies the modules and cuts the notebook's share out of its `index.js` into `lib/desk.js`.

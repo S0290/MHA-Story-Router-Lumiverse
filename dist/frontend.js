@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.8.2. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.8.3. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 // ---- lib/episodes.js ----
 const __mha_episodes = (() => {
 
@@ -6627,66 +6627,7 @@ async function shrink(file, most = 720) {
     }
 }
 
-/** The extension Character Library cuts every list of pictures to 500 to spare SillyTavern's gallery; this is how it lets a request have all of them. */
-const WHOLE_LIST = { 'X-CL-Bypass-Limit': '1' };
-
-/** The folder itself. `headers` are SillyTavern's for its own server, `most` is the longest side of an added picture. */
-function createPictureFolder({ headers, folder: FOLDER_NAME = FOLDER, most = 720 }) {
-    let files = null, reading = null;
-    const stamps = new Map(), retried = new Set();
-    const post = (path, body, more) => fetch(path, { method: 'POST', headers: { ...headers(), ...more }, body: JSON.stringify(body) });
-    async function read() {
-        const ask = async path => {
-            const response = await post(path, { folder: FOLDER_NAME, sortField: 'name', type: 1 }, WHOLE_LIST);
-            if (!response.ok) throw new Error(`the picture folder answered ${response.status}`);
-            return response.json();
-        };
-        let list = await ask('/api/images/list');
-        // A round number is most likely a limit somebody else has set: ask once more past it.
-        if (Array.isArray(list) && list.length >= 100 && list.length % 100 === 0) {
-            const whole = await ask('/api/images/list?whole=1').catch(() => null);
-            if (Array.isArray(whole) && whole.length > list.length) list = whole;
-        }
-        files = Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
-        retried.clear();
-        return files;
-    }
-    return {
-        /** The files as last read, or null before the first time. */
-        files: () => files,
-        read: () => (reading ??= read().finally(() => { reading = null; })),
-        urlOf: file => `user/images/${encodeURIComponent(FOLDER_NAME)}/${encodeURIComponent(file)}${stamps.has(file) ? `?v=${stamps.get(file)}` : ''}`,
-        /** For a picture that did not load: an address the browser has not tried yet, once; then null. */
-        again(file) {
-            if (retried.has(file)) return null;
-            retried.add(file);
-            stamps.set(file, Date.now());
-            return this.urlOf(file);
-        },
-        /** Saves one picture under a name (no type). One of the same name and another type goes, or two would compete. */
-        async save(name, file) {
-            const { base64, format } = await shrink(file, most), full = `${name}.${format}`;
-            const response = await post('/api/images/upload', { image: base64, format, ch_name: FOLDER_NAME, filename: full });
-            if (!response.ok) throw new Error(`the picture was not saved (${response.status})`);
-            stamps.set(full, Date.now());
-            for (const old of files ?? []) if (old !== full && old.replace(TYPES, '').toLowerCase() === name.toLowerCase()) await this.remove(old);
-            return full;
-        },
-        /** Saves a picture as it is, under a name without its type. */
-        async put(name, data, format) {
-            let text = '';
-            for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192));
-            const response = await post('/api/images/upload', { image: btoa(text), format, ch_name: FOLDER_NAME, filename: `${name}.${format}` });
-            if (!response.ok) throw new Error(`the picture was not saved (${response.status})`);
-        },
-        async remove(file) {
-            const response = await post('/api/images/delete', { path: `user/images/${FOLDER_NAME}/${file}` });
-            if (!response.ok && response.status !== 404) throw new Error(`the picture was not removed (${response.status})`);
-        },
-    };
-}
-
-return { FOLDER, plainName, readFileName, LOOK_TITLES, readLook, looksIn, wornIn, lookOfPlace, lookNow, fileNameFor, stateCode, sortPictures, choosePicture, shrink, createPictureFolder };
+return { FOLDER, plainName, readFileName, LOOK_TITLES, readLook, looksIn, wornIn, lookOfPlace, lookNow, fileNameFor, stateCode, sortPictures, choosePicture, shrink };
 })();
 
 // ---- lib/places.js ----
@@ -17026,7 +16967,7 @@ function createWindow(ctx, { css, form, hints }) {
     // ---- the notebook itself ----
     let frame = null, dialog = null;
     const desk = createDesk({
-        version: '0.8.2 (router 1.49.2)', context: () => context, settings: () => s.settings, savePrefs, rescan, persona: () => s.persona, cardText: () => s.card, busy: () => s.busy,
+        version: '0.8.3 (router 1.49.2)', context: () => context, settings: () => s.settings, savePrefs, rescan, persona: () => s.persona, cardText: () => s.card, busy: () => s.busy,
         books: s.books, pictures, pick: (field, key) => { pick(field, key).catch(problem); }, pictureFault: () => (fault ? ` ${fault}` : ''), news: async () => JSON.parse(await (await asset('news.json').done).text()), font: () => asset('Bangers-Regular.ttf').done.catch(() => null),
         map(name) { const a = asset(`maps/${name}`); if (!a.url) a.done.then(() => desk.notebook.refresh(), () => {}); return a.url; },
         startHint() {}, turnTo, missing: () => s.missing ?? [], advice: () => (s.advice ?? []).map(text => ['', text]),
