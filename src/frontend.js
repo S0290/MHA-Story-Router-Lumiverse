@@ -12,7 +12,7 @@ const HINTS = {
     skipHint: 'When your message asks for a time skip of a week or more ("2 months later", "Timeskip three weeks."), or the last reply jumped the clock and kept the era, the scene menu lists the periods that follow with roughly when each falls, and asks the bot to set the period that fits where the story stands. About 250 tokens on those turns only.',
     leadWhenOver: 'A story of its own seldom plays an arc\'s last scenes, so the bot used to stay in a finished arc until you wrote "Set stage". With this on, once the arc\'s main event is over in your story, the bot is told so, and that the next arc begins with the next new day or time jump, also in a scene that is not from canon. Between arcs that lie weeks apart it goes by the story\'s date. When a new day begins and no scene of the arc has come up for a while, the bot is asked where the story stands. About 250 to 400 tokens on those turns only.',
     leadOnMatch: 'A story of its own does not pass through a period\'s last scenes, so the usual lead into the next period never comes up. With this on, once the bot has named no scene two replies in a row, whenever a scene of the following period matches the moment well enough to be loaded, or your newest message points at one, the menu also lists that period\'s matching scenes and tells the bot to switch the period code if its reply plays one.',
-    markElsewhere: 'About a third of the canon scenes that load are about other people somewhere else. With this on, such a scene is sent with one line saying that nobody in the current scene sees it or knows of it. The lorebook is not changed.',
+    markElsewhere: 'Some canon scenes that load are about other people somewhere else. With this on, such a scene is sent with one line saying that nobody in the current scene sees it or knows of it. The lorebook is not changed.',
     otherFronts: 'When an event is fought on several fronts at once (U.S.J., Kamino, Deika, the war at Gunga and Jaku, the final war, the films\' climaxes), the story book has a timetable that lines the fronts up. With this on, every reply the bot is sent what is happening at this moment on the fronts the player is not on, so the rest of the battle goes on: one line per front, about 150 to 400 tokens. A front whose people are in the scene is left out, because the role-play decides what happens there.',
     frontsEvery: 'The event moves to its next step when the bot names a scene of that step. In a battle it also moves one step on by itself after this many replies in a row in which it did not, so the other fronts go on while the player stays in one place or leaves the book\'s scenes. When time passes in the story (its clock jumps, or you write "3 hours later"), the battle goes on by that much, whatever is set here. 0: no steps by itself.',
     frontsAhead: 'A battle that moves on by itself goes at most this many steps past the furthest step whose scenes the bot has named, then waits for the story, so a long talk in the middle of a battle cannot run it to its end. Naming a later scene still brings every front up to it. 0: it never moves by itself.',
@@ -34,11 +34,35 @@ const HINTS = {
     playerCharacter: 'The bot says once whom you play and what is different about them, from your persona, your messages or your facts, whatever form they are in. Your version of a canon character then takes the place of canon\'s: none of their canon states load, and their Quirk page follows the powers you have. For a character of your own nothing changes. About 300 tokens until it has answered, about 200 after that for a changed canon character, none otherwise.',
     bookStarts: 'Someone the bot has given no code gets the state the book lists for them at the start of the period.',
     standInStates: 'People with a portrait and no state get the state they were in when the period opened (about 400 tokens), marked (now) in the menu so the bot keeps or replaces it.',
-    dossiers: 'A dossier is a side character\'s page plus their whole history, later events included. On request: sent for one reply when your message asks for it ("Show me the full dossier on Mirko") or when you ask below, and for people in the scene once the story is over (MHA-23 and MHA-24). Always: sent for everyone in the scene who has one.',
+    dossiers: 'A dossier is a side character\'s page plus their whole history, later events included (about 5,000 tokens more than the page, for some heroes over 10,000). On request: sent for one reply when your message asks for it ("Show me the full dossier on Mirko") or when you ask below, and for people in the scene once the story is over (MHA-23 and MHA-24). Always: sent for everyone in the scene who has one.',
     routeWorld: 'Loads the place the HUD names, the Quirks of the people in the scene, and whatever else is named, for the current era. Situation entries are matched by wording. Rule cards and Quirk theory cards load when the scene shows several signs of one.',
     ownOrganisation: 'The page of the organisation in your HUD Affiliation line is loaded every turn, on top of the limit on named entries (about 300 to 500 tokens).',
     hideLater: 'Lines marked with a later period code, such as (MHA-22), are left out until the story reaches that period. The lorebook itself is not changed.',
     notify: 'Shows a short notice of the scenes, people and world entries picked, on each reply.',
+};
+
+/** Shorter ones for the plain fields: shown when the pointer rests on them, and in the notebook. */
+const TIPS = {
+    sensitivity: 'How clear the match between a scene and the moment has to be before the scene is loaded. High success finds the scene most often and now and then brings one that does not belong; Strict only takes what is beyond doubt.',
+    maxScenes: 'Upper limit on scenes of the story book per reply. With the scene menu on, most of them come from the bot\'s own choice.',
+    readDepth: 'How many of the latest messages are compared with the scenes. Fewer: only what is going on right now counts. More: a scene can still be found after a talk about something else.',
+    lookahead: 'Also adds this many scenes that follow the best match in its chapter, so the bot knows what comes next. The scene menu has a number of its own for this, further down.',
+    neighbourEras: 'Covers a HUD whose period lags behind the story or runs ahead of it by one. It is also needed for the lead into the next period.',
+    menuNext: 'How many scenes after the present one the menu offers as next.',
+    menuOthers: 'How many further scenes the menu offers because their wording fits the moment.',
+    chosenLookahead: 'How many scenes after the one the bot has named are loaded with it, so it knows where the scene is heading.',
+    menuDepth: 'How many messages from the end of the chat the note with the menu stands. 1 puts it just before your newest message. 0 puts it after that, where the bot heeds it most, but it then stands between your message and the reply.',
+    aheadChapters: 'How many chapters past the furthest one the bot has named may still load because their wording fits.',
+    maxPeople: 'Upper limit on people who get full pages. 0 means everyone in the scene. With a limit, the order of the Cast line decides who comes first.',
+    namedCountsAsPresent: 'Whoever you name gets their full pages at once, also when the bot has not put them into the Cast line yet. Off: they get the short entry until it does.',
+    mentionEntries: 'Somebody who is talked about but not there gets a few lines instead of the full pages. Off: nothing is loaded for them.',
+    maxMentions: 'Upper limit on short entries for people who are only talked about. 0 means everyone mentioned.',
+    maxWorld: 'Upper limit on places, organisations, Quirks and the like that load because somebody has named them.',
+    maxQuirks: 'Upper limit on the Quirk pages the people in the scene bring with them. 0 means one for everyone. They do not count towards the limit above.',
+    maxSituations: 'Upper limit on pages that describe one particular moment and are found by wording. 0 switches them off.',
+    maxRules: 'Upper limit on cards that say how fights, injuries, arrests and the like work. One loads when the scene shows several signs of it.',
+    maxTheory: 'Upper limit on cards about Quirks in general: types, limits, awakening and so on. They are counted apart from the rule cards.',
+    maxEveryday: 'Upper limit on pages about homes, work, shops, clinics and the like that load by signs in the scene. 0 switches them off; what is named still loads.',
 };
 
 /** The settings, in the order of the SillyTavern panel. */
@@ -163,7 +187,9 @@ export function setup(ctx) {
     // What is pressed here is meant for the chat the tab is showing, which is not always the one just opened.
     let shownChat = null;
     const OF_THE_CHAT = new Set(['era', 'facts', 'pin', 'unpin', 'whatif', 'swaps', 'swap', 'strike', 'restore', 'dossier']);
-    const send = payload => ctx.sendToBackend(shownChat && OF_THE_CHAT.has(payload.type) ? { ...payload, chatId: shownChat } : payload);
+    /** The chat this window shows, when Lumiverse says so: another device can have another one open. */
+    const chatHere = () => { try { return ctx.getActiveChat?.()?.chatId || undefined; } catch { return undefined; } };
+    const send = payload => ctx.sendToBackend({ ...payload, ...(chatHere() ? { here: chatHere() } : {}), ...(shownChat && OF_THE_CHAT.has(payload.type) ? { chatId: shownChat } : {}) });
 
     const root = el('div', { class: 'mha-root' });
     tab.root.appendChild(root);
@@ -271,7 +297,7 @@ export function setup(ctx) {
         }
         if (item.type === 'check') {
             grid = null;
-            const label = el('label', { class: 'mha-check', title: HINTS[item.key] ?? '' });
+            const label = el('label', { class: 'mha-check', title: HINTS[item.key] ?? TIPS[item.key] ?? '' });
             const box = el('input', { type: 'checkbox' });
             box.addEventListener('change', () => send({ type: 'set', key: item.key, value: box.checked }));
             label.append(box, el('span', {}, item.label));
@@ -285,7 +311,7 @@ export function setup(ctx) {
             settingsBox.appendChild(grid);
         }
         const id = `mha-set-${item.key}`;
-        grid.appendChild(el('label', { for: id, title: HINTS[item.key] ?? '' }, item.label));
+        grid.appendChild(el('label', { for: id, title: HINTS[item.key] ?? TIPS[item.key] ?? '' }, item.label));
         let node;
         if (item.type === 'select') {
             node = el('select', { id });
@@ -316,6 +342,7 @@ export function setup(ctx) {
         setTimeout(() => { if (box.parentNode === noticeBox) noticeBox.removeChild(box); }, 12000);
     };
 
+    let swapsFor;
     const render = s => {
         shownChat = s.chatId ?? null;
         for (const [key, { item, node }] of controls) {
@@ -352,7 +379,9 @@ export function setup(ctx) {
         };
 
         if (document.activeElement !== swaps) swaps.value = (s.swaps?.lines ?? []).join('\n');
-        swapsAll.checked = !!s.swaps?.everywhere;
+        // Ticked before the first line is written, it stays ticked.
+        if (s.swaps?.lines?.length || swapsFor !== shownChat) swapsAll.checked = !!s.swaps?.everywhere;
+        swapsFor = shownChat;
         swapList.textContent = '';
         for (const x of s.swaps?.found ?? []) listRow(swapList, x.label, 'Remove', { type: 'swap', id: x.id, do: 'remove' });
         for (const text of s.swaps?.unknown ?? []) listRow(swapList, text);
@@ -371,7 +400,7 @@ export function setup(ctx) {
         whatIfList.textContent = '';
         for (const x of w.on) listRow(whatIfList, x.label, 'Remove', { type: 'whatif', id: x.id, do: 'remove' });
         for (const x of w.off) listRow(whatIfList, x.label, 'Undo', { type: 'whatif', id: x.id, do: 'undo' });
-        if (!w.any) whatIfList.appendChild(el('small', {}, 'No MHA lorebook with what-if pages has been read yet.'));
+        if (!w.any) whatIfList.appendChild(el('small', {}, s.reading ? 'The lorebooks are being read…' : 'No MHA lorebook with what-if pages has been read yet.'));
         whatIfAdd.textContent = '';
         whatIfAdd.appendChild(el('option', { value: '' }, w.any ? 'Add a what-if…' : 'Nothing to add yet'));
         for (const g of w.add) {
@@ -386,9 +415,21 @@ export function setup(ctx) {
 
     // The Hero notebook: a window of its own, opened from this tab or from the menu beside the message box. Made when first wanted.
     let book = null;
+    /** Whether a state is about the chat this window shows. One about another is left alone, and the right one is asked for once. */
+    let agreed = null, askedFor = null;
+    const isMine = chatId => {
+        const here = chatHere();
+        if (!here || chatId === here) { agreed = here ?? null; askedFor = null; return true; }
+        // (Lumiverse may say that another chat is open a moment before this window does.)
+        if (agreed === here) { setTimeout(() => { if (chatHere() !== shownChat) send({ type: 'hello' }); }, 400); return false; }
+        if (askedFor === here) return true;
+        askedFor = here;
+        setTimeout(() => send({ type: 'hello' }), 300);
+        return false;
+    };
     const unsub = ctx.onBackendMessage(payload => {
         if (!payload || typeof payload !== 'object' || book?.take(payload)) return;
-        if (payload.type === 'state') render(payload);
+        if (payload.type === 'state') { if (isMine(payload.chatId)) render(payload); }
         else if (payload.type === 'notice') showNotice(payload.text, payload.level);
         else if (payload.type === 'found') {
             found.textContent = '';
@@ -403,12 +444,18 @@ export function setup(ctx) {
             }
         }
     });
-    const openBook = () => { (book ??= createWindow(ctx, { css: NOTEBOOK_CSS, form: FORM, hints: HINTS })).open(); };
-    openNotebook.addEventListener('click', openBook);
+    // The first time the books travel to the page, which takes some seconds: the button says so meanwhile.
+    const openBook = async tell => {
+        openNotebook.disabled = true;
+        openNotebook.textContent = 'Opening the notebook…';
+        try { await (book ??= createWindow(ctx, { css: NOTEBOOK_CSS, form: FORM, hints: { ...TIPS, ...HINTS } })).open(undefined, tell); }
+        finally { openNotebook.disabled = false; openNotebook.textContent = 'Open the Hero notebook'; }
+    };
+    openNotebook.addEventListener('click', () => { openBook(false); });
     let action = null;
     try {
         action = ctx.ui.registerInputBarAction?.({ id: 'mha_notebook', label: 'Hero notebook', iconSvg: BOOK_ICON });
-        action?.onClick(openBook);
+        action?.onClick(() => { openBook(true); });
     } catch (error) { console.warn('[MHA - Helper Bot Extension]', 'no entry in the message box\'s menu', error); }
     const unActivate = tab.onActivate(() => send({ type: 'hello' }));
     send({ type: 'hello' });

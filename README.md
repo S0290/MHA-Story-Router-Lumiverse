@@ -24,7 +24,7 @@ a boy, with another name if you like. The OVAs, the Team-Up Missions and the Sch
 side stories. Other lorebooks are not touched, and a chat that has nothing to do with MHA gets nothing from these
 books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.48.2), unchanged: `lib/` holds its logic files
+The routing is the SillyTavern extension's own code (router 1.49.0), unchanged: `lib/` holds its logic files
 and tables as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -34,6 +34,25 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 (same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
+
+## What is new in 0.8.0
+
+No new pages: one long look through everything the extension does, here and in SillyTavern, and a repair of what did not hold.
+
+- **Ready for Lumiverse 1.3.0.** With the books attached, the extension could no longer read your persona and the card there, so
+  chats with other bots counted as MHA stories.
+- **Chats with other bots get nothing** as long as your books are only in the library and nothing points to MHA. Group chats are told
+  by what is said in them.
+- **The right persona.** The extension goes by the persona your next reply is written for, and by its newest text.
+- **Hidden messages are remembered.** Hiding the older part of a long chat no longer makes the extension forget what has changed.
+- **Within your context size.** It leaves out as many of the oldest messages as its pages need, from the first reply of a chat on.
+- **It says what is missing:** a permission that is not granted, a lorebook that is missing, old or there twice.
+- **Time skips** (router 1.49.0). "The first day of school.", "April." and plain requests such as "Skip to late November" are noticed
+  as well, and the bot is told the arc your words, the season or the length of the skip lead to.
+- **Battles.** What comes next follows the front you are on, also when it has outrun the book, and no longer rests on a Quirk that is
+  stolen or on somebody who is dead in your story. A battle you go back to with "Set stage" starts over.
+- **Gender swap.** Far fewer wrong "he" and "she". Taking a swap back in one chat leaves it in the others.
+- **The notebook.** "Find a scene" finds scenes again, every setting is explained, and with many pictures the Diary opens at once.
 
 ## What is new in 0.7.14
 
@@ -203,14 +222,15 @@ With older books everything else works as before.
    - `generation` — to see the lorebook entries just before each reply and pick from them;
    - `interceptor` — to add the scene menu, the state menu, the other fronts of a battle and your facts to the
      prompt;
-   - `chats` — to keep this chat's era, pins and facts, and the notes you have struck out, in the chat;
-   - `world_books` — read only: to read the MHA books ahead of your first reply and show their names.
-     Without it everything still works, but the first reply after Lumiverse starts may come without routing
+   - `chats` — to tell which chat is open, and to keep this chat's era, pins and facts, and the notes you have
+     struck out, in the chat;
+   - `world_books` — read only: to read the MHA books in your library. Without it nothing of them reaches the bot
+     unless you attach all three, and even then the first reply after Lumiverse starts may come without routing
      (see below).
 
    - `personas` — to read the name and the description of the persona you are using. Lumiverse's permission covers
      changing personas too; the extension only reads. Without it the bot asks whom you play even when your persona says
-     so, and chats that have nothing to do with MHA get the books' always-on pages as before 0.4.0.
+     so, and your persona does not help to tell whether a chat is an MHA story.
    - `chat_mutation` — for the notebook: to read the chat as it is right now, older and hidden messages included. It
      writes in one case only, when you press **Go on here** in a new chat: then it copies the last messages of your old
      chat there, hides the new chat's greeting and leaves the old chat as it is. Without it the diary goes by the messages
@@ -293,15 +313,21 @@ extension is updated.
   goes out with the books' own keys, and the next is routed.
 - **No "Past budget" setting.** Lumiverse never drops the entries the extension sends to fit a budget.
 - **Switching personas in the middle of a chat** does not make the bot ask again whom you play: Lumiverse does not tell
-  extensions which persona wrote a message. Press **Not right** beside the line that says whom you play.
+  extensions which persona wrote an earlier message. The extension does go by the persona your next reply is written
+  for. Press **Not right** beside the line that says whom you play.
 - **What is looked at to tell an MHA chat** leaves out the main prompt, a lorebook inside the card and a character's own
   author's note, which extensions cannot read here.
 - **Card tags and creator's notes** cannot be read, so they do not tell an MHA chat from any other here. The name, the
   description, the scenario, the example messages and the card's instructions can.
-- **Group chats** always count as MHA stories, because the macros give one character's card only.
-- **Hidden messages** count when the extension reads the last few messages (Lumiverse gives extensions every
-  message without saying which are hidden). In SillyTavern they are skipped there. They count in both apps when it
-  looks at how far the story has come.
+- **Group chats** are told by their messages, your persona and the chat's author's note, because the macros give one
+  character's card only.
+- **Hidden messages** count when the books are attached and the extension reads the last few messages (Lumiverse then
+  gives extensions every message without saying which are hidden). In SillyTavern, and here with the books only in your
+  library, they are skipped there. They always count when it looks at how far the story has come.
+- **Context size.** Lumiverse shortens the chat to your preset's context size before the extension adds its pages. So the
+  extension leaves out as many of the oldest messages as it takes to stay within that size (the last eight always stay).
+  Lumiverse tells it the size with each reply, and it keeps that for the first reply of your next chat. Only the very first
+  reply after installing has nothing to go by: leave some room above your chat there.
 - Every reply, Lumiverse hands the extension all ~15,000 entries of the three books; expect a fraction of a second
   for that on each reply.
 

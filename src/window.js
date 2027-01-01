@@ -9,7 +9,7 @@ import { buildCharacterIndex } from '../lib/characters.js';
 import { buildWorldIndex } from '../lib/world.js';
 import { AHEAD, unpack } from '../lib/wire.js';
 
-const MODULE = 'mha_story_router', SHELVES = ['MHA-Portraits', 'MHA-Places', 'MHA-Episodes'], WAIT_MS = 120000, LOST_MS = 15000;
+const MODULE = 'mha_story_router', SHELVES = ['MHA-Portraits', 'MHA-Places', 'MHA-Episodes'], WAIT_MS = 120000, LOST_MS = 15000, KNOCK_MS = 4000;
 const NEEDS_IMAGES = 'Pictures need the permission "images".', OWNER_ALLOWS = 'The owner of this Lumiverse allows it: Extensions, MHA - Helper Bot Extension, permissions.';
 const ICONS = {
     'arrow-down-up-across-line': 'e4af', bolt: 'f0e7', book: 'f02d', 'book-open': 'f518', burst: 'e4dc', 'chart-simple': 'e473', 'chevron-left': 'f053', 'chevron-right': 'f054', 'circle-chevron-down': 'f13a',
@@ -23,7 +23,15 @@ ${Object.entries(ICONS).map(([name, code]) => `.mha-nb .fa-${name}::before { con
 .mha-nb button, .mha-nb select, .mha-nb input, .mha-nb textarea { font: inherit; }
 .mha-nb .marginBot5 { margin-bottom: 5px; }
 #mha_nb:not([data-page=settings]) .mha-nb-needs { display: none; }
-.mha-nb .mha-nb-note { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 5; margin: 0; }`;
+.mha-nb .mha-nb-note { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 5; margin: 0; }
+#mha_nb .mha-nb-last .mha-menu { white-space: pre-wrap; margin: 4px 0; color: var(--nb-soft); }
+#mha_nb .mha-nb-last .mha-book { font-weight: 700; margin-top: 8px; }
+#mha_nb .mha-nb-last .mha-pick { margin: 2px 0; }
+#mha_nb .mha-nb-last .mha-sub { margin: 1px 0 1px 14px; }
+#mha_nb .mha-nb-last .mha-tag { display: inline-block; padding: 0 5px; border: 1px solid var(--nb-soft); border-radius: 4px; font-size: 0.9em; }
+#mha_nb .mha-nb-last .mha-dim { color: var(--nb-soft); }
+#mha_nb .mha-nb-last .mha-warn { color: var(--nb-wrong); }
+#mha_nb .mha-nb-last summary { cursor: pointer; margin: 4px 0; }`;
 
 /** The place pages' words (buildPlaceIndex in lib/world.js), put together again from what the backend sends of them. */
 function wordingOf(world, list) {
@@ -42,12 +50,25 @@ export function createWindow(ctx, { css, form, hints }) {
     const own = Math.random().toString(36).slice(2, 8);
     let asks = 0;
     const open = new Map();
+    /** The chat this window shows. Lumiverse itself remembers one per player, which another device can have opened since. */
+    const chatHere = () => { try { return ctx.getActiveChat?.()?.chatId || undefined; } catch { return undefined; } };
     function ask(want, data = {}) {
-        const id = `${own}-${++asks}`;
+        const id = `${own}-${++asks}`, message = { type: 'desk', id, want, chatId: s.chatId, here: chatHere(), ...data };
+        // Lumiverse throws away what is sent while the line is down. So a request is sent again until the backend says it has it (a
+        // picture takes longer to get there), and one that stays without an answer is asked for its answer.
+        const patience = KNOCK_MS + (typeof data.data === 'string' ? data.data.length / 50 : 0);
         return new Promise((resolve, reject) => {
-            const over = () => { open.delete(id); reject(new Error('The extension did not answer.')); };
+            const over = () => { open.delete(id); clearTimeout(entry.knock); reject(new Error('The extension did not answer.')); };
             const entry = {
-                parts: [], of: 0, left: 4, resolve, reject, timer: setTimeout(over, WAIT_MS),
+                parts: [], of: 0, left: 4, resolve, reject, timer: setTimeout(over, WAIT_MS), got: false, knock: null,
+                wait() {
+                    clearTimeout(this.knock);
+                    this.knock = setTimeout(() => {
+                        if (this.of || !open.has(id)) return;
+                        try { ctx.sendToBackend(this.got ? { type: 'desk-more', id, at: 0 } : message); } catch { return; }
+                        this.wait();
+                    }, this.got ? LOST_MS : patience);
+                },
                 // A long answer comes in pieces, and each one that has arrived calls for a further one. A piece that was lost on the way is asked for again.
                 again() {
                     clearTimeout(this.timer);
@@ -60,7 +81,8 @@ export function createWindow(ctx, { css, form, hints }) {
                 },
             };
             open.set(id, entry);
-            ctx.sendToBackend({ type: 'desk', id, want, chatId: s.chatId, ...data });
+            ctx.sendToBackend(message);
+            entry.wait();
         });
     }
     function answered({ id, at, of, text, error }) {
@@ -77,6 +99,7 @@ export function createWindow(ctx, { css, form, hints }) {
             }
         }
         clearTimeout(entry.timer);
+        clearTimeout(entry.knock);
         open.delete(id);
         if (error !== undefined) return entry.reject(new Error(error));
         try { entry.resolve(JSON.parse(entry.parts.join(''))); } catch (problem) { entry.reject(problem); }
@@ -180,6 +203,8 @@ export function createWindow(ctx, { css, form, hints }) {
         const all = permissions.every(p => granted.includes(p));
         if (granted.includes('images')) s.can.images = true;
         if (granted.includes('chat_mutation')) s.can.messages = true;
+        if (granted.includes('world_books')) s.can.books = true;
+        if (granted.includes('chats')) s.can.chats = true;
         if (wasOpen) { desk.notebook.open(); showNeeds(); }
         if (all) load().catch(problem);
         else toast(`${which} ${OWNER_ALLOWS}`);
@@ -237,7 +262,8 @@ export function createWindow(ctx, { css, form, hints }) {
         version: '%VERSION%', context: () => context, settings: () => s.settings, savePrefs, rescan, persona: () => s.persona, cardText: () => s.card, busy: () => s.busy,
         books: s.books, pictures, pick: (field, key) => { pick(field, key).catch(problem); }, pictureFault: () => (fault ? ` ${fault}` : ''), news: async () => JSON.parse(await (await asset('news.json').done).text()), font: () => asset('Bangers-Regular.ttf').done.catch(() => null),
         map(name) { const a = asset(`maps/${name}`); if (!a.url) a.done.then(() => desk.notebook.refresh(), () => {}); return a.url; },
-        startHint() {}, turnTo: number => ask('greeting', { page: number }).then(load, () => {}),
+        startHint() {}, turnTo, missing: () => s.missing ?? [], advice: () => (s.advice ?? []).map(text => ['', text]),
+        nothing: decision => (decision ? (decision.otherWorld ? 'This chat does not look like an MHA story, so the MHA lorebooks stay out of it.' : '') : s.problem || 'Open an MHA chat to see what the bot is given.'),
         messageElement: at => { const id = s.chat[at]?.id; return id ? ctx.dom.findMessageElement?.(id) ?? null : null; },
         jump: at => jumpTo(at), continueStory,
         document: page, $: few, createSceneBar: () => ({ draw() {}, update() {}, refresh() {}, remove() {}, on: () => false }),
@@ -250,12 +276,21 @@ export function createWindow(ctx, { css, form, hints }) {
         },
     });
 
+    /** The bot's empty greeting instead of a page of its manual. That page may have been all that says whose bot this is, so it is remembered in the card's place. */
+    async function turnTo(number) {
+        const said = s.card || s.chat[0]?.mes || '';
+        try { await ask('greeting', { page: number }); await load(); } catch (error) { console.warn('[MHA - Helper Bot Extension]', error); }
+        s.card ||= said;
+    }
+
     /** On the settings page: which permission is not granted, and what it would be for. */
     const needs = document.createElement('section');
     needs.className = 'mha-nb-box mha-nb-needs';
     needs.style.marginBottom = '12px';
     function showNeeds() {
         const page = frame?.querySelector('.mha-nb-body'), lines = [
+            s.can.books === false && '"world_books": reads the MHA lorebooks in your library. Without it nothing of them goes to the bot unless they are attached to the chat.',
+            s.can.chats === false && '"chats": tells which chat is open and keeps your facts, pins and era with it.',
             s.can.images === false && '"images": keeps and shows the pictures you add.',
             s.can.messages === false && '"chat_mutation": reads the chat as it is right now, older and hidden messages included, and lets a story go on in a new chat. Without it the notebook goes by what the last reply was sent with.',
         ].filter(Boolean);
@@ -263,11 +298,11 @@ export function createWindow(ctx, { css, form, hints }) {
         const text = lines.map(line => { const p = document.createElement('p'); p.textContent = line; return p; }), head = document.createElement('h3'), how = document.createElement('p');
         head.textContent = 'Not allowed in Lumiverse yet';
         how.className = 'mha-nb-dim';
-        how.textContent = `${OWNER_ALLOWS} Everything else works without it.`;
+        how.textContent = `${OWNER_ALLOWS}${s.can.books === false || s.can.chats === false ? '' : ' Everything else works without it.'}`;
         const go = document.createElement('button');
         Object.assign(go, { type: 'button', className: 'mha-nb-button mha-nb-on', textContent: 'Allow it now' });
         go.dataset.key = 'allow';
-        go.addEventListener('click', () => { allow([s.can.images === false && 'images', s.can.messages === false && 'chat_mutation'].filter(Boolean), 'For the Hero notebook: to keep and show your pictures, and to read the chat as it is right now.').catch(problem); });
+        go.addEventListener('click', () => { allow([s.can.books === false && 'world_books', s.can.chats === false && 'chats', s.can.images === false && 'images', s.can.messages === false && 'chat_mutation'].filter(Boolean), 'To read the MHA lorebooks and your chat as it is right now, and to keep your facts and pictures.').catch(problem); });
         needs.replaceChildren(head, ...text, ...(ctx.permissions?.request ? [go] : []), how);
         if (needs.parentNode !== page) page.prepend(needs);
     }
@@ -315,7 +350,9 @@ export function createWindow(ctx, { css, form, hints }) {
 
     // What has been changed here waits a moment, so that everything that changes at once is saved at once.
     const differs = (now, was) => Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== undefined && JSON.stringify(v) !== JSON.stringify(was[k])));
-    const later = { prefs: null, settings: null };
+    // Each save has a number. An answer to something asked before the newest one does not know of it yet, and changes nothing here.
+    const later = { prefs: null, settings: null }, saves = { prefs: 0, settings: 0 }, sending = { prefs: 0, settings: 0 }, failed = { prefs: 0, settings: 0 };
+    const asOf = () => ({ ...saves }), isNewest = (kind, at) => !later[kind] && !sending[kind] && at[kind] === saves[kind];
     const problem = error => { console.error('[MHA - Helper Bot Extension]', error); toast(error?.message ?? error); };
     function wait(kind, ms) { clearTimeout(later[kind]?.timer); later[kind] = { chatId: s.chatId, timer: setTimeout(() => { flush(kind).catch(problem); }, ms) }; }
     async function flush(kind) {
@@ -325,21 +362,33 @@ export function createWindow(ctx, { css, form, hints }) {
         later[kind] = null;
         const now = kind === 'prefs' ? s.prefs : s.settings, was = kind === 'prefs' ? 'shown' : 'sent', changes = differs(now, s[was]);
         if (!Object.keys(changes).length) return null;
-        s[was] = structuredClone(now);
-        return takeState(await ask(kind, kind === 'prefs' ? { changes, chatId: own.chatId } : { changes }));
+        const before = s[was], sent = s[was] = structuredClone(now), at = { ...asOf(), [kind]: ++saves[kind] };
+        sending[kind]++;
+        try {
+            const state = await ask(kind, kind === 'prefs' ? { changes, chatId: own.chatId } : { changes }).finally(() => { sending[kind]--; });
+            failed[kind] = 0;
+            return takeState(state, at);
+        } catch (error) {
+            // Not saved: it counts as changed again, and goes out once more in a moment.
+            if (kind === 'settings' || own.chatId === s.chatId) {
+                for (const key of Object.keys(changes)) if (JSON.stringify(s[was][key]) === JSON.stringify(sent[key])) s[was][key] = before[key];
+                if (++failed[kind] <= 3 && !later[kind]) wait(kind, 5000);
+            }
+            throw error;
+        }
     }
     const saveSettings = () => wait('settings', 150);
     function savePrefs(prefs) { s.prefs = prefs; wait('prefs', 60); }
 
-    function takeState(state) {
+    function takeState(state, at, moved = false) {
         const other = state.chatId !== s.chatId;
         // An answer about a chat that has been left meanwhile: what is shown is fetched anew.
         if (other && s.chat.length) { load().catch(problem); return null; }
         s.chatId = state.chatId;
         // What has been changed here a moment ago is newer than an answer that was already on its way.
-        if (!later.settings) { s.settings = state.settings; s.sent = structuredClone(state.settings); }
-        if (other || !later.prefs) { s.prefs = state.prefs; s.shown = structuredClone(state.prefs); }
-        Object.assign(s, { persona: state.persona, factsNote: state.factsNote, can: state.can, busy: state.busy, carry: state.carry });
+        if (isNewest('settings', at)) { s.settings = state.settings; s.sent = structuredClone(state.settings); }
+        if (other || moved || isNewest('prefs', at)) { s.prefs = state.prefs; s.shown = structuredClone(state.prefs); }
+        Object.assign(s, { persona: state.persona, factsNote: state.factsNote, can: state.can, busy: state.busy, carry: state.carry, problem: state.problem, missing: state.missing, advice: state.advice });
         status.replaceChildren(...new DOMParser().parseFromString(state.statusHtml, 'text/html').body.childNodes);
         fillPanel();
         desk.dossiers(state.dossiers);
@@ -367,7 +416,7 @@ export function createWindow(ctx, { css, form, hints }) {
         s.booksMark = mark;
     }
     /** Everything anew, one after the other: whatever happens while it is read is read once more. */
-    let loading = null, again = false, anew = false;
+    let loading = null, again = false, anew = false, ready = false;
     function load() {
         if (loading) { again = true; return loading; }
         return loading = (async () => {
@@ -376,10 +425,11 @@ export function createWindow(ctx, { css, form, hints }) {
                 await flush('prefs');
                 const ended = anew && desk.notebook.isOpen();
                 anew = false;
-                const state = await ask('open', { anew: ended });
-                if (state.chatId !== s.chatId) { s.chat.length = 0; s.chatId = state.chatId; later.prefs = null; }
+                const at = asOf(), state = await ask('open', { anew: ended }), moved = state.chatId !== s.chatId;
+                if (moved) { s.chat.length = 0; s.chatId = state.chatId; clearTimeout(later.prefs?.timer); later.prefs = null; s.prefs = state.prefs; s.shown = structuredClone(state.prefs); }
                 await Promise.all([takeChat(), takeBooks(state.books)]);
-                takeState(state);
+                takeState(state, at, moved && !later.prefs);
+                ready = true;
                 // The facts a first message has brought along come and go with it.
                 desk.start.recheck();
                 desk.start.sent();
@@ -391,7 +441,7 @@ export function createWindow(ctx, { css, form, hints }) {
             const waits = later.prefs, dossiers = desk.asked();
             await flush('settings');
             if (waits) await flush('prefs');
-            else takeState(await ask('rescan', { dossiers }));
+            else { const at = asOf(); takeState(await ask('rescan', { dossiers }), at); }
         } catch (error) { problem(error); }
     }
 
@@ -404,23 +454,29 @@ export function createWindow(ctx, { css, form, hints }) {
         for (const [family, name, weight] of [['MHA Bangers', 'Bangers-Regular.ttf', '400'], ['MHA Icons', 'fa-solid-900.woff2', '900']]) asset(name).done.then(blob => blob.arrayBuffer()).then(data => new FontFace(family, data, { weight }).load()).then(font => document.fonts.add(font)).catch(() => {});
     }
     return {
-        async open(id) {
+        /** `tell`: opened from where nothing shows that it takes a moment the first time. */
+        async open(id, tell = false) {
             loadFonts();
+            if (tell && !ready) toast('Opening the notebook. The first time takes a moment.');
             try { await load(); desk.notebook.open(id); showOffer(); showNeeds(); } catch (error) { problem(error); }
         },
         isOpen: () => desk.notebook.isOpen(),
         /** Messages from the backend that belong to the window. */
         take(payload) {
             if (payload?.type === 'desk-answer') { answered(payload); return true; }
+            if (payload?.type === 'desk-got') { const entry = open.get(payload.id); if (entry && !entry.got) { entry.got = true; entry.wait(); } return true; }
             if (payload?.type === 'desk-changed') {
-                s.busy = !!payload.busy;
-                anew ||= !!payload.ended;
-                if (desk.notebook.isOpen() || desk.start.put || s.prefs.opener?.length) load().catch(problem);
+                // Something in another chat, on another device or in another window.
+                const here = chatHere(), other = !!here && !!payload.chatId && payload.chatId !== here;
+                if (!other) { s.busy = !!payload.busy; anew ||= !!payload.ended; }
+                // Closed, it looks only for what the first message of a quick start brings along: when that has been sent, and when it is changed or taken back.
+                const put = desk.start.put, starts = !!put && put.id === payload.chatId && (!put.noted || payload.edited), opened = !!payload.edited && payload.chatId === s.chatId && !!s.prefs.opener?.length;
+                if (other ? desk.notebook.isOpen() && s.chatId !== here : desk.notebook.isOpen() || starts || opened) load().catch(problem);
                 return true;
             }
             return false;
         },
-        destroy() { desk.notebook.close(); removeStyle(); for (const a of assets.values()) if (a.url) URL.revokeObjectURL(a.url); if (frame) ctx.dom.uninject(frame); for (const e of open.values()) clearTimeout(e.timer); for (const x of Object.values(later)) clearTimeout(x?.timer); },
+        destroy() { desk.notebook.close(); removeStyle(); for (const a of assets.values()) if (a.url) URL.revokeObjectURL(a.url); if (frame) ctx.dom.uninject(frame); for (const e of open.values()) { clearTimeout(e.timer); clearTimeout(e.knock); } for (const x of Object.values(later)) clearTimeout(x?.timer); },
         desk,
     };
 }
