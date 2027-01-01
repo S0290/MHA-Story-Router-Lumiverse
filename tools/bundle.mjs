@@ -14,7 +14,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const everything = () => JSON.stringify(Object.fromEntries(fs.readdirSync(path.join(root, 'assets'), { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => path.relative(path.join(root, 'assets'), path.join(f.parentPath ?? f.path, f.name)).replace(/\\/g, '/')).sort().map(f => [f, fs.readFileSync(path.join(root, 'assets', f)).toString('base64')])));
 const read = rel => rel === 'assets/all.json' ? everything() : rel === 'lib/everyday.data.js' && forWindow ? NO_MODEL : fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 // Which everyday page a message calls for is weighed in the backend only: the window goes without the word table.
-const NO_MODEL = 'export const EXAMPLES = 0;\nexport const SUBJECTS = [];\nexport const WORDS = {};\n';
+const NO_MODEL = 'export const EXAMPLES = 0;\nexport const SUBJECTS = [];\nexport const WORDS = {};\nexport const TOPIC_EXAMPLES = 0;\nexport const TOPICS = [];\nexport const TOPIC_WORDS = {};\n';
 let forWindow = false;
 const version = JSON.parse(read('spindle.json')).version;
 

@@ -62,7 +62,7 @@ const TIPS = {
     maxSituations: 'Upper limit on pages that describe one particular moment and are found by wording. 0 switches them off.',
     maxRules: 'Upper limit on cards that say how fights, injuries, arrests and the like work. One loads when the scene shows several signs of it.',
     maxTheory: 'Upper limit on cards about Quirks in general: types, limits, awakening and so on. They are counted apart from the rule cards.',
-    maxEveryday: 'Upper limit on pages about homes, work, shops, clinics and the like that load by signs in the scene. 0 switches them off; what is named still loads.',
+    maxEveryday: 'Upper limit on pages about homes, work, shops, clinics and the like that load by signs in the scene, and on the page for what you ask about the world of the heroes (getting into U.A., a licence, the ranking). 0 switches them off; what is named still loads.',
 };
 
 /** The settings, in the order of the SillyTavern panel. */

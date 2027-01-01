@@ -24,7 +24,7 @@ a boy, with another name if you like. The OVAs, the Team-Up Missions and the Sch
 side stories. Other lorebooks are not touched, and a chat that has nothing to do with MHA gets nothing from these
 books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.49.2), unchanged: `lib/` holds its logic files
+The routing is the SillyTavern extension's own code (router 1.49.3), unchanged: `lib/` holds its logic files
 and tables as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -34,6 +34,33 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 (same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
+
+## What is new in 0.8.4
+
+- **No cuffs that switch a Quirk off.** My Hero Academia has no "Quirk-suppressing" cuffs, mittens, collars or cells. Models know them
+  from fan fiction, put them on people and then copy them from reply to reply, mostly in the status panel's Condition line. While
+  somebody is being arrested, held or captured, the note beside the scene menu now says what there is: handcuffs, iron blocks that
+  enclose both hands, a muzzle, a metal vest, and for the most dangerous the iron maiden, a closed chamber. They hold the body. A Quirk
+  that does not need what is blocked still works.
+- **Taken back in running chats.** When one of the last three replies has such gear, the note asks the bot to write from now on what the
+  thing really is. Whoever wears it has their Quirk again.
+- **Your own inventions stay yours.** If your persona, the card, one of your facts, the opening or a message of yours brought such gear
+  into the story, the extension leaves it alone. To have it in a story of yours, one line under **Facts** is enough: "The police have
+  Quirk-suppressing cuffs." A line that forbids them, or a question about them, does not count as having them.
+- **Ordinary questions find their page.** "What do I have to do to get into that school?", "Who pays for the broken windows?", "What
+  happens to him now that you caught him?": nobody names the page, so it stayed away, and the bot answered out of its own head (a top
+  five of heroes it had made up, for one). The words of your message are now weighed for 43 such subjects, as they already were for
+  everyday life: U.A. and its courses, the festivals, internships, licences, hero names and costumes, the ranking, arrest and prison,
+  healing, where Quirks come from, other schools, other countries and more. One such page per turn at most, and it takes one of the
+  places of the everyday pages, so the prompt does not grow. What you only tell has to be clearer than what you ask.
+- **The three lorebooks** of 2027-01-01. The world book names the real gear on its pages, and "restraints", "shackles", "cuffed" or
+  "iron maiden" now bring the page; "top heroes" or "top five" bring the ranking. More than two hundred lines in the three books are
+  new or corrected, most of them where models like to go wrong: a Nomu is a dead body and nobody can heal it, Twice never learns what
+  a destroyed copy saw, Shoto has one Quirk with two halves, Eri cannot give back a Quirk that was stolen, Erasure needs the person in
+  front of him and no camera picture, an ordinary hospital has nobody who heals with a Quirk, Koda signs and hardly ever speaks.
+  Some were faults of ours: Decay does not stop when Shigaraki lets go, Rewind also reaches whoever stands next to Eri, and Fat Gum
+  needs three days to get his bulk back, not hours. The first page of every arc now names the time of year, so that the training camp
+  does not slip into June; a story that has come to dates of its own keeps them. Everything else works with the older books.
 
 ## What is new in 0.8.3
 
