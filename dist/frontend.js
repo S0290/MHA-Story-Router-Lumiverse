@@ -1,4 +1,4 @@
-// MHA - Helper Bot Extension, Lumiverse port 0.7.14. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
+// MHA - Helper Bot Extension, Lumiverse port 0.8.0. Built by tools/bundle.mjs from lib/ and src/; edit those, not this file.
 // ---- lib/episodes.js ----
 const __mha_episodes = (() => {
 
@@ -272,6 +272,11 @@ function withoutGone(text, page, active) {
     }
     return text;
 }
+/** Turning points that hang on what became of somebody else, by the words the book has for them: with this what-if they cannot have come, and the pages say so. */
+const HANGS_ON = Object.freeze([[/\bto mend his heart\b/, 'BAKUGO_WHOLE']]);
+/** A turning point as it is asked about: what a what-if takes back is not taken for granted in the question. */
+const askedAs = (what, on) => (on?.has('TWICE_ALIVE') ? what.replace(/ after he had killed Twice$/, '') : what);
+
 /** The same as notes to the bot, in the form of the what-ifs. */
 const ROUTE_NOTES = new Map(Object.entries(BRANCHES).map(([id, [title, from, name, tell, rules]]) => [id, Object.freeze({ id, title, from, name, tell, rules })]));
 
@@ -391,13 +396,20 @@ const elsewhere = (w, text) => {
 /** What is so in canon as well until the turning point: "Toga is alive and well" in a story that begins long before the war. */
 const STILL_CANON = /\b(?:is|are|was|were|['’]s)\s+(?:(?:still|both|very much|actually|all)\s+)*(?:alive|living|free|at large)\b|\b(?:has|have|had)\s+/i;
 const FRAMED = /\b(?:in (?:this|my|our) (?:story|au|world|timeline|version|universe|rp|roleplay|chat|game|campaign|one)|LORE-CHOICE|what[- ]if|canon|au|alternate|differen\w+|diverg\w+|instead|despite|even though|at the end|after the (?:final |last |whole )?war|for good|always|forever|because|thanks to|since I|after I|I (?:saved|rescued|healed|spared))\b/i;
+/** The same of what has not happened yet in canon either: "Stain, who was never caught", "Gran Torino is not hurt". */
+const NOT_YET = /(?:\b(?:never|not|yet to be)|n['’]?t)\s+(?:(?:been|get|got|be|yet|even)\s+)*(?:captured|caught|arrested|imprisoned|jailed|taken|wounded|crippled|injured|hurt|maimed|paraly[sz]ed|bedridden|run through|impaled|kidnapped|abducted)\b|\bwalks?\b|\bstill\s+(?:Ingenium|a hero)|\b(?:never|n['’]?t)\s+(?:die[ds]?|dead)\b/i;
+/** Of a fact that much settles it: "Twice is alive.", "Compress still has both arms." This does not: "Izuku has One For All.", "Stain is still at large." */
+const SAID_ANYHOW = /\b(?:still|both|own|all (?:of )?(?:his|her|their|the)|keeps?|kept|retain\w*|never|alive|living|free)\b/i, AT_LARGE = /\bat large\b|\b(?:never|not)\s+(?:been\s+|yet\s+)*(?:caught|captured|arrested)\b/i;
+/** No word on what somebody has or has lost: "has his Quirk under control", "has his hands full", "is not hurt easily". */
+const IDIOM = /^\s+(?:under\s+(?:\w+\s+){0,2}(?:control|training)\b|full\b|of\s+(?:steel|iron|stone|gold)\b|(?:all|everywhere)\s+over\b|on\s+(?:his|her|their|the|every)\b|easily\b|faster\b|better than\b|when the story (?:starts|begins|opens)\b)/i;
 /** What says that all that follows is the player's own version of the story, as a heading does. */
 const OWN_VERSION = /\bAU\b|\balternat\w+|\bLORE-CHOICE|\b[Ww]hat[- ][Ii]f|\b[Dd]iverg\w+|\b[Dd]ifferen(?:t|ces?)\b/;
 const sentences = text => String(text ?? '').split(/(?<=[.!?])\s+|[\n;]+/).map(s => s.trim()).filter(Boolean);
 
 /**
  * Whether a text of the player's says that a what-if holds. `plain` for their list of facts, where every line is one;
- * `early` for what they wrote when the turning point still lay ahead: what is so in canon as well then settles nothing.
+ * `early` for a story that begins before the turning point: what is so in canon as well until then settles nothing. Of a fact
+ * more counts than of what stands in a persona, as the player writes it down to have it so.
  */
 function saysSo(w, text, plain = false, early = false) {
     const p = patterns(w);
@@ -408,7 +420,7 @@ function saysSo(w, text, plain = false, early = false) {
         if (!m) return false;
         const before = s.slice(0, m.index), behind = s.slice(m.index + m[0].length), clause = before.split(/[;—]|\bbut\b|\bhowever\b/i).at(-1);
         const over = governing(before);
-        if (NO_LABEL.test(before)) return false;
+        if (NO_LABEL.test(before) || IDIOM.test(behind)) return false;
         if (NEARLY.test(before) || HEARSAY.test(over) || SAID_BY.test(behind) || OR_SO.test(behind)) return false;
         // "I heard the shot in time to save Twice" is no hearsay.
         if (isReported(over, behind) && !(done && TO_DO.test(before))) return false;
@@ -417,7 +429,7 @@ function saysSo(w, text, plain = false, early = false) {
         const after = w.dead ? AFTER_ALL.exec(behind) : null;
         if (after && !BELIEVED.test(after[0])) return false;
         if ((w.dead && elsewhere(w, m[0] + behind)) || earlier(w, before, m[0], behind, !!done)) return false;
-        if (early && !own && STILL_CANON.test(m[0]) && !FRAMED.test(s)) return false;
+        if (early && !own && !FRAMED.test(s) && latest(w, s.replace(new RegExp(w.who, 'gu'), '')) < w.from && (plain ? (STILL_CANON.test(m[0]) && !SAID_ANYHOW.test(m[0])) || AT_LARGE.test(m[0]) : STILL_CANON.test(m[0]) || NOT_YET.test(m[0]))) return false;
         return plain ? !/\b(?:if|unless|wish\w*|hop(?:es|ed|ing)|thinks?|thought|believe[sd]?)\b/i.test(clause) : !UNREAL.test(clause + m[0]);
     });
 }
@@ -476,6 +488,22 @@ function noteDenies(w, text) {
     }
     const m = denials.get(w.id).exec(line);
     return !!m && !UNDONE.test(line.slice(0, m.index));
+}
+
+const DEAD = `(?:dead(?!\\s+(?:tired|set|serious|certain|sure|weight|silent|quiet|drunk|asleep|last|on (?:his|her|their|my)))|died|dies|deceased|passed away|perished|succumbed|bled (?:out|to death)|(?:burn(?:ed|t)|beaten|crushed|frozen|tortured|starved) to death|(?:turned|crumbled|decayed|reduced) (?:in)?to (?:dust|ash(?:es)?|nothing)|beheaded|decapitated|(?:killed|murdered|slain|executed|assassinated)(?=\\s*(?:$|[,;.:)]|[–—-]|(?:by|in|at|on|during|when|after|while|for|with|off|last|this|that|before|instead)\\b)))\\b`;
+const deaths = new Map();
+/**
+ * Whether these words say of a person that they are dead: "dead, Hawks killed him", "found dead", "no longer alive". Not
+ * "killed two High-Ends", "almost died", "believed dead" or "dead, then brought back by Eri".
+ * @param {string} text
+ * @param {string[]} [names] What the person may be called in it
+ */
+function saysDead(text, names = []) {
+    const line = String(text ?? '').trim(), who = names.map(n => String(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)';
+    if (!deaths.has(who)) { if (deaths.size > 200) deaths.clear(); deaths.set(who, new RegExp(`${OPENS(who)}(?:${DEAD}|${NOT_ALIVE})`, 'i')); }
+    const m = deaths.get(who).exec(line);
+    return !!m && !/\b(?:officially|legally|publicly|supposedly|allegedly|presumed|believed|thought|nearly|almost|pretend\w*)\b/i.test(line.slice(0, m.index + m[0].length))
+        && !/\b(?:(?<!(?:not|longer|n[’']t) )alive|revived|resurrected|brought back|came back|back to life|fak(?:e|ed|ing)|staged)\b/i.test(line);
 }
 
 // ---- pages ----------------------------------------------------------------------------------------------------------
@@ -673,9 +701,10 @@ function activeWhatIfs(x) {
     for (const id of x.on ?? []) put(id, 'you');
     for (const w of WHAT_IFS) {
         if (off.has(w.id) || out.has(w.id)) continue;
-        if ((x.facts ?? []).some(line => saysSo(w, line, true))) { put(w.id, 'your facts'); continue; }
-        if (saysSo(w, x.persona)) { put(w.id, 'your persona'); continue; }
-        if (saysSo(w, x.setup, false, typeof x.startsAt === 'number' && x.startsAt < w.from)) { put(w.id, 'your first messages'); continue; }
+        const early = typeof x.startsAt === 'number' && x.startsAt < w.from;
+        if ((x.facts ?? []).some(line => saysSo(w, line, true, early))) { put(w.id, 'your facts'); continue; }
+        if (saysSo(w, x.persona, false, early)) { put(w.id, 'your persona'); continue; }
+        if (saysSo(w, x.setup, false, early)) { put(w.id, 'your first messages'); continue; }
         // The bot's word: its answer when it was asked, or what it noted by itself, whichever is later.
         const answers = (x.answers ?? []).filter(a => a.id === w.id);
         const last = answers.at(-1);
@@ -700,7 +729,7 @@ function activeWhatIfs(x) {
     return out;
 }
 
-return { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, ruledOutBy, withoutGone, ROUTE_NOTES, saysSo, coveredBy, noteSays, noteDenies, whatIfsOf, mergeWords, together, allowed, alsoIn, titleThen, applyEdits, activeWhatIfs };
+return { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, ruledOutBy, withoutGone, HANGS_ON, askedAs, ROUTE_NOTES, saysSo, coveredBy, noteSays, noteDenies, saysDead, whatIfsOf, mergeWords, together, allowed, alsoIn, titleThen, applyEdits, activeWhatIfs };
 })();
 
 // ---- lib/core.js ----
@@ -1077,9 +1106,13 @@ function stripMarkup(text) {
 // Reading the current state out of the chat
 // ---------------------------------------------------------------------------------------------------------------
 
-const ERA_TOKEN = String.raw`MHA[- ]?(?:(?:FILM|VIG[- ]?FB|VIG)[- ]?)?\d{1,3}(?![\w])`;
-const RE_ERA_PARTS = /MHA[- ]?(?:(FILM|VIG[- ]?FB|VIG)[- ]?)?(\d{1,3})(?![\w])/i;
-const RE_CURRENT = new RegExp(String.raw`<!--\s*MHA_CURRENT\s+(${ERA_TOKEN})([^>]*?)-->`, 'gi');
+/** Between the parts of a period's code: some models write a hyphen of another kind. */
+const HYPHEN = String.raw`[-\u2010-\u2015\u2212 ]?`;
+const ERA_TOKEN = String.raw`MHA${HYPHEN}(?:(?:FILM|VIG${HYPHEN}FB|VIG)${HYPHEN})?\d{1,3}(?![\w])`;
+const RE_ERA_PARTS = new RegExp(String.raw`MHA${HYPHEN}(?:(FILM|VIG${HYPHEN}FB|VIG)${HYPHEN})?(\d{1,3})(?![\w])`, 'i');
+/** The routing comment, up to its own end: an arrow in it ("captured -> free") is text. Some bots put a colon behind its name, or brackets or stars round the period. */
+const RE_CURRENT = new RegExp(String.raw`<!--[\s*]*MHA_CURRENT[\s:=*|"'\x60\[({]*(${ERA_TOKEN})((?:(?!-->|<!--)[\s\S])*)-->`, 'gi');
+const RE_THOUGHTS = /<(think|thinking)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
 const RE_BRANCHES = /<!--\s*MHA_BRANCHES:\s*([A-Z_ \t]+?)\s*-->/gi;
 const RE_FILM_RETURN = new RegExp(String.raw`FILM_RETURN:\s*(${ERA_TOKEN})`, 'i');
 const RE_RETURN_CMD = /\b(?:return\s+from\s+(?:the\s+|this\s+)?(?:film|movie|flashback)|cut\s+to\s+the\s+saved\s+main\s+scene)\b/i;
@@ -1111,28 +1144,75 @@ const STAYED = 3;
  */
 const ARCS = [
     ['MHA-01', '(?:u\\.?a\\.? )?entrance exams?'], ['MHA-02', 'quirk apprehension tests?'], ['MHA-03', 'battle trials?'], ['MHA-04', 'u\\.? ?s\\.? ?j\\.?(?: (?:attack|incident|arc))?'], ['MHA-05', '(?:u\\.?a\\.? )?sports festival'],
-    ['MHA-06', '(?:vs\\.? )?hero killer', 'hosu'], ['MHA-07', 'final exams?'], ['MHA-08', '(?:forest |summer )?training camp'], ['MHA-09', 'hideout raid|kamino (?:raid|incident)', 'kamino(?: ward)?'], ['MHA-10', 'provisional (?:hero )?licen[cs]e(?: exam)?|licen[cs]e exam'],
+    ['MHA-06', '(?:vs\\.? )?hero killer|hosu internships?', 'hosu'], ['MHA-07', 'final exams?'], ['MHA-08', '(?:forest |summer )?training camp'], ['MHA-09', 'hideout raid|kamino (?:raid|incident)', 'kamino(?: ward)?'], ['MHA-10', 'provisional (?:hero )?licen[cs]e(?: exam)?|licen[cs]e exam'],
     ['MHA-11', '(?:shie )?hassaikai raid', '(?:shie )?hassaikai|overhaul'], ['MHA-12', 'remedial course'], ['MHA-13', '(?:u\\.?a\\.? )?(?:school|cultural) festival'], ['MHA-14', 'billboard chart', 'pro hero'], ['MHA-15', 'joint training'],
-    ['MHA-16', 'meta liberation army', 'my villain academia|deika(?: city)?'], ['MHA-17', '', 'endeavor agency'], ['MHA-18', 'paranormal liberation war'], ['MHA-19', '', 'dark hero|dark deku'], ['MHA-20', '', 'star and stripe'], ['MHA-21', '(?:u\\.?a\\.? )traitor', 'traitor'], ['MHA-22', 'final war'],
+    ['MHA-16', '', 'meta liberation army|my villain academia|deika(?: city)?'], ['MHA-17', '', 'endeavor agency'], ['MHA-18', 'paranormal liberation war'], ['MHA-19', '', 'dark hero|dark deku'], ['MHA-20', '', 'star and stripe'], ['MHA-21', '', '(?:u\\.?a\\.? )?traitor'], ['MHA-22', 'final war'],
     ['MHA-FILM-01', 'two heroes', 'i-?island', /Two Heroes/], ['MHA-FILM-02', 'heroes:? rising', 'nabu island', /Heroes:? Rising/], ['MHA-FILM-03', 'world heroes[\'’]? mission', 'otheon'], ['MHA-FILM-04', 'you[\'’]re next', '', /You['’]re Next/],
 ].map(([era, names, unsure = '', titled = null]) => {
     const KIND = '(?:arc|era|stage|period|saga|raid|incident|attack|film|movie)', all = [names, unsure].filter(Boolean).join('|'), sure = [names, unsure && `(?:${unsure})(?= ${KIND}\\b)`].filter(Boolean).join('|');
-    return { era, titled, alone: new RegExp(`^(?:the )?(?:${all})(?: ${KIND})?$`, 'i'), begun: new RegExp(`\\b(?:start(?:s|ing)?|begin(?:s|ning)?|set|open(?:s|ing)?|kick off|jump|pick up|play|stage|era|arc)\\b(?:(?!\\b(?:as|after|before|since|until|till|between|from now|not)\\b)[^.!?\\n]){0,40}?(?<![\\p{L}-])(?:${sure})(?![\\p{L}-])`, 'iu'), plain: new RegExp(`(?<![\\p{L}-])(?:${names || '(?!)'})(?![\\p{L}-])(?! ${KIND}\\b)`, 'iu'), named: new RegExp(`^(?:the )?(?:${all}) ${KIND}\\b`, 'im') };
+    return { era, titled, all, names, alone: new RegExp(`^(?:the )?(?:${all})(?: ${KIND})?$`, 'i'), begun: new RegExp(`\\b(?:start(?:s|ing)?|begin(?:s|ning)?|set(?!\\s+on\\b)|open(?:s|ing)?|kick off|jump|pick up|play|stage|era|arc)\\b(?:(?!\\b(?:as|after|before|since|until|till|between|from now|not|never|without|who|whose|that|which|where|caught|arrested|captured|hurt|injured|wounded|born|lost|died|won|fought)\\b)[^.!?;\\n]){0,40}?(?<![\\p{L}-])(?:${sure})(?![\\p{L}-])`, 'iu'), plain: new RegExp(`(?<![\\p{L}-])(?:${names || '(?!)'})(?![\\p{L}-])(?! ${KIND}\\b)`, 'iu'), named: new RegExp(`^(?:the )?(?:${all}) ${KIND}\\b`, 'im') };
 });
+const RE_ERA_ANY = new RegExp(String.raw`(?<![\w-])${ERA_TOKEN}`, 'gi');
+/** The period whose code a text gives, when it gives just one: "Sandbox. MHA-05. Support Course student, Sports Festival week." */
+function oneEra(text) {
+    const all = new Set([...String(text ?? '').matchAll(RE_ERA_ANY)].map(m => normalizeEra(m[0])));
+    return all.size === 1 ? [...all][0] : null;
+}
+/** Where a story stands that begins right after an episode: "After Kamino. I'm a new League of Villains recruit." Those left out say too little. */
+const AFTER = { 'MHA-01': 'MHA-02', 'MHA-02': 'MHA-03', 'MHA-04': 'MHA-05', 'MHA-05': 'MHA-06', 'MHA-06': 'MHA-07', 'MHA-07': 'MHA-08', 'MHA-08': 'MHA-09', 'MHA-09': 'MHA-10', 'MHA-10': 'MHA-11', 'MHA-13': 'MHA-14', 'MHA-14': 'MHA-14', 'MHA-18': 'MHA-19', 'MHA-22': 'MHA-23' };
+const RE_LABELS = /^(?:[\s"“”'*_#(\[]*(?:MHA_Start_Handler|sandbox|canon character|original character|OC)\b[\s.:;,*_"”)\]-]*)+/i;
+const OPENINGS = ARCS.map(({ era, all, names }) => {
+    const LATER = '(?:(?:right|just|shortly|directly|immediately|straight|soon|the (?:day|morning|week)|a (?:day|week)|a few (?:days|weeks))\\s+)?after\\s+(?:the\\s+)?', KIND = '(?:\\s+(?:arc|raid|incident|attack|exam|ceremony|test))?';
+    return { era, next: AFTER[era],
+        // "Entrance exam applicant.", "Sports Festival, a student of 1-C"
+        first: !names ? null : new RegExp(`^(?:the\\s+)?(?:${names})(?:\\s+(?:applicant|examinee|candidate))?\\s*(?:[.,;:!\\n(–—]|$)`, 'iu'),
+        // "I'm playing as Dabi during the Paranormal Liberation War"
+        during: new RegExp(`\\bplay(?:ing)?\\b(?:(?!\\b(?:who|whose|that|which|where|lost|died|won|fought|before|after|since)\\b)[^.!?;\\n]){1,50}?\\bduring\\s+(?:the\\s+)?(?:${all})(?![\\p{L}-])`, 'iu'),
+        after: new RegExp(`^(?:(?:start|begin|set|open)(?:s|n?ing)?\\s+(?:(?:the story|it|me|us)\\s+)?)?${LATER}(?:${all})(?![\\p{L}-])`, 'iu'),
+        // "Pro Hero with an agency in Musutafu, after the Billboard Chart ceremony."
+        behind: new RegExp(`^(?:(?!\\b(?:was|were|had|lost|died|left|became|moved|joined|won|fought|met|got|never|before)\\b)[^.!?\\n]){3,90},\\s*${LATER}(?:${all})${KIND}\\s*(?:[.!\\n]|$)`, 'iu') };
+});
+/** The period a first message begins in without naming its episode as the place to start: "First day of Class 1-A", "After the Sports Festival, a normal week". */
+function openingIn(text) {
+    const t = String(text ?? '').replace(RE_LABELS, '').trim();
+    if (/^(?:it(?:['’]s| is)\s+)?(?:my |the |our )?first (?:school )?day (?:of|at|in) (?:(?:class )?1-?[ab]\b|u\.?a\b|yuu?ei\b)/i.test(t)) return 'MHA-02';
+    if (/\bnaruhata\b[^.!?\n]{0,80}\bbefore\b[^.!?\n]{0,30}\b(?:vigilantes?|trio|partnership)\b/i.test(t.slice(0, 240))) return 'MHA-VIG-00';
+    const first = OPENINGS.find(a => a.first?.test(t)), after = OPENINGS.filter(a => a.next && (a.after.test(t) || a.behind.test(t)));
+    const during = OPENINGS.filter(a => a.during.test(t));
+    return first?.era ?? (after.length === 1 ? after[0].next : during.length === 1 ? during[0].era : null);
+}
+/** The period of a chat whose replies have neither HUD nor comment: the one its player has set last, or gave when the chat was opened. */
+function periodBefore(messages) {
+    for (let i = messages.length - 2; i >= 0; i--) {
+        const mes = String(messages[i]?.mes ?? ''), era = messages[i]?.is_user ? stageIn(mes) : /MHA_CURRENT/.test(mes) ? parseCurrent(mes)?.era : null;
+        if (era) return era;
+    }
+    return oneEra(messages.find(m => m?.is_user)?.mes);
+}
 /** The period a first message names by its title, when it names just one. */
 function arcIn(text) {
     const t = String(text ?? ''), bare = t.replace(/^[\s"“”'*_#(]+|[\s"“”'*_.!)]+$/g, '').replace(/^(?:let['’]?s\s+)?(?:start|begin|set)\s+(?:me\s+|us\s+|it\s+)?(?:at|in|with|from|during|on)\s+/i, '');
     const found = ARCS.filter(a => a.alone.test(bare) || (a.begun.test(t) && (!a.titled || a.titled.test(t) || !a.plain.test(t))) || a.named.test(t.replace(/^\s*MHA_Start_Handler\b\s*/i, '')));
+    if (found.length > 1) {
+        // "Start at the USJ, the sports festival is two weeks away": the one named first is meant.
+        const spans = found.map(a => a.begun.exec(t)), least = Math.min(...spans.map(m => (m ? m[0].length : 0)));
+        const first = spans.every(m => m && m.index === spans[0]?.index) ? found.filter((_, i) => spans[i][0].length === least) : [];
+        if (first.length === 1) return first[0].era;
+    }
     return found.length === 1 ? found[0].era : null;
 }
-/** A note after a name in Cast that puts the person at the other end of a phone, a chat or a radio. */
 /** A note after a name in Cast that says the person is not there in the flesh. */
 const RE_NOT_THERE = /\b(?:vision|echo\w*|ghost|spirit|vestige|memor\w+|flashback|dream\w*|nightmare|hallucinat\w*|imagin\w*|illusion|apparition|photo\w*|picture|statue|graves?|body|corpse|remains|dead|deceased|absent|mentioned|off-?screen|double|clone|cop(?:y|ies)|impersonat\w*|disguise\w*|transformed|news|TV|broadcast)\b/i;
 /** Whether someone listed in Cast ("Magne (vision)") is there in person. */
 const isThere = label => !((/\([^)]*\)?/.exec(String(label ?? '')) ?? [''])[0].match(RE_NOT_THERE) || (/\([^)]*\)?/.exec(String(label ?? '')) ?? [''])[0].match(RE_REMOTE_NOTE));
+/** A note after a name in Cast that puts the person at the other end of a phone, a chat or a radio. */
 const RE_REMOTE_NOTE = /\b(?:phone|call(?:ing)?|text(?:s|ing)?|messag\w*|chat|DMs?|online|radio|comms?|earpiece|video|voice(?:mail)?|remote(?:ly)?)\b/i;
-const RE_HUD_HEAD = /#{2,4}[ \t]*WORLD[ \t]+STATE[ \t]*#{0,4}/i;
-const RE_HUD_FIELD = /^\s*\*{0,2}(Time|Season|Location|Affiliation|Quirk|Scene|Stage|Condition)\*{0,2}\s*:\s*\*{0,2}\s*(.*?)\s*$/i;
+/** The heading of the HUD, "### WORLD STATE ###"; some bots set it in bold or put a sign in it, and some write the bare words above its lines. */
+const RE_HUD_HEAD = /(?:#{1,6}[^\p{L}\p{N}\n]{0,10}|^[^\p{L}\p{N}\n]{0,6}\*{2,3}[^\p{L}\p{N}\n]{0,8})WORLD[ \t]+STATE\b[^\p{L}\p{N}\n]{0,12}|^[^\p{L}\p{N}\n]{0,8}WORLD[ \t]+STATE\b[^\p{L}\p{N}\n]{0,12}(?=\r?\n(?:[ \t]*\r?\n){0,2}[^\p{L}\n]{0,12}(?:Time|Season|Location|Affiliation|Scene|Stage)\b[ \t*]*:)/imu;
+const RE_HUD_FIELD = /^[ \t>]*(?:[-*•+][ \t]+)?(?:[^\p{L}\p{N}\s*]{1,8}[ \t]*)?\*{0,3}[ \t]*(?:[^\p{L}\p{N}\s*]{1,8}[ \t]*)?(Time|Season|Location|Affiliation|Quirk|Scene|Stage|Condition)s?[ \t]*\*{0,3}[ \t]*:[ \t]*\*{0,3}[ \t]*(.*?)[ \t]*$/iu;
+/** A line of the player's own in the HUD: "**Inventory:** a rope". */
+const RE_HUD_OWN = /^[ \t>]*(?:[-*•+][ \t]+)?\*{2,3}[^*\n:]{1,40}(?::\*{2,3}|\*{2,3}[ \t]*:)/u;
+const RE_DIVIDER = /^[ \t]*(?:\*{3,}|-{3,}|_{3,}|\x60{3,}\w*|(?:\*[ \t]+){2,}\*)[ \t]*$/;
 
 /**
  * Normalises any spelling of an era code ("mha 5", "MHA-FILM-1", "MHA VIG FB 02") to the lorebook's form.
@@ -1142,7 +1222,7 @@ const RE_HUD_FIELD = /^\s*\*{0,2}(Time|Season|Location|Affiliation|Quirk|Scene|S
 function normalizeEra(raw) {
     const m = RE_ERA_PARTS.exec(String(raw ?? ''));
     if (!m) return null;
-    const family = (m[1] ?? '').toUpperCase().replace(/[- ]/g, '');
+    const family = (m[1] ?? '').toUpperCase().replace(/[^A-Z]/g, '');
     const n = String(Number(m[2])).padStart(2, '0');
     if (family === 'FILM') return `MHA-FILM-${n}`;
     if (family === 'VIGFB') return `MHA-VIG-FB-${n}`;
@@ -1150,25 +1230,69 @@ function normalizeEra(raw) {
     return `MHA-${n}`;
 }
 
+/** The World State HUDs of a reply, each with its fields, where it stands and where the text goes on after it. */
+function hudsIn(mes) {
+    const out = [];
+    let from = 0;
+    for (let head; out.length < 4 && (head = RE_HUD_HEAD.exec(mes.slice(from)));) {
+        const index = from + head.index, start = index + head[0].length, rest = mes.slice(start, start + 3000), lines = rest.split('\n'), fields = {};
+        let at = 0, close = 0, found = false, gap = false, divided = false;
+        const goesOn = i => lines.slice(i + 1).filter(l => l.trim()).slice(0, 2).some(l => RE_HUD_FIELD.test(l.replace(/\r$/, '')));
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].replace(/\r$/, ''), next = Math.min(rest.length, at + lines[i].length + 1), m = RE_HUD_FIELD.exec(line);
+            if (m) {
+                fields[m[1].toLowerCase()] = m[2];
+                found = true;
+            } else if (!line.trim()) {
+                // (The first is what is left of the heading's own line.)
+                gap ||= i > 0;
+                at = next;
+                continue;
+            } else if (RE_DIVIDER.test(line)) {
+                if (found && !goesOn(i)) {
+                    divided = true;
+                    at += line.length;
+                    if (!line.includes('`')) close = at;
+                    break;
+                }
+            } else if (gap && !(found && RE_HUD_OWN.test(line)) && !goesOn(i)) break;
+            gap = false;
+            at = close = next;
+        }
+        // (A page of the bot's manual shows the heading as an example.)
+        if (!found) break;
+        let end = start + (divided ? at : close);
+        // The other half of the code block it stands in, or a second line under it.
+        for (let m; (m = /^\s*(\*{3,}|-{3,}|_{3,}|\x60{3,})[ \t]*(?=\r?\n|$)/.exec(mes.slice(end)));) {
+            if (m[1][0] === '\x60' && (mes.slice(0, end).match(/\x60{3,}/g) ?? []).length % 2 === 0) break;
+            end += m[0].length;
+        }
+        out.push({ index, fields, close: start + close, end });
+        from = end;
+    }
+    return out;
+}
+
 /**
- * Parses the World State HUD block at the top of a bot reply.
+ * Parses the World State HUD of a bot reply. One that went on after "Continue" can have a second: the last is where the story stands.
  * @param {string} mes
  * @returns {{ fields: Record<string,string>, end: number }|null} The fields and the offset where the prose starts
  */
 function parseHud(mes) {
-    const head = RE_HUD_HEAD.exec(mes);
-    if (!head) return null;
-    const afterHead = head.index + head[0].length;
-    const rest = mes.slice(afterHead, afterHead + 3000);
-    const divider = /^[ \t]*\*{3,}[ \t]*$/m.exec(rest);
-    const block = divider ? rest.slice(0, divider.index) : rest.split(/\r?\n\s*\r?\n/)[0];
-    const fields = {};
-    for (const line of block.split(/\r?\n/)) {
-        const m = RE_HUD_FIELD.exec(line);
-        if (m) fields[m[1].toLowerCase()] = m[2];
+    const huds = hudsIn(String(mes ?? ''));
+    return huds.length ? { fields: huds.at(-1).fields, end: huds[0].end } : null;
+}
+
+/** A reply without its HUD. */
+function proseOf(mes) {
+    const text = String(mes ?? '');
+    let out = '', from = 0;
+    for (const hud of hudsIn(text)) {
+        // What stands before the first is no part of the story, as a rule: the model's notes on what it is about to write.
+        if (from) out += text.slice(from, hud.index);
+        from = hud.end;
     }
-    if (!Object.keys(fields).length) return null;
-    return { fields, end: afterHead + (divider ? divider.index + divider[0].length : block.length) };
+    return out + text.slice(from);
 }
 
 /**
@@ -1189,15 +1313,91 @@ const quirkRulesText = state => QUIRK_RULES.filter(x => state?.quirkRules?.inclu
 
 /** The HUD of a reply as it stands there, or '' without one. */
 function hudText(mes) {
-    const text = String(mes ?? ''), hud = parseHud(text);
-    return hud ? text.slice(RE_HUD_HEAD.exec(text).index, hud.end).trim() : '';
+    const text = String(mes ?? ''), hud = hudsIn(text).at(-1);
+    return hud ? text.slice(hud.index, hud.close).trim() : '';
+}
+
+/** Which characters of a text stand inside round brackets. One that is never closed does not count. */
+function bracketed(text) {
+    const open = [], change = new Array(text.length + 1).fill(0);
+    for (let i = 0; i < text.length; i++) {
+        if (text[i] === '(') open.push(i);
+        else if (text[i] === ')' && open.length) {
+            change[open.pop()]++;
+            change[i + 1]--;
+        }
+    }
+    let depth = 0;
+    return change.map(c => (depth += c) > 0);
+}
+/** Splits a text at any of these signs that stands outside brackets. */
+function splitOutside(text, signs) {
+    const inside = bracketed(text), out = [];
+    let from = 0;
+    for (let i = 0; i < text.length; i++) {
+        if (inside[i] || !signs.includes(text[i])) continue;
+        out.push(text.slice(from, i));
+        from = i + 1;
+    }
+    out.push(text.slice(from));
+    return out;
+}
+
+const RE_FIELD_HERE = /(?:Cast|CAST|Changed|CHANGED|Happened|HAPPENED|Player|PLAYER|Scene|SCENE)\s*[:=]/y;
+const RE_FIELD_NEXT = /^[\s;,]*(?:(?:Cast|Changed|Happened|Player|Scene|Stage)\s*[:=]|[^;,=()\n]{2,80}=\s*\(?\s*[A-Z]{1,4}\d{2})/i;
+/** The comments of a chat are the same with every reply that is written. */
+const bodies = new Map();
+/**
+ * What stands behind the period in a routing comment, in the one form the rest of this file reads: the fields between semicolons,
+ * every note in round brackets. The bots also write bars or a line for each field, keep the braces of the example, set the names of
+ * the fields in bold or leave out a semicolon.
+ */
+function standard(body) {
+    const raw = String(body ?? '');
+    let out = bodies.get(raw);
+    if (out !== undefined) return out;
+    const text = raw.replace(/\r/g, '').replace(/\*+|\x60+|[\u200b-\u200d\ufeff]/g, '').replace(/[^\S\n]{2,}/g, ' ').replace(/[[{]/g, '(').replace(/[\]}]/g, ')')
+        .replace(/^[\s)"'_:.,;|–—-]+/, ' ').replace(/\n[ \t]*(?:[-•–—]|\d{1,2}[.)])[ \t]+/g, '\n, ');
+    const inside = bracketed(text);
+    out = '';
+    for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (c === '\n') {
+            out += !inside[i] && RE_FIELD_NEXT.test(text.slice(i + 1, i + 200)) ? ';' : ' ';
+            continue;
+        }
+        if (!inside[i]) {
+            if (c === '|') {
+                out += ';';
+                continue;
+            }
+            if ('CHPS'.includes(c) && out.trim() && !/;\s*$/.test(out) && !/[\p{L}\p{N}]$/u.test(out)) {
+                RE_FIELD_HERE.lastIndex = i;
+                if (RE_FIELD_HERE.test(text)) out = `${out.replace(/[\s,]+$/, '')}; `;
+            }
+        }
+        out += c;
+    }
+    if (bodies.size > 4000) bodies.clear();
+    bodies.set(raw, out);
+    return out;
+}
+
+/**
+ * The routing comments of a reply, in order: a reply that went on after "Continue" has two. One in a block of the model's
+ * thoughts is a draft, and counts only when there is no other.
+ * @returns {{era: string|null, body: string}[]}
+ */
+function routings(mes) {
+    const text = String(mes ?? '');
+    if (!text.includes('MHA_CURRENT')) return [];
+    const read = t => [...t.matchAll(RE_CURRENT)].map(m => ({ era: normalizeEra(m[1]), body: standard(m[2]) }));
+    const said = read(text.replace(RE_THOUGHTS, ' '));
+    return said.length ? said : read(text);
 }
 
 /** The routing comment of a reply: its period and what follows it; null without one. */
-function parseCurrent(mes) {
-    const text = String(mes ?? ''), current = text.includes('MHA_CURRENT') ? lastMatch(RE_CURRENT, text) : null;
-    return current ? { era: normalizeEra(current[1]), body: current[2] ?? '' } : null;
-}
+const parseCurrent = mes => routings(mes).at(-1) ?? null;
 
 function lastMatch(re, text) {
     re.lastIndex = 0;
@@ -1218,13 +1418,50 @@ const RE_SCENE_FIELD = /(?:^|[|;,])\s*Scene\s*[=:]\s*([^;|>]*)/i;
  * @returns {{raw: string, code: string|null, none: boolean}|null} null when the comment has no Scene field
  */
 function parseSceneChoice(rest) {
-    const m = RE_SCENE_FIELD.exec(String(rest ?? ''));
+    const m = RE_SCENE_FIELD.exec(standard(rest));
     if (!m) return null;
     // The value ends at a comma or at "Cast:" when the bot left the semicolon out.
-    const raw = m[1].split(/\bCast\s*:|\(?\bStage\s*[=:]/i)[0].split(',')[0].trim();
+    const raw = m[1].split(/\bCast\s*:|\(?\bStage\s*[=:]/i)[0].split(',')[0].trim().replace(/^[("']+\s*([^()"']*?)\s*[)"']+/, '$1').trim();
     const code = /(\d{1,3})\s*[.:·]\s*(\d{1,2})(?!\d)/.exec(raw);
     if (code) return { raw, code: `${pad2(code[1])}.${pad2(code[2])}`, none: false };
     return { raw, code: null, none: /^(?:none|no|null|n\/?a|original|free\s*play|off[- ]?canon|[-—]*)$/i.test(raw) };
+}
+
+/** A name of someone, for a Cast line that has semicolons between the people: every word but the small ones is written large. */
+const isNames = part => part.trim() !== '' && splitOutside(part, ',').every(x => {
+    const words = x.replace(/\([^)]*\)?/g, ' ').trim().split(/\s+/);
+    return words.length <= 6 && !/[:=]/.test(x.replace(/\([^)]*\)?/g, '')) && words.every(w => /^(?:["“'#]?[\p{Lu}\p{N}]|(?:of|the|and|de|la|no|a|an)$|&$|-+$)/u.test(w));
+});
+/**
+ * The Cast field of a comment, and the people in it, each with the note behind the name. They stand between commas; semicolons, an
+ * "and" before the last and brackets round the whole list are read as well.
+ * @param {string} body In the standard form
+ * @returns {{from: number, to: number, people: string[]}|null}
+ */
+function castField(body) {
+    const start = /(?:^|[;,(\s])Cast\s*[:=]\s*/i.exec(body);
+    if (!start) return null;
+    const from = start.index + start[0].length, parts = splitOutside(body.slice(from), ';');
+    let to = from + parts[0].length;
+    for (const part of parts.slice(1)) {
+        if (!isNames(part)) break;
+        to += part.length + 1;
+    }
+    let text = body.slice(from, to);
+    const stage = /\(?\bStage\s*=/i.exec(text);
+    if (stage) {
+        text = text.slice(0, stage.index);
+        to = from + stage.index;
+    }
+    text = text.trim();
+    if (text[0] === '(') {
+        const inside = bracketed(text);
+        if (!inside[0]) text = text.slice(1);
+        else if (inside.indexOf(false) >= text.replace(/[\s.)]*$/, '').length) text = text.slice(1).replace(/\)[\s.]*$/, '');
+    }
+    const people = splitOutside(text, ',;').flatMap(x => x.split(/(?<!\bStar)\s+(?:and|&)\s+(?=["“']?\p{Lu})(?![^(]*\))/u))
+        .map(x => x.replace(/^\s*(?:and|&)\s+/i, '').replace(/^[\s"“'•-]+|[\s"”]+$/g, '').replace(/(\p{L}{3})\.$/u, '$1')).filter(x => x && !/^(?:none|nobody|no[- ]?one|n\/a|[-–—\s]+)$/i.test(x));
+    return { from: start.index, to, people };
 }
 
 /**
@@ -1232,7 +1469,7 @@ function parseSceneChoice(rest) {
  * anywhere in the comment, in the braces of the example or in quotation marks; with a colon only where a field begins.
  */
 function parseStage(rest) {
-    const m = /(?:(?:^|[|;,(\s])Stage\s*=|(?:^|[|;]|\bnone\b\s*,?)\s*Stage\s*:)\s*["'“{[]?\s*(\d{1,2}(?!\d)|over|ended|finished|done)\b/i.exec(String(rest ?? ''));
+    const m = /(?:(?:^|[|;,(\s])Stage\s*=|(?:^|[|;]|\bnone\b\s*,?)\s*Stage\s*:)\s*["'“{[(]?\s*(\d{1,2}(?!\d)|over|ended|finished|done)\b/i.exec(standard(rest));
     return !m ? null : /^\d/.test(m[1]) ? Number(m[1]) : 'over';
 }
 
@@ -1290,29 +1527,32 @@ function readProgress(messages, era) {
     let idle = 0, minutes = 0, clock = '';
     // The same for the question whether the arc is over, counted from when the story last came to this era.
     const fresh = back => ({ furthest: null, at: -1, named: 0, idle: 0, minutes: 0, risen: false, back });
-    let arc = fresh(false), stay = 0, before = null, asked = null;
+    let arc = fresh(false), stay = 0, before = null, asked = null, elsewhere = 0;
     for (const m of messages ?? []) {
         if (!m) continue;
         const mes = String(m.mes ?? '');
         if (m.is_user) {
             asked = stageIn(mes);
             // "Set stage" for the arc the story is in, or was in before: the player wants to be there.
-            if (asked === era && (stay >= STAYED || (stay && laterArc(before, era)))) arc = fresh(true);
+            // (After a reply or two in the later arc they only put right a change that came too early, and keep their place.)
+            if (asked === era && (stay >= STAYED || (stay && laterArc(before, era)))) arc = { ...fresh(true), returned: !!arc.returned || (elsewhere > STAYED && laterArc(before, era)) };
             continue;
         }
         if (!mes.includes('MHA_CURRENT')) continue;
-        const current = lastMatch(RE_CURRENT, mes);
-        const choice = current ? parseSceneChoice(current[2]) : null;
+        const current = parseCurrent(mes);
+        const choice = current ? parseSceneChoice(current.body) : null;
         if (!choice) continue;
         usesMenu = true;
         // How many replies in a row, up to the newest and whatever their era, named no scene of the book.
         streak = choice.code ? 0 : streak + 1;
         if (choice.code && Number(choice.code.split('.')[0]) >= SHARED_FROM) shared.add(Number(choice.code.split('.')[0]));
-        const here = normalizeEra(current[1]);
+        const here = current.era;
         if (here !== era) {
             before = here;
+            elsewhere++;
             continue;
         }
+        elsewhere = 0;
         // The bot has gone back by itself: what was played before does not end the arc a second time.
         if (laterArc(before, era) && !arc.back) arc = fresh(false);
         before = era;
@@ -1331,6 +1571,17 @@ function readProgress(messages, era) {
             if (!arc.risen && passed && overNight(clock, time, passed)) arc.risen = true;
             if (time && !passed?.back) clock = time;
             continue;
+        }
+        if (arc.returned) {
+            // Which way a story has gone that came back shows with the first scene named: one from well before the place it had reached plays the arc again.
+            const from = Number(choice.code.split('.')[0]);
+            if (from < SIDE_FROM && (played.includes(choice.code) || from < chapter - 1)) {
+                chapter = named = originals = 0;
+                code = furthest = latest = null;
+                furthestAt = -1;
+                played.length = 0;
+            }
+            arc.returned = false;
         }
         idle = minutes = arc.idle = arc.minutes = 0;
         arc.risen = false;
@@ -1382,6 +1633,8 @@ function leftSince(progress, skip = 0) {
     return { minutes, replies, days: Math.min(LEFT_CHAPTERS, Math.max(1, Math.round(minutes / 1440))), skipped: !replies };
 }
 
+/** Words of any day: "I sleep badly" does not go back to the chapter on Izuku's disturbed sleep. */
+const EVERYDAY = new Set('morning day night sleep bed bedroom dorm dormitory room home school street shop office table train city lunch breakfast dinner kitchen class classroom week today tomorrow last start new answer play message letter finger window sit door party game meet ready three alone decide practice gym homeroom afternoon evening summer winter spring station corner doctor visit hospital crowd miss drive car'.split(' ').flatMap(w => tokenize(w)));
 /** In how many scenes of a chapter a word stands, and what share of its scenes in the period that is, to tell of the chapter. */
 const TELLING_SCENES = 3, TELLING_SHARE = 0.8;
 /**
@@ -1391,6 +1644,7 @@ const TELLING_SCENES = 3, TELLING_SHARE = 0.8;
 function comesBack(eraIndex, code, text) {
     const chapter = eraIndex.byCode.get(code)?.chapter;
     return !!chapter && [...new Set(tokenize(String(text ?? '')))].some(word => {
+        if (EVERYDAY.has(word)) return false;
         const all = eraIndex.ordered.filter(d => d.tf.has(word)), here = all.filter(d => d.chapter === chapter).length;
         return here >= TELLING_SCENES && here >= all.length * TELLING_SHARE;
     });
@@ -1400,6 +1654,7 @@ function comesBack(eraIndex, code, text) {
 function chaptersMeant(eraIndex, text) {
     const meant = new Set();
     for (const word of new Set(tokenize(String(text ?? '')))) {
+        if (EVERYDAY.has(word)) continue;
         const count = new Map();
         let all = 0;
         for (const doc of eraIndex.ordered) if (doc.tf.has(word)) {
@@ -1410,6 +1665,16 @@ function chaptersMeant(eraIndex, text) {
     }
     return meant;
 }
+
+/** Where the book stays with one day over several chapters: once a night has passed, nothing up to its last scene is still to come. */
+const ONE_DAY = Object.freeze({
+    'MHA-02': [101, 302], 'MHA-03': [101, 509], 'MHA-04': [201, 1003], 'MHA-05': [205, 1605], 'MHA-06': [704, 913], 'MHA-07': [202, 815], 'MHA-08': [601, 1304], 'MHA-09': [108, 912], 'MHA-10': [501, 1402],
+    'MHA-11': [1101, 1810], 'MHA-12': [101, 405], 'MHA-13': [701, 933], 'MHA-14': [301, 509], 'MHA-15': [104, 667], 'MHA-16': [215, 1006], 'MHA-18': [113, 1306], 'MHA-20': [202, 511], 'MHA-22': [109, 2811],
+});
+/** The place of a scene in its arc as one number: 1605 for 16.05. */
+const spot = doc => Number(String(doc.code).replace('.', ''));
+/** The last place that is over with the day a scene is set on: that of such a day, or else the end of its chapter. */
+const dayEnd = (era, doc) => { const day = ONE_DAY[era], n = spot(doc); return day && n >= day[0] && n <= day[1] ? day[1] : doc.chapter * 100 + 99; };
 
 /**
  * How far behind the story a scene it skipped may lie, counted in scenes, and still be offered: two at most, and only one of them
@@ -1431,17 +1696,26 @@ function goneBy(eraIndex, era, progress, from, away, battle, text) {
     let place = side ? side.at : from ? ordered.indexOf(from) : -1;
     // Come back to this era from another one, the story has no place in it until a scene is named.
     if (place < 0 || !progress.here || !progress.arc.named) return () => 0;
-    const played = new Set(progress.played ?? []), here = ordered[place].chapter;
-    // After a night what was left of the chapter is over as well (see leftSince).
-    if (!side && away && !away.skipped && away.minutes >= LEFT_MINUTES) while (ordered[place + 1]?.chapter === ordered[place].chapter) place++;
+    const played = new Set(progress.played ?? []), here = ordered[place].chapter, stood = place, night = !side && !!away && away.minutes >= LEFT_MINUTES;
+    // After a night what was left of the chapter is over as well (see leftSince). Straight after a scene the beat that follows it may still come.
+    const beat = night && away.skipped ? ordered.slice(place + 1).find(d => d.chapter === here && !played.has(d.code)) : null;
+    if (night) for (const end = dayEnd(era, ordered[place]); ordered[place + 1] && spot(ordered[place + 1]) <= end;) place++;
+    // So is a side story the story has walked out of, but for a scene of it that is set as many days later.
+    const walkedOut = !!side && !!away && !away.skipped, days = away ? Math.round(away.minutes / 1440) : 0;
     let meant = null;
     return doc => {
         const at = ordered.indexOf(doc);
+        if (walkedOut && doc.chapter === side.chapter && !(doc.daysLater && doc.daysLater <= days)) return Infinity;
         // One the bot named too early, or in an arc the player has gone back to, still lies ahead.
         if (played.has(doc.code)) return at > place ? 0 : Infinity;
+        // The player's own front has gone past it, although the battle has not.
+        if (battle?.past?.has(doc.code)) return battle.past.get(doc.code);
         // The fronts of a battle have no order among them; and another chapter the player or the HUD's scene line speaks of is there.
         if (at < 0 || at > place || battle?.all.has(doc.code)) return 0;
-        return doc.chapter !== here && (meant ??= chaptersMeant(eraIndex, text)).has(doc.chapter) ? 0 : place - at + 1;
+        if (doc.chapter !== here && (meant ??= chaptersMeant(eraIndex, text)).has(doc.chapter)) return 0;
+        // (The bot is told not to go back to it: then it is not offered either.)
+        if (at > stood) return doc === beat || (doc.daysLater && doc.daysLater <= days) ? 0 : Infinity;
+        return place - at + 1;
     };
 }
 
@@ -1485,7 +1759,7 @@ function parseHappened(body) {
  * @returns {{name: string, text: string}|null} `text` is empty when nothing stands behind the name
  */
 function parsePlayer(body) {
-    const source = String(body ?? '');
+    const source = standard(body);
     const start = RE_PLAYER.exec(source);
     if (!start) return null;
     // Up to the next field of the comment. The answer itself may hold semicolons, inside brackets or without any.
@@ -1498,27 +1772,38 @@ function parsePlayer(body) {
     const said = source.slice(start.index + start[0].length, end).replace(/\s*-{2,}\s*$/, '').replace(/\s+/g, ' ').replace(/[\s;,.]+$/, '').trim();
     // "Name (what is different)", or with a comma, a dash or a colon in place of the bracket.
     const m = /^([^(,;:–—]{2,}?)\s*(?:\((.*?)\)?|(?:[,;:–—]|\s-\s)\s*(.+))?$/.exec(said);
-    return m ? { name: m[1].trim(), text: (m[2] ?? m[3] ?? '').trim().slice(0, CHANGES_LIMIT.player) } : null;
+    // "Player=S03" is a state for somebody the bot calls "Player".
+    return m && !/^[A-Z]{1,4}\d{2}[A-Z]{0,5}$/.test(m[1]) ? { name: m[1].trim(), text: (m[2] ?? m[3] ?? '').trim().slice(0, CHANGES_LIMIT.player) } : null;
 }
+
+/** One name with capitals, and the start of a note on several people at once: "Dabi, Himiko Toga and Magne (in custody)". */
+const NAME_WORDS = "\\p{Lu}[\\p{L}\\p{M}\\p{N}_.'’☆★-]*(?:\\s+(?:of\\s+|the\\s+)?\\p{Lu}[\\p{L}\\p{M}\\p{N}_.'’☆★-]*){0,3}";
+const RE_SEVERAL_NAMES = new RegExp(`^[\\s;,|]*(?:and\\s+)?(${NAME_WORDS}(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|\\s(?:and|&)\\s+)${NAME_WORDS})+)\\s*(?=\\()`, 'u');
+/** "Gran Torino, the old hero (dead)". */
+const RE_NAME_AND_MORE = new RegExp(`^[\\s;,|]*(${NAME_WORDS}),\\s+\\p{Ll}[^;|(),]{2,60}?\\s*(?=\\()`, 'u');
+/** The people of such a list; "Star and Stripe" is one. */
+const eachName = list => list.split(/\s*,\s*(?:and\s+|&\s*)?|(?<!\bStars?)\s+(?:and|&)\s+(?!Stripes?\b)/).map(x => x.trim()).filter(Boolean);
 
 function readField(body, field) {
     const out = [];
-    const source = String(body ?? '');
+    const source = standard(body);
     for (const start of source.matchAll(field)) {
         let i = start.index + start[0].length;
         while (i < source.length) {
             const rest = source.slice(i);
             // The next field of the comment: Cast, another Changed, or somebody's state code.
             if (/^[\s;,|]*(?:Cast|Changed|Happened|Player|Scene|Stage)\s*[:=]/i.test(rest) || /^[\s;,|]*[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2}/.test(rest)) break;
-            const head = /^[\s;,|]*(?:and\s+)?([^;,|()]{2,60}?)\s*(?=\()/.exec(rest);
+            const head = RE_SEVERAL_NAMES.exec(rest) ?? /^[\s;,|]*(?:and\s+)?([^;,|()]{2,60}?)\s*(?=\()/.exec(rest) ?? RE_NAME_AND_MORE.exec(rest);
             if (!head) {
-                // Written with a dash or a colon instead of brackets.
-                const plain = /^[\s;,|]*([^;,|():–—]{2,60}?)\s*(?:\s[-–—]\s|[:=–—])\s*([^;|]{2,300})/.exec(rest);
+                // Written with a dash or a colon instead of brackets, one person after the other.
+                const plain = /^[\s;,|]*([^;,|():–—]{2,60}?)\s*(?:\s[-–—]\s|[:=–—])\s*([^;|]{2,300}?)(?=\s*(?:[;|]|$|,\s*(?:and\s+)?\p{Lu}[^,;:()]{1,40}?(?:\s[-–—]\s|:\s)))/u.exec(rest);
                 // Or as a sentence: "Gran Torino has a Decay wound over his chest".
                 const sentence = plain ? null : /^[\s;,|]*((?:\p{Lu}[\p{L}\p{M}\p{N}_.'’☆★-]*|\/)(?:\s+(?:\p{Lu}[\p{L}\p{M}\p{N}_.'’☆★-]*|\/))*)\s+([a-z][^;|]{2,300})/u.exec(rest);
                 const found = plain ?? sentence;
                 if (found) out.push({ name: found[1].trim(), text: found[2].trim() });
-                break;
+                // "Class 1-A, Eri (safe at U.A.)": what is no name is passed over, not the person behind it.
+                i += (found ?? /^[\s;,|]*(?:[^;|,(]+(?=,\s*(?:and\s+)?\p{Lu}[^;|,()]{1,60}\()|[^;|]*)/u.exec(rest))[0].length || rest.length;
+                continue;
             }
             let at = i + head[0].length;
             const groups = [];
@@ -1532,12 +1817,13 @@ function readField(body, field) {
                 at = end + 1;
                 while (source[at] === ' ' && source.slice(at).trimStart()[0] === '(') at++;
             }
-            const text = groups.pop() ?? '';
-            out.push({ name: [head[1].trim(), ...groups.map(g => `(${g})`)].join(' '), text });
+            const text = groups.pop() ?? '', people = eachName(head[1].trim());
+            // What is said of several goes to each of them. A bracket in the middle belongs to the last name.
+            people.forEach((name, n) => out.push({ name: [name, ...(n === people.length - 1 ? groups.map(g => `(${g})`) : [])].join(' '), text }));
             i = at;
         }
     }
-    return out.map(x => ({ name: x.name, text: x.text.replace(/\s+/g, ' ').trim().slice(0, CHANGES_LIMIT.chars) })).filter(x => /[a-z\u3040-\u9fff]/i.test(x.name));
+    return out.map(x => ({ name: x.name, text: x.text.replace(/\s+/g, ' ').trim().slice(0, CHANGES_LIMIT.chars) })).filter(x => /[a-z\u3040-\u9fff]/i.test(x.name) && !/^(?:none|no|nobody|no[- ]?one|nothing|n\/?a|null|no changes?)$/i.test(x.name));
 }
 
 /**
@@ -1557,22 +1843,24 @@ function readChanges(messages) {
     (messages ?? []).forEach((m, i) => {
         if (m?.is_user) speaker = m.name ?? null;
         if (!m || m.is_user) return;
-        const mes = String(m.mes ?? '');
-        const current = mes.includes('MHA_CURRENT') ? lastMatch(RE_CURRENT, mes) : null;
+        const mes = String(m.mes ?? ''), said = routings(mes), current = said.at(-1);
         if (!current) return;
-        const era = normalizeEra(current[1]), body = current[2] ?? '';
-        const given = [];
-        for (const part of body.split(/Cast:/i)[0].split(/[;,|]/)) {
-            const c = /^\s*([^=]{2,80}?)\s*=\s*([A-Z]{1,4}\d{2}[A-Z]{0,5})\b/.exec(part);
-            if (!c) continue;
-            given.push({ names: c[1].split('/').map(x => x.trim()).filter(Boolean), code: c[2] });
-            const before = seen.get(`${c[1]}|${c[2]}`);
+        // The bot notes a change once. One that went on after "Continue" has written it in the comment before the last.
+        for (const earlier of said.slice(0, -1)) {
+            const given = codesIn(earlier.body), player = parsePlayer(earlier.body);
+            for (const note of parseChanged(earlier.body)) notes.push({ ...note, era: earlier.era, at: i, given });
+            for (const answer of parseHappened(earlier.body)) answers.push({ ...answer, era: earlier.era, at: i });
+            if (player) players.push({ ...player, era: earlier.era, at: i, speaker });
+        }
+        const { era, body } = current, given = codesIn(body);
+        for (const x of given) {
+            const key = `${x.names.join('/')}|${x.code}`, before = seen.get(key);
             if (before) {
                 before.last = i;
                 continue;
             }
-            const entry = { ...given.at(-1), era, first: i, last: i };
-            seen.set(`${c[1]}|${c[2]}`, entry);
+            const entry = { ...x, era, first: i, last: i };
+            seen.set(key, entry);
             codes.push(entry);
         }
         // The codes given in the same reply stay with the note: one that only spells out a power that came early
@@ -1601,7 +1889,7 @@ function readChanges(messages) {
 const DECLARED_FOR = 10;
 
 /** The names after "Cast:" in a routing comment, each with its note in brackets. */
-const castIn = body => (/Cast:\s*((?:(?!\(?\bStage\s*=)[^;>])*)/i.exec(String(body ?? ''))?.[1] ?? '').split(/,(?![^(]*\))/).map(x => x.trim()).filter(Boolean);
+const castIn = body => castField(standard(body))?.people ?? [];
 /** Those of them who stand in the scene in person. */
 const standing = cast => cast.filter(isThere).map(x => x.replace(/\s*\([^)]*\)/g, ''));
 
@@ -1613,28 +1901,33 @@ const standing = cast => cast.filter(isThere).map(x => x.replace(/\s*\([^)]*\)/g
  * `gap` is how many minutes of the story have passed since the reply before it in the same period: by the HUD's clock, or
  * by what the player wrote when the HUD has none. The list's own `pending` is the same for a message not answered yet.
  * `stage` is what the bot says about how far an event on several fronts has got, for a reply that names no scene of it.
- * `there` are the people its Cast line has in the scene in person.
- * @returns {{era: string|null, code: string|null, stage: number|'over'|null, there: string[], paused: boolean, gap: number}[] & {pending: number}}
+ * `there` are the people its Cast line has in the scene in person, `codes` the states it gives them. `set` is whether the player
+ * has set the stage to this period with the message it answers.
+ * @returns {{era: string|null, code: string|null, stage: number|'over'|null, there: string[], paused: boolean, gap: number, set: boolean}[] & {pending: number}}
  */
 function sceneTrail(messages) {
+    /** Neither the player's nor the bot's: a comment, a line of the narrator, the call of a tool, a picture made on the side. */
+    const isNotice = m => !!m.extra && (/^(?:narrator|comment)$/.test(m.extra.type ?? '') || !!m.extra.tool_invocations?.length || (!!m.is_system && !!(m.extra.media?.length || m.extra.image))) && !/MHA_CURRENT/.test(m.mes ?? '') && !RE_HUD_HEAD.test(m.mes ?? '');
     const trail = [];
-    let aside = false, before = '', said = 0, era = null, back = 0;
+    let aside = false, before = '', said = 0, era = null, back = 0, stage = null;
     const clocks = new Map();
     for (const m of messages ?? []) {
         if (!m) continue;
-        if (m.is_user) { aside = isAside(m.mes); if (!aside) said = Math.max(said, skipMinutes(m.mes)); continue; }
+        if (m.is_user) { const cmd = RE_USER_STAGE.exec(String(m.mes ?? '')); if (cmd) stage = normalizeEra(cmd[1] ?? cmd[2]); aside = isAside(m.mes); if (!aside) said = Math.max(said, skipMinutes(m.mes, clocks.get(era))); continue; }
+        if (isNotice(m)) continue;
         const mes = String(m.mes ?? '');
-        const current = mes.includes('MHA_CURRENT') ? lastMatch(RE_CURRENT, mes) : null;
-        const choice = current ? parseSceneChoice(current[2]) : null;
+        const current = parseCurrent(mes);
+        const choice = current ? parseSceneChoice(current.body) : null;
         // A player who gives directions in brackets is playing all the same: then the HUD has moved on.
         const stand = aside ? standOf(mes) : '';
-        era = current ? normalizeEra(current[1]) : era;
+        era = current?.era ?? era;
         const time = parseHud(mes)?.fields?.time ?? '', passed = time && clocks.has(era) ? minutesBetween(clocks.get(era), time) : null;
         const paused = aside && (!stand || stand === standOf(before));
-        trail.push({ era: current ? normalizeEra(current[1]) : null, code: choice?.code ?? null, stage: current ? parseStage(current[2]) : null, there: current ? standing(castIn(current[2])) : [], paused, gap: paused ? 0 : passed?.sure ? passed.minutes : Math.max(passed?.minutes ?? 0, said) });
+        trail.push({ era: current?.era ?? null, set: !!stage && stage === current?.era, code: choice?.code ?? null, codes: current ? codesIn(current.body) : [], stage: current ? parseStage(current.body) : null, there: current ? standing(castIn(current.body)) : [], paused, gap: paused ? 0 : passed?.sure ? passed.minutes : Math.max(passed?.minutes ?? 0, said) });
         // A look back leaves the clock of the present alone. One that goes on for long is the bot putting its clock right.
         if (time && (!passed?.back || ++back >= LOOK_BACK_ENDS)) { clocks.set(era, time); back = 0; }
         said = 0;
+        stage = null;
         if (!aside || stand) before = mes;
     }
     trail.pending = said;
@@ -1686,6 +1979,8 @@ const HUD_BACK = 40;
 function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
     const state = {
         era: null, eraSource: 'none',
+        /** The period of the bot's latest reply, also when the player's message sets another. */
+        fromEra: null,
         sceneTitle: '', beat: '', location: '',
         /** The HUD's Affiliation line: the player's own organisation and rank. */
         affiliation: '',
@@ -1735,22 +2030,30 @@ function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
                 state.era = normalizeEra(ret[1]);
                 state.eraSource = 'return from film';
             }
-        } else if (!lastBot && arcIn(text)) {
-            state.era = arcIn(text);
-            state.eraSource = 'the episode you name';
+        } else if (!lastBot) {
+            const code = oneEra(text), named = code ?? arcIn(text) ?? openingIn(text);
+            if (named) {
+                state.era = named;
+                state.eraSource = code ? 'the period you name' : 'the episode you name';
+            }
         }
+    }
+    // A bot that writes neither HUD nor comment: what the player has set goes on.
+    if (!lastBot && !state.era) {
+        state.era = periodBefore(messages);
+        if (state.era) state.eraSource = 'your earlier message';
     }
 
     if (lastBot) {
         const mes = String(lastBot.mes ?? '');
-        let current = lastMatch(RE_CURRENT, mes);
+        let current = parseCurrent(mes);
         let currentAt = messages.indexOf(lastBot);
         // A reply that was cut short has no routing comment. The cast and state codes then carry over from the
         // last reply that had one, as long as it is recent.
         if (!current) {
             for (let i = messages.length - 1; i >= 0 && i >= messages.length - 8; i--) {
                 if (messages[i].is_user) continue;
-                const earlier = lastMatch(RE_CURRENT, String(messages[i].mes ?? ''));
+                const earlier = parseCurrent(messages[i].mes);
                 if (earlier) {
                     current = earlier;
                     currentAt = i;
@@ -1762,36 +2065,37 @@ function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
         const hud = parseHud(mes);
         const sceneLine = hud ? splitSceneLine(hud.fields.scene ?? hud.fields.stage) : null;
 
+        state.fromEra = (current && !state.castCarried ? current.era : null) ?? sceneLine?.era ?? current?.era ?? null;
         if (!state.era) {
             // The newest HUD outranks a routing comment carried over from an earlier reply.
             if (current && !state.castCarried) {
-                state.era = normalizeEra(current[1]);
+                state.era = current.era;
                 state.eraSource = 'routing comment';
             } else if (sceneLine?.era) {
                 state.era = sceneLine.era;
                 state.eraSource = 'HUD scene line';
             } else if (current) {
-                state.era = normalizeEra(current[1]);
+                state.era = current.era;
                 state.eraSource = 'earlier routing comment';
             }
         }
         if (current) {
-            const cast = /Cast:\s*((?:(?!\(?\bStage\s*=)[^;>])*)/i.exec(current[2] ?? '');
+            const cast = castIn(current.body).map(label => ({ name: label.replace(/\([^)]*\)?/g, '').replace(/\s+/g, ' ').trim(), notes: label.match(/\([^)]*\)?/g) ?? [] })).filter(x => x.name);
             // A note in brackets after a name says how the person is there ("Inko Midoriya (hallucination)", the
             // scene menu allows it for visions and echoes). The name is what counts, and a comma inside the note
             // must not split it into two names.
-            if (cast) for (const m of cast[1].matchAll(/([^,()[\]]+?)\s*[([]([^)\]]*)/g)) if (RE_REMOTE_NOTE.test(m[2])) state.castRemote.push(m[1].trim());
+            for (const x of cast) if (x.notes.some(n => RE_REMOTE_NOTE.test(n))) state.castRemote.push(x.name);
             // Some people are only told apart by their bracket ("Victor (U.S.J.)", "Red (PLF adviser)"). The whole label is
             // kept beside the short one; the characters book knows which of the two is a name.
-            if (cast) for (const m of cast[1].matchAll(/([^,()[\]]+?)\s*(\([^)]*\))/g)) state.castFull.push({ name: m[1].trim(), full: `${m[1].trim()} ${m[2]}` });
-            if (cast) state.cast = cast[1].replace(/\([^)]*\)?|\[[^\]]*\]?/g, '').split(',').map(x => x.trim()).filter(Boolean);
+            for (const x of cast) if (x.notes[0]?.endsWith(')')) state.castFull.push({ name: x.name, full: `${x.name} ${x.notes[0]}` });
+            state.cast = cast.map(x => x.name);
             // Progression states the bot has assigned.
-            state.assignments.push(...codesIn(current[2]));
+            state.assignments.push(...codesIn(current.body));
             // The scene the bot picked from the menu, and how many of its replies ago that was.
-            const choice = parseSceneChoice(current[2]);
+            const choice = parseSceneChoice(current.body);
             if (choice) {
                 const age = messages.slice(currentAt + 1).filter(m => !m.is_user).length;
-                state.scene = { ...choice, era: normalizeEra(current[1]), age };
+                state.scene = { ...choice, era: current.era, age };
             }
         }
         if (sceneLine) {
@@ -1812,8 +2116,8 @@ function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
                 const earlier = parseHud(String(messages[i].mes ?? ''));
                 if (!earlier?.fields.time) continue;
                 state.prevTime = earlier.fields.time.replace(/\*+/g, '').trim();
-                const comment = lastMatch(RE_CURRENT, String(messages[i].mes ?? ''));
-                state.prevEra = comment ? normalizeEra(comment[1]) : (splitSceneLine(earlier.fields.scene ?? earlier.fields.stage).era ?? null);
+                const comment = parseCurrent(messages[i].mes);
+                state.prevEra = comment ? comment.era : (splitSceneLine(earlier.fields.scene ?? earlier.fields.stage).era ?? null);
                 break;
             }
         }
@@ -1831,11 +2135,9 @@ function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
     const texts = [];
     recent.forEach((m, i) => {
         let mes = String(m.mes ?? '');
-        if (!m.is_user) {
-            const hud = parseHud(mes);
-            if (hud) mes = mes.slice(hud.end);
-        }
-        const text = stripMarkup(mes).slice(0, 8000);
+        if (!m.is_user) mes = proseOf(mes);
+        // Of a very long reply the end counts: that is where the story stands.
+        const text = m.is_user ? stripMarkup(mes).slice(0, 8000) : stripMarkup(mes).slice(-8000);
         if (text.trim()) state.segments.push({ label: m.is_user ? 'your message' : 'bot message', weight: RECENCY[i] ?? 0.15, text });
         texts.push(text);
         if (i === 0 && m.is_user) state.userText = text;
@@ -1845,9 +2147,7 @@ function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } = {}) {
     state.recentText = texts.join('\n');
     const replies = messages.slice(-8).filter(m => !m.is_user);
     if (replies.length > 1) {
-        const mes = String(replies[replies.length - 2].mes ?? '');
-        const hud = parseHud(mes);
-        state.prevBotText = stripMarkup(hud ? mes.slice(hud.end) : mes).slice(0, 8000);
+        state.prevBotText = stripMarkup(proseOf(replies[replies.length - 2].mes)).slice(-8000);
     }
 
     return state;
@@ -1882,14 +2182,20 @@ const FACTS_LIMIT = Object.freeze({ lines: 40, chars: 300 });
  * @returns {string[]}
  */
 function cleanFacts(input) {
-    const lines = Array.isArray(input) ? input : String(input ?? '').split(/\r?\n/);
     const out = [];
-    for (const raw of lines) {
-        const line = String(raw ?? '').replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s+/, '').replace(/\s+/g, ' ').trim().slice(0, FACTS_LIMIT.chars);
+    for (const whole of factLines(input)) {
+        // (Too long: it ends with a whole word.)
+        const line = whole.length <= FACTS_LIMIT.chars ? whole : whole.slice(0, FACTS_LIMIT.chars + 1).replace(/\s+\S*$/, '').slice(0, FACTS_LIMIT.chars);
         if (line && !out.some(x => x.toLowerCase() === line.toLowerCase())) out.push(line);
         if (out.length >= FACTS_LIMIT.lines) break;
     }
     return out;
+}
+const factLines = input => (Array.isArray(input) ? input : String(input ?? '').split(/\r?\n/)).map(raw => String(raw ?? '').replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s+/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+/** What of the typed facts there is no room for, in words for the player; '' when everything fits. */
+function factsLeftOut(input) {
+    const lines = [...new Map(factLines(input).map(x => [x.toLowerCase(), x])).values()], over = lines.length - FACTS_LIMIT.lines, cut = lines.slice(0, FACTS_LIMIT.lines).filter(x => x.length > FACTS_LIMIT.chars).length;
+    return [over > 0 ? `${over} more did not fit (${FACTS_LIMIT.lines} at most).` : '', cut ? `${cut === 1 ? 'One was' : `${cut} were`} cut to ${FACTS_LIMIT.chars} characters: make two of it.` : ''].filter(Boolean).join(' ');
 }
 
 /**
@@ -1967,31 +2273,36 @@ function readTracker(messages) {
 // ---------------------------------------------------------------------------------------------------------------
 
 const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-const RE_DATE = new RegExp(String.raw`\b(?:(early|mid|late)[\s-]+)?(${MONTH_NAMES.join('|')})\b(?:\s+(\d{1,2})\b)?`, 'i');
+const MONTH = `${MONTH_NAMES.join('|')}|${MONTH_NAMES.map(m => m.slice(0, 3)).filter(m => m !== 'may').join('|')}|sept`;
+/** The days of a year before each month. */
+const MONTH_BEGINS = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+/** "April 4", "April 30th", "30 April", "the 4th of April", "Late May", "Apr 4". The number behind it is no day when a clock begins with it: "4 April 22:30". */
+const RE_DATE = new RegExp(String.raw`(?:(?<![\d:.])\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?|\b(early|mid|late)[\s-]+|\b)(${MONTH})\b\.?(?:\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*[:.]\s*\d|\s*[ap]\.?m\b))?`, 'i');
+/** The first date in a text: the day of the year, and how exactly the text gives it. */
+function dateIn(text) {
+    const m = RE_DATE.exec(String(text ?? ''));
+    if (!m) return null;
+    const number = Number(m[4] ?? m[1] ?? 0), day = number >= 1 && number <= 31 ? number : null, third = String(m[2] ?? '').toLowerCase();
+    return { day: MONTH_BEGINS[MONTH_NAMES.findIndex(x => x.startsWith(m[3].toLowerCase().slice(0, 3)))] + (day ?? { early: 5, mid: 15, late: 25 }[third] ?? 15), exact: day ? 'day' : third ? 'third' : 'month', text: m[0].trim() };
+}
 
 /**
  * A HUD date as a day of the year, near enough to tell a jump of weeks from a change of hour.
  * @param {string} text "April 4 · 09:05 (Morning)", "Late May — Night", "December 3, Thursday, late afternoon"
  * @returns {number|null} null when no month is named
  */
-function dayOfYear(text) {
-    const m = RE_DATE.exec(String(text ?? ''));
-    if (!m) return null;
-    const day = m[3] ? Math.min(31, Number(m[3])) : ({ early: 5, mid: 15, late: 25 }[String(m[1] ?? '').toLowerCase()] ?? 15);
-    return Math.round(MONTH_NAMES.indexOf(m[2].toLowerCase()) * 30.4 + day);
-}
+const dayOfYear = text => dateIn(text)?.day ?? null;
 
 const SKIP_NUMBER = String.raw`half\s+an?|\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a\s+)?few|several|(?:a\s+)?couple(?:\s+of)?`;
 const SKIP_COUNT = Object.freeze({ a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, few: 3, several: 4, couple: 2 });
 const SKIP_UNIT = Object.freeze({ day: 1, week: 7, month: 30, year: 365 });
-const RE_SKIP_SPAN = new RegExp(String.raw`(?:\b(${SKIP_NUMBER})\s+)?\b(day|week|month|year)(s?)\s+(?:later|pass(?:es|ed)?|go(?:es)?\s+by|went\s+by|ha(?:ve|s)\s+passed)\b`, 'i');
-const RE_SKIP_COMMAND = new RegExp(String.raw`\b(?:time[\s-]?skip|skip\s+(?:ahead|forward)|fast[\s-]?forward)\b(?:[^.\n]{0,40}?\b(${SKIP_NUMBER})\s+(day|week|month|year)s?\b)?`, 'i');
+const RE_SKIP_SPAN = new RegExp(String.raw`(?:\b(${SKIP_NUMBER})\s+)?\b(day|week|month|year)(s?)\s+(?:later|pass(?:es|ed)?|go(?:es)?\s+by|went\s+by|(?:slid(?:e|es)?|slip(?:s|ped)?|roll(?:s|ed)?|fl(?:y|ies|ew)|crawl(?:s|ed)?|drag(?:s|ged)?|tick(?:s|ed)?)\s+(?:by|past)|ha(?:ve|s)\s+passed)\b(?!\s+(?:since|than)\b)`, 'i');
 /**
  * Time passing with no length given: "MUCH LATER", "Some time passes.", "A lot more time passed". On the real chats
  * the bot's clock moved a week or more after 7 of the 9 such messages that had a dated HUD on both sides. "A bit
  * later", "a while later" and a bare "later" are left out: they are usually hours.
  */
-const RE_SKIP_VAGUE = new RegExp(String.raw`\b(?:much|long|(?:a\s+)?(?:long|good)\s+(?:while|time)|some\s+time|quite\s+(?:a\s+while|some\s+time))\s+later\b|\btime\s+(?:passes|passed|goes\s+by|went\s+by|flies|flew)\b|\b(?:a\s+lot\s+(?:of\s+|more\s+)?|lots\s+(?:of\s+|more\s+)?|much\s+(?:more\s+)?)time\s+(?:passes|passed|goes\s+by|went\s+by|has\s+passed|had\s+passed)\b`, 'i');
+const RE_SKIP_VAGUE = new RegExp(String.raw`\b(?:much|long|(?:a\s+)?(?:long|good)\s+(?:while|time)|some\s+time|quite\s+(?:a\s+while|some\s+time))\s+later\b(?!\s+than\b)|\b(?:(?:a\s+lot\s+(?:of\s+|more\s+)?|lots\s+(?:of\s+|more\s+)?|much\s+(?:more\s+)?)?time)\s+(?:passes|passed|goes\s+by|went\s+by|flies|flew|has\s+passed|had\s+passed)\b(?!\s+(?:when|while|since|so|very|too|as|slow|quick|like|differently)\w*)`, 'i');
 /** After this many replies in a row dated before the one they follow, the clock is taken to be right as it is. */
 const LOOK_BACK_ENDS = 6;
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
@@ -2000,13 +2311,13 @@ const DAY_PARTS = [[/\bmidnight\b/i, 0], [/\blate[\s-]night\b|\bsmall hours\b|\b
     [/\bafternoon\b/i, 15], [/\bevening\b|\bdusk\b|\bsunset\b|\bnightfall\b/i, 19], [/\bnight\b/i, 22]];
 /** What a HUD's Time line says: "Mid-June · 14:26 (Afternoon)", "Day 3, 2:15 PM", "Late Autumn · Night". */
 function readClock(text) {
-    const t = String(text ?? ''), clock = /\b(\d{1,2}):(\d{2})(?!\d)\s*([ap])?\.?m?\b/i.exec(t) ?? /\b(\d{1,2})\.(\d{2})(?![\d.])\s*([ap])?\.?m?\b/i.exec(t), date = RE_DATE.exec(t);
+    const t = String(text ?? ''), clock = /\b(\d{1,2}):(\d{2})(?!\d)\s*([ap])?\.?m?\b/i.exec(t) ?? /\b(\d{1,2})\.(\d{2})(?![\d.])\s*([ap])?\.?m?\b/i.exec(t) ?? /\b(\d{1,2})()\s*([ap])\.?m\b/i.exec(t), date = dateIn(t);
     let min = null;
     if (clock && Number(clock[1]) < 24 && Number(clock[2]) < 60) min = (clock[3] ? (Number(clock[1]) % 12) + (clock[3].toLowerCase() === 'p' ? 12 : 0) : Number(clock[1])) * 60 + Number(clock[2]);
     const nth = /\bday\s+(\d{1,3})\b/i.exec(t), week = WEEKDAYS.findIndex(d => new RegExp(`\\b${d}\\b`, 'i').test(t));
     return {
         min, half: min !== null && !!clock[3], hour: min !== null ? min / 60 : DAY_PARTS.find(([re]) => re.test(t))?.[1] ?? null,
-        day: dayOfYear(t), exact: date ? (date[3] ? 'day' : date[1] ? 'third' : 'month') : null,
+        day: date?.day ?? null, exact: date?.exact ?? null,
         nth: nth ? Number(nth[1]) : null, week: week < 0 ? null : week, next: /\b(?:next|following)\s+(?:day|morning|afternoon|evening|night)\b/i.test(t),
     };
 }
@@ -2050,34 +2361,172 @@ function minutesBetween(from, to) {
     return { minutes: Math.max(0, Math.round(days * 1440 + rest)), sure };
 }
 /** The start of a sentence, a line or a clause, with the small words that may stand before a skip: "And then, about". */
-const SKIP_START = String.raw`(?:^|[.!?…:;\n(\[])[\s.…>-]*(?:(?:a+nd|then|so|as|after|once|about|around|roughly|only|just|almost|nearly|over|another|some|maybe|exactly|until|when)[\s,]+){0,3}`;
-const RE_SPAN = new RegExp(String.raw`${SKIP_START}(?:(${SKIP_NUMBER})\s+(?:more\s+|whole\s+|long\s+)?)?(minute|hour|day|week|month|year)(s?)\s+(?:later|pass(?:es|ed)?|go(?:es)?\s+by|went\s+by|ha(?:ve|s)\s+(?:passed|gone\s+by))\b(?!\s+(?:since|than)\b|,?\s+\w+(?:\s+would|\s+will|'d|'ll)\b)`, 'gi');
-const RE_NEXT = /(?:^|[.!?…:;\n(\[])[\s.…>-]*(?:on\s+)?(?:the\s+)?(?:next|following)\s+(?:day|morning|afternoon|evening|night)\b(?:\s+([\p{L}']+))?/giu;
+const SKIP_START = String.raw`(?:^|[.!?…:;\n(\[])[\s.…>-]*(?:(?:a+nd|then|so|as|after|once|about|around|roughly|only|just|almost|nearly|over|another|some|maybe|exactly|until|when|the|these|those|my|our|next|in\s+the\s+end)[\s,]+){0,4}`;
+const RE_SPAN = new RegExp(String.raw`(?:${SKIP_START}|,\s*(?:(?:a+nd|then|until|about|around|some|almost|nearly)\s+){1,3})(?:(${SKIP_NUMBER})\s+(?:more\s+|whole\s+|long\s+)?)?(minute|hour|night|day|week|month|year)(s?)\s+(?:later|pass(?:es|ed)?|go(?:es)?\s+by|went\s+by|(?:slid(?:e|es)?|slip(?:s|ped)?|roll(?:s|ed)?|fl(?:y|ies|ew)|crawl(?:s|ed)?|drag(?:s|ged)?|tick(?:s|ed)?)\s+(?:by|past)|ha(?:ve|s)\s+(?:passed|gone\s+by))\b(?!\s+(?:since|than)\b|,?\s+\w+(?:\s+would|\s+will|'d|'ll)\b)`, 'gi');
+const RE_NEXT = /(?:^|[.!?…:;\n(\[])[\s.…>-]*(?:(?:a+nd|then)\s+)?(?:on\s+|over\s+|for\s+)?(the\s+)?(?:next|following)\s+(?:few\s+)?(days?|morning|afternoon|evening|night|week(?:end)?|month|year)\b(['’]s\b)?(?:\s+([\p{L}']+))?/giu;
+/** What "the next week" lets pass. A day, a morning or a night is over with the night before it. */
+const NEXT_MINUTES = Object.freeze({ days: 4320, week: 10080, weekend: 4320, month: 43200, year: 525600 });
 const RE_NEXT_GOES_ON = /^(?:at|in|on|by|around|after|before|when|while|as|comes?|came|arrives?|arrived|i|i'm|we|he|she|they|it|it's|you|the|a|an|my|his|her|their|our|everyone|everybody|nobody|and|with|there)$/i;
 /** A length not given: "Much later", "Aaand as more time passed", "And then after my rest, time passes". */
-const RE_A_WHILE = new RegExp(String.raw`${SKIP_START}(?:(?:(?:much|way)\s+)+|(?:a\s+)?(?:long|good)\s+(?:while|time)\s+|quite\s+(?:a\s+while|some\s+time)\s+)later\b(?!\s+than\b)|(?:${SKIP_START}|,\s*(?:a+nd\s+|then\s+)*)(?:(?:some|more|much|enough|a\s+lot(?:\s+of)?|lots(?:\s+of)?|a\s+(?:long|good))\s+)*time\s+(?:passes|passed|goes\s+by|went\s+by|flies|flew|has\s+passed)\b(?!\s+(?:so|very|too|as|slow|quick|like|differently|since)\w*)`, 'i');
-const RE_TIME_SKIP = new RegExp(String.raw`(?<!\b(?:no|not|don't|dont|without|a)\s)\btime[\s-]?skip\b(?:[^.\n]{0,40}?\b(${SKIP_NUMBER})\s+(minute|hour|day|week|month|year)(s?)\b)?|${SKIP_START}(?:let'?s\s+|please\s+|we\s+|can\s+we\s+|now\s+)*(?:skip\s+(?:ahead|forward)|fast[\s-]?forward)\b(?!\s+of\b)(?:[^.\n]{0,40}?\b(${SKIP_NUMBER})\s+(minute|hour|day|week|month|year)(s?)\b)?`, 'i');
+const RE_A_WHILE = new RegExp(String.raw`${SKIP_START}(?:(?:(?:much|way)\s+)+|(?:a\s+)?(?:long|good)\s+(?:while|time)\s+|quite\s+(?:a\s+while|some\s+time)\s+)later\b(?!\s+than\b)|(?:${SKIP_START}|,\s*(?:a+nd\s+|then\s+)*)(?:(?:some|more|much|enough|a\s+lot(?:\s+of)?|lots(?:\s+of)?|a\s+(?:long|good))\s+)*time\s+(?:passes|passed|goes\s+by|went\s+by|flies|flew|has\s+passed)\b(?!\s+(?:so|very|too|as|slow|quick|like|differently|since|when|while)\w*)`, 'i');
+const SKIP_UNITS = 'minute|hour|night|day|week|month|year';
+/** Not a word against it before the skip: "no time skip, please", "don't skip ahead". */
+const NOT_REFUSED = String.raw`(?<!\b(?:no|not|never|don['’]?t|won['’]?t|without|avoid)\s(?:(?:do|want|need|any|an?|the|another|more|to|please)\s){0,3})`;
+const SKIP_ASK = String.raw`(?:(?:let['’]?s|let\s+us|please|we|now|just|and|then|can\s+(?:we|you)|could\s+(?:we|you)|i(?:['’]d|\s+would)\s+like\s+to|i\s+want\s+to|i\s+wanna)\s+(?:do\s+)?)*`;
+/** "timeskip 3 days", "a 3 day time skip" */
+const RE_TIME_SKIP = new RegExp(String.raw`${NOT_REFUSED}\b(?:(${SKIP_NUMBER})[\s-]+(${SKIP_UNITS})(s?)[\s-]+)?time[\s-]?skip\b([^.\n]{0,60})`, 'i');
+/** "skip ahead two weeks", "fast forward" */
+const RE_SKIP_AHEAD = new RegExp(String.raw`${SKIP_START}${SKIP_ASK}${NOT_REFUSED}(?:skip\s+(?:(?:way|far)\s+)?(?:ahead|forward)|jump\s+(?:(?:way|far)\s+(?:ahead|forward)|ahead\s+in\s+time)|fast[\s-]?forward)\b(?!\s+of\b)([^.\n]{0,60})`, 'i');
+/** "skip two weeks" */
+const RE_SKIP_LENGTH = new RegExp(String.raw`${SKIP_START}${SKIP_ASK}${NOT_REFUSED}skip\s+(?:by\s+|about\s+|the\s+next\s+)?(${SKIP_NUMBER})\s+(${SKIP_UNITS})(s?)\b(?!\s+of\b)`, 'i');
+/** "skip to the next morning" */
+const RE_SKIP_TO = new RegExp(String.raw`${NOT_REFUSED}\bskip\s+(?:ahead\s+|forward\s+|straight\s+|right\s+)*((?:to|until|till)\s+[^.\n]{0,40})`, 'i');
+/** "Skip to the Sports Festival", "can we jump to the camp?", "skip the training and go straight to the exam": a skip when what it leads to is a later arc (see TIMES), a season, or "when …". */
+const SKIP_WAY = String.raw`\s+(?:way\s+|far\s+|ahead\s+|forward\s+|straight\s+|right\s+)*`, SKIP_PAST = String.raw`\s+[^.\n]{0,60}?\b(?:straight|right|directly|ahead|forward|on)\s+`;
+// ("I wait, then jump to where he stands" is only a jump. So "jump" and "cut" begin a sentence, or what is asked for.)
+const RE_SKIP_TO_ARC = new RegExp(String.raw`(?:(?:${SKIP_START}|,\s*)${SKIP_ASK}${NOT_REFUSED}(?:(?:skip|fast[\s-]?forward)${SKIP_WAY}|skip${SKIP_PAST})|(?:${SKIP_START}${SKIP_ASK}|,\s*(?:(?:please|just|can\s+(?:we|you)|could\s+(?:we|you)|let['’]?s|let\s+us)\s+)*)${NOT_REFUSED}(?:(?:jump|cut)${SKIP_WAY}|jump\s+(?:past|over)${SKIP_PAST}))(?:to|until|till)\s+([^.\n]{0,80})`, 'i');
+const RE_GOAL_WHEN = /^(?:when\b|(?:the\s+)?(?:time|moment|scene|day)\s+(?:when|where|that|of)\b|the\s+(?:part|point)\s+when\b|(?:the\s+)?(?:next\s+)?(?:spring|summer|autumn|winter)\b(?!\s+(?:camp|internship|break|holiday)))/i;
+/** Where the goal of such a skip begins in the message, and what it is; null when it is no time. */
+function skipGoal(text) {
+    const m = RE_SKIP_TO_ARC.exec(text);
+    return m && (RE_GOAL_WHEN.test(m[1]) || TIMES.some(t => m[1].search(t.re) >= 0)) ? { at: m.index + m[0].length - m[1].length, text: m[1] } : null;
+}
+/** "Christmas comes and goes", "The Sports Festival came and went". */
+const RE_CAME_AND_WENT = new RegExp(String.raw`(?:${SKIP_START}|,\s*)([^.,;:!?\n]{3,50}?)\s+(?:came|comes|(?:has|had)\s+come)\s+and\s+(?:went|goes|gone)\b`, 'i');
+const RE_SKIP_GOAL = /^[\s,:(-]*(?:(?:ahead|forward|straight|right)\s+)*(?:to|until|till)\s+(?:the\s+)?(?:(?:next|following)\s+(day|morning|afternoon|evening|night|week|month|year)\b|(tomorrow)\b)/i;
+const RE_SKIP_TAIL = new RegExp(String.raw`^[^.\n]{0,40}?\b(${SKIP_NUMBER})\s+(${SKIP_UNITS})(s?)\b`, 'i');
 /** Words of someone who is telling of another time. */
 const RE_RECALL = /\b(?:remember(?:s|ed|ing)?|recall(?:s|ed|ing)?|memor(?:y|ies)|back then|ago|that day|flashbacks?|reminisc\w+|when i was|used to)\b/i;
-const SPAN_MINUTES = Object.freeze({ minute: 1, hour: 60, day: 1440, week: 10080, month: 43200, year: 525600 });
+const SPAN_MINUTES = Object.freeze({ minute: 1, hour: 60, night: 1440, day: 1440, week: 10080, month: 43200, year: 525600 });
 function countMinutes(number, unit, plural) {
     const word = String(number ?? '').toLowerCase().replace(/^a\s+/, '').replace(/\s+of$/, '').trim();
     return (/^half\b/.test(word) ? 0.5 : /^\d+$/.test(word) ? Number(word) : (SKIP_COUNT[word] ?? (plural ? 3 : 1))) * SPAN_MINUTES[unit.toLowerCase()];
 }
-/** The minutes a player's message lets pass: "3 hours later", "The next morning,", a line that says only "LATER". 0 when it says nothing of the kind. */
-function skipMinutes(text) {
-    // What someone says in quotation marks is not the player letting time pass.
-    let t = String(text ?? '').replace(/[*_~]+/g, '').replace(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/g, ' " ');
+/** The same for a match of RE_SPAN. "The night passes" is the rest of that night, and "The day goes by" ends on the same day. */
+const spanMinutes = m => (!m[1] && !m[3] && /^(?:minute|hour|night|day)$/i.test(m[2]) && !/\b(?:another|next)\b/i.test(m[0]) ? (/^night$/i.test(m[2]) ? 720 : 0) : countMinutes(m[1], m[2], m[3]));
+/** What a player's message says outside quotation marks: what somebody says in them is not the player letting time pass. */
+// (A row of a thousand dots or empty lines says no more than three of them, and would take the patterns seconds.)
+const outsideQuotes = text => String(text ?? '').replace(/([\s.…>=-])\1{7,}/g, '$1$1$1').replace(/[*_~]+/g, '').replace(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/g, ' " ');
+/** The minutes until what a skip is to: "to the next morning"; null when it does not say. */
+function goalMinutes(tail) {
+    const m = RE_SKIP_GOAL.exec(tail);
+    return !m ? null : /^(?:week|month|year)$/i.test(m[1] ?? '') ? SPAN_MINUTES[m[1].toLowerCase()] : 720;
+}
+/**
+ * The skip a player asks for in so many words.
+ * @param {string} t The message, without what is said in quotation marks
+ * @returns {{minutes: number|null, spoken: boolean}|null} `minutes` null when no length is given; `spoken` when it is only talked of: "a time skip"
+ */
+function skipAsked(t) {
+    let vague = null;
+    const time = RE_TIME_SKIP.exec(t);
+    if (time) {
+        const tail = RE_SKIP_TAIL.exec(time[4]), minutes = time[2] ? countMinutes(time[1], time[2], time[3]) : goalMinutes(time[4]) ?? (tail ? countMinutes(tail[1], tail[2], tail[3]) : null);
+        if (minutes) return { minutes, spoken: false };
+        vague = { minutes: null, spoken: /\ban?\s$/i.test(t.slice(0, time.index)) };
+    }
+    const length = RE_SKIP_LENGTH.exec(t);
+    if (length) return { minutes: countMinutes(length[1], length[2], length[3]), spoken: false };
+    const to = RE_SKIP_TO.exec(t), until = to ? goalMinutes(to[1]) : null;
+    if (until) return { minutes: until, spoken: false };
+    const ahead = RE_SKIP_AHEAD.exec(t);
+    if (ahead) {
+        const tail = RE_SKIP_TAIL.exec(ahead[1]);
+        return { minutes: goalMinutes(ahead[1]) ?? (tail ? countMinutes(tail[1], tail[2], tail[3]) : null), spoken: false };
+    }
+    return vague;
+}
+/** Days that go by a name. */
+const NAMED_DAYS = [[/\bchristmas\s+eve\b/i, 'December 24'], [/\b(?:christmas|x-?mas)(?:\s+day)?\b/i, 'December 25'], [/\bnew\s+year['’]?s\s+eve\b/i, 'December 31'], [/\bnew\s+year(?:['’]?s)?(?:\s+day)?\b/i, 'January 1'],
+    [/\bhalloween\b/i, 'October 31'], [/\bvalentine['’]?s(?:\s+day)?\b/i, 'February 14'], [/\bwhite\s+day\b/i, 'March 14']];
+/** A date as somebody writes it: "late November", "the end of March", "Christmas". */
+const NAMED_DATE = String.raw`(?:the\s+)?(?:(?:(?:early|mid|late)[\s-]+|(?:beginning|start|middle|end|first\s+days?|last\s+days?)\s+of\s+)?(?:${MONTH})\b(?!['’]s)|(?:christmas|x-?mas|new\s+year|halloween|valentine|white\s+day)(?!(?:['’]?s)?\s+(?:tree|party|market|presents?|gifts?|lights?|decorations?|cake|cookies|dinner|songs?|carols?|ball|cards?|shopping|stockings?|sweaters?|hats?|chocolates?)\b))[^.,;:!?\n]{0,24}`;
+/** "Skip to late November", "can we jump to Christmas?" And "… now it's late March", "It was already December." */
+const RE_SKIP_TO_DATE = new RegExp(String.raw`${NOT_REFUSED}\b(?:(?:time[\s-]?)?skip|jump|fast[\s-]?forward)\s+(?:way\s+|far\s+|ahead\s+|forward\s+|straight\s+|right\s+)*(?:to|until|till)\s+(${NAMED_DATE})`, 'i');
+// ("Now April laughs" is about somebody of that name.)
+const RE_TODAY = new RegExp(String.raw`(?:\bnow\s+(?:it['’]?s\s+|it\s+is\s+|(?=(?:early|mid|late|the\s+(?:beginning|start|middle|end))\b)|(?=(?:${MONTH})\b(?:\s*(?:[.,;:!?…*\n)]|$)|\s+(?:is\s+here|has\s+come|has\s+begun)\b)))|\bit(?:['’]?s|\s+is|\s+was)\s+(?:now|already)\s+|^[^\p{L}\p{N}"]*it(?:['’]?s|\s+is)\s+)(?:already\s+)?(${NAMED_DATE})`, 'iu');
+/** How many days after the HUD's date a named one is; 0 when it is none, or not ahead. A month is taken from its first day on, a third of one from its middle. */
+function daysUntil(named, clock, most = 200) {
+    const text = (NAMED_DAYS.find(([re]) => re.test(named))?.[1] ?? named).replace(/\b(?:(first\s+days?|beginning|start)|(middle)|last\s+days?|end)\s+of\s+/i, (all, begins, middle) => (begins ? 'early ' : middle ? 'mid ' : 'late '));
+    const goal = dateIn(text), today = dateIn(clock);
+    const days = goal && today ? (goal.day - (goal.exact === 'month' ? 14 : 0) - today.day + 365) % 365 : 0;
+    return days <= most ? days : 0;
+}
+/** How many days a message lets pass by giving a date: the one it asks to skip to, or the one it is now. */
+function dateAhead(text, clock) {
+    const t = outsideQuotes(text), to = RE_SKIP_TO_DATE.exec(t), now = to || RE_RECALL.test(t) ? null : RE_TODAY.exec(t);
+    if (to) return daysUntil(to[1], clock, 330);
+    // ("Now march!" is an order.)
+    return now && !(/^march\b/i.test(now[1]) && t[now.index + now[0].search(/march/i) + 5] === '!') ? daysUntil(now[1], clock) : 0;
+}
+/** The words such an opening is made of: "April", "Mid-April", "The last days of March", "Monday morning", "On the third evening". */
+const MOMENT_WORDS = new RegExp(String.raw`^(?:${MONTH}|${WEEKDAYS.join('|')}|the|a|an|of|in|on|at|it|it['’]?s|is|now|then|and|by|already|finally|again|around|about|early|mid|late|later|same|that|end|beginning|start|middle|half|days?|weeks?|weekend|morning|noon|midday|afternoon|evening|night|midnight|dawn|dusk|sunrise|sunset|school|class|classes|lessons|christmas|x-?mas|eve|halloween|valentine['’]?s|white|new|year['’]?s?|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|\d{1,2}(?:st|nd|rd|th)?)$`, 'i');
+const NTH = String.raw`(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|(?:[2-9]|[1-9]\d)(?:nd|rd|th))\s+(?:day|morning|afternoon|evening|night)\b`, RE_NTH = new RegExp(String.raw`\b${NTH}`, 'i');
+/** "On the third evening we are on patrol", "The day of the festival." and "On Monday everybody talks": another day, however the sentence goes on. */
+const RE_DAY_OPENS = new RegExp(String.raw`^(?:(?:and|then)\s+)*(?:on\s+the\s+(?:${NTH}|(?:last|final)\s+(?:day|morning|evening|night)\b)|(?:on\s+)?the\s+(?:day|morning|evening|night)\s+of\s+(?:the|my|our|his|her|their)\s+[^.,:;!?\n]{2,40}(?=[.,:;!\n])|on\s+(${WEEKDAYS.join('|')})\b(?!s\b|['’]|,?\s+[\w'’]+(?:\s+would|\s+will|\s+shall|['’]d|['’]ll)\b))`, 'i');
+/** "In the evening we sit in the corridor": a part of the day at the start of a sentence that goes on. Not "In the morning light", nor "In the morning I will ask her". */
+const RE_PART_OPENS = /^(?:(?:and|then)\s+)*(?:(?:(?:late|early)\s+)?in\s+the|by|towards?|later\s+(?:that|in\s+the)|that\s+same|that)\s+(?:(?:early|late)\s+)?(morning|noon|midday|afternoon|evening|night|midnight|dusk|dawn|nightfall|sunset)\b(?!\s+(?:light|sun|sky|air|mist|fog|chill|cold|heat|rain|breeze|wind|rush|news|shift|glow|hours?|before|of|is|was|when)\b|['’]|,?\s+[\w'’]+(?:\s+would|\s+will|\s+shall|['’]d|['’]ll)\b)/i;
+/**
+ * The time a message lets pass by naming a moment at its very start: "April. The first day of school.", "Christmas Eve:",
+ * "Monday morning,", "In the evening we sit in the corridor". Counted from the clock of the HUD.
+ * @param {string} text The player's message
+ * @param {string} clock The HUD's Time line
+ * @returns {number} Minutes; 0 when it names no moment, or one that is not ahead
+ */
+function momentAhead(text, clock) {
+    const t = outsideQuotes(text).replace(/^[^\p{L}\p{N}"]+/u, ''), now = readClock(clock);
+    if (!clock || !t || RE_RECALL.test(t.slice(0, 240))) return 0;
+    const day = RE_DAY_OPENS.exec(t);
+    if (day && !(day[1] && now.week !== null)) return 720;
+    const part = day ?? RE_PART_OPENS.exec(t);
+    let head = part ? part[0] : (/^[^.,;:!?…—–\n()[\]{}|"]{2,60}(?=[.,;:!?…—–\n()[\]{}|]|$)/.exec(t)?.[0] ?? '').trim();
+    if (!head || (!part && !head.split(/[\s-]+/).every(w => MOMENT_WORDS.test(w)))) return 0;
+    // ("March!" is an order.)
+    if (/(?:^|\s)march$/i.test(head) && t[head.length] === '!') return 0;
+    // "April. That was when it all began": somebody is telling of it.
+    if (/^[\s.,;:!?…—–-]*(?:that|this|it)\s*(?:was|['’]s\s+(?:when|how)|is\s+when)\b/i.test(t.slice(head.length))) return 0;
+    // (The day of the month may stand behind a comma: "Monday, April 8".)
+    if (!part && !dateIn(head)) head += /^,[^.;:!?…\n—–]{2,24}/.exec(t.slice(head.length))?.[0] ?? '';
+    for (const [re, date] of NAMED_DAYS) if (re.test(head)) { head = date; break; }
+    head = head.replace(/\b(?:(first)\s+(?:days?|week)|(last)\s+(?:days?|week)|(beginning|start)|(middle)|(end))\s+of\s+(?=[A-Z])/, (all, first, last, begins, middle) => (first || begins ? 'early ' : middle ? 'mid ' : 'late '));
+    const goal = dateIn(head), today = dateIn(clock);
+    if (goal) {
+        if (!today) return 0;
+        // Where only the month or a part of it is named, it begins with its first day; a clock that is as vague stands in its middle.
+        const from = goal.day - (goal.exact === 'day' ? 0 : goal.exact === 'third' ? 4 : 14), days = (from - today.day + 365) % 365;
+        return days > 0 && days <= 200 ? days * 1440 : 0;
+    }
+    const then = readClock(head);
+    if (then.week !== null) return now.week === null ? 720 : ((then.week - now.week + 7) % 7) * 1440;
+    if (RE_NTH.test(head)) return 720;
+    if (then.hour === null || now.hour === null || /\b(?:first|last)\b/i.test(head)) return 0;
+    // A part of the day: the next one of its kind. Less than two hours on it is the same afternoon.
+    const on = ((then.hour - now.hour + 24) % 24) * 60;
+    return on >= 120 && on <= 1080 ? Math.round(on) : 0;
+}
+/**
+ * The minutes a player's message lets pass: "3 hours later", "The next morning,", a line that says only "LATER". 0 when it says nothing of the kind.
+ * @param {string} text
+ * @param {string} [clock] The HUD's Time line before it, for a message that names a day or an hour
+ */
+function skipMinutes(text, clock = '') {
+    let t = outsideQuotes(text);
     let most = 0;
     // In a message that remembers something, only the present tense ("A week passes") and a line of its own ("2 WEEKS LATER") count.
     if (RE_RECALL.test(t)) {
-        for (const m of t.matchAll(RE_SPAN)) if (/(?:pass|passes|go(?:es)?\s+by)$/i.test(m[0])) most = Math.max(most, countMinutes(m[1], m[2], m[3]));
+        for (const m of t.matchAll(RE_SPAN)) if (/(?:pass|passes|go(?:es)?\s+by)$/i.test(m[0])) most = Math.max(most, spanMinutes(m));
         t = t.split('\n').filter(l => l.trim().split(/\s+/).length <= 5).join('\n');
     }
-    for (const m of t.matchAll(RE_SPAN)) most = Math.max(most, countMinutes(m[1], m[2], m[3]));
-    for (const m of t.matchAll(RE_NEXT)) if (!m[1] || /^\p{Lu}/u.test(m[1]) || RE_NEXT_GOES_ON.test(m[1])) most = Math.max(most, 720);
-    const command = RE_TIME_SKIP.exec(t);
-    if (command) most = Math.max(most, command[2] ? countMinutes(command[1], command[2], command[3]) : command[5] ? countMinutes(command[4], command[5], command[6]) : 180);
+    for (const m of t.matchAll(RE_SPAN)) most = Math.max(most, spanMinutes(m));
+    for (const m of t.matchAll(RE_NEXT)) {
+        const [, the, unit, own, word] = m, long = NEXT_MINUTES[unit.toLowerCase()];
+        // "Next week I have a test" is talk of what is to come. "The next week I train" is not.
+        if (long ? own || (!the && word) : false) continue;
+        if (!word || own || /^\p{Lu}/u.test(word) || RE_NEXT_GOES_ON.test(word)) most = Math.max(most, long ?? 720);
+    }
+    most = Math.max(most, momentAhead(text, clock), dateAhead(text, clock) * 1440);
+    const asked = skipAsked(t);
+    if (asked && !asked.spoken) most = Math.max(most, asked.minutes ?? 180);
     if (RE_A_WHILE.test(t)) most = Math.max(most, 180);
     // No length given. In the middle of a battle it is a matter of an hour or two.
     if (/^[\s.…>:-]*later[\s.…:!-]*$/im.test(t) || /(?:^|[.!?…\n(\[])[\s.…>-]*(?:a+nd\s+|then\s+)?(?:some\s?time|a\s+while)\s+later\b/i.test(t)) most = Math.max(most, 120);
@@ -2106,29 +2555,41 @@ function skipDays(number, unit, plural) {
 function readSkip(state, era) {
     // A stage command in the same message has already settled the period.
     if (!state || state.eraSource === 'your stage command') return null;
-    const text = String(state.userText ?? '');
-    const span = RE_SKIP_SPAN.exec(text);
-    const command = RE_SKIP_COMMAND.exec(text);
-    if (span || command) {
-        const days = span ? skipDays(span[1], span[2], !!span[3]) : (command[2] ? skipDays(command[1], command[2], false) : null);
+    const text = outsideQuotes(state.userText);
+    // ("The days slipped by, then the weeks slipped by": the longest of them.)
+    const long = m => (!m[1] && /^year/i.test(m[2]) ? 0 : skipDays(m[1], m[2], !!m[3]));
+    const span = [...text.matchAll(new RegExp(RE_SKIP_SPAN.source, 'gi'))].sort((a, b) => long(b) - long(a))[0], date = span ? 0 : dateAhead(state.userText, state.time), asked = span ? null : skipAsked(text);
+    if (date >= SKIP_MIN_DAYS) return { source: 'message', days: date, dated: true };
+    if (span || asked) {
+        const days = span ? skipDays(span[1], span[2], !!span[3]) : asked.minutes ? Math.floor(asked.minutes / 1440) : null;
         return days === null || days >= SKIP_MIN_DAYS ? { source: 'message', days } : null;
     }
+    // "The next month", "April. The first day of school."
+    const named = Math.floor(skipMinutes(state.userText, state.time) / 1440);
+    if (named >= SKIP_MIN_DAYS) return { source: 'message', days: named };
     // Its length unknown, the skip is offered as one: the bot is told to keep the period if the story is still in it.
     if (RE_SKIP_VAGUE.test(text)) return { source: 'message', days: null };
+    const goal = skipGoal(text)?.text;
+    if (goal && (RE_GOAL_WHEN.test(goal) || TIMES.some(t => t.era > era && goal.search(t.re) >= 0))) return { source: 'message', days: null };
+    const gone = RE_CAME_AND_WENT.exec(text)?.[1], until = gone ? daysUntil(gone, state.time) : 0;
+    if (until >= SKIP_MIN_DAYS) return { source: 'message', days: until + 3, dated: true };
+    if (gone && TIMES.some(t => t.era >= era && [...gone.matchAll(t.re)].some(m => t.era > era || !NOT_ITS_END.test(m[0])))) return { source: 'message', days: null };
     const before = dayOfYear(state.prevTime), now = dayOfYear(state.time);
     if (before !== null && now !== null && state.prevEra && state.prevEra === era) {
         const days = (now - before + 365) % 365;
-        const date = text => RE_DATE.exec(text)[0].trim();
+        const date = text => dateIn(text).text;
         if (days >= CLOCK_JUMP_DAYS && days <= 300) return { source: 'clock', days, from: date(state.prevTime), to: date(state.time) };
     }
     return null;
 }
 
+/** A length of time in words, the same wherever it is named: "about 10 days", "about 2 weeks", "about 8 years". */
 function spanText(days) {
     if (days === null || days === undefined) return '';
-    if (days >= 330) return Math.round(days / 365) <= 1 ? 'about a year' : `about ${Math.round(days / 365)} years`;
-    if (days >= 25) return Math.round(days / 30) <= 1 ? 'about a month' : `about ${Math.round(days / 30)} months`;
-    return Math.round(days / 7) <= 1 ? 'about a week' : `about ${Math.round(days / 7)} weeks`;
+    const say = (n, unit) => (n <= 1 ? `about a ${unit}` : `about ${n} ${unit}s`);
+    if (days >= 330) return say(Math.round(days / 365), 'year');
+    if (days >= 25) return say(Math.round(days / 30), 'month');
+    return days >= 14 || days === 7 ? say(Math.round(days / 7), 'week') : say(days, 'day');
 }
 
 /**
@@ -2154,7 +2615,9 @@ const ERA_CALENDAR = Object.freeze({
  * What each arc of the main story turns on, the chapter with which that is over (`over`: what comes after it is
  * aftermath, which a story may play or leave out), and what the arc begins with. `from` stands where weeks or months lie
  * between the arc before and this one: the day of the year on which it usually begins, in the calendar of the series.
- * (`within`: for so many days from then on the story counts as having got there; 150 where nothing is said.)
+ * (`within`: for so many days from then on the story counts as having got there; 150 where nothing is said. `still`: the
+ * last chapter of the event, where it goes on past `over`: once a night has passed it is over all the same. `parts`: the
+ * battles of the period are only parts of the event, and when they are over it is not.)
  * The words name nobody's fate: in this story it may have gone another way.
  */
 const MAIN_EVENT = Object.freeze({
@@ -2163,12 +2626,12 @@ const MAIN_EVENT = Object.freeze({
     'MHA-01': { event: 'the U.A. entrance exam', over: 3, begins: 'the morning of the entrance exam', from: 'February 20', within: 45 },
     'MHA-02': { event: 'the Quirk Apprehension Test', over: 2, begins: 'the first day of school', from: 'April 1' },
     'MHA-03': { event: 'the Battle Trial', over: 4, begins: 'the first Hero Basic Training lesson, a day or two into the term' },
-    'MHA-04': { event: 'the attack on the U.S.J.', over: 8, begins: 'the class election, a few days later' },
-    'MHA-05': { event: 'the U.A. Sports Festival', over: 15, begins: 'the first school days after the U.S.J.' },
+    'MHA-04': { event: 'the attack on the U.S.J.', over: 8, still: 9, begins: 'the class election, a few days later' },
+    'MHA-05': { event: 'the U.A. Sports Festival', over: 15, parts: true, begins: 'the first school days after the U.S.J.' },
     'MHA-06': { event: 'the night of the Hero Killer and the Nomu in Hosu', over: 9, begins: 'the return to class after the Sports Festival and the choice of internships' },
     'MHA-07': { event: 'the final exams', over: 8, begins: 'the week before the final exams', from: 'June 15' },
     'MHA-08': { event: 'the attack on the training camp', over: 12, begins: 'the days after the exams and the start of the summer holidays' },
-    'MHA-09': { event: 'the night at Kamino', over: 7, begins: 'the days right after the training camp' },
+    'MHA-09': { event: 'the night at Kamino', over: 7, still: 9, begins: 'the days right after the training camp' },
     'MHA-10': { event: 'the Provisional Hero License Exam', over: 13, begins: 'the move into the dorms', from: 'August 12' },
     'MHA-11': { event: 'the raid on the Shie Hassaikai', over: 17, begins: 'the start of the second term' },
     'MHA-12': { event: 'the remedial course for the license', over: 4, begins: 'the weeks after the raid on the Shie Hassaikai', from: 'October 5' },
@@ -2178,7 +2641,7 @@ const MAIN_EVENT = Object.freeze({
     'MHA-16': { event: 'the battle of Deika', over: 9, begins: 'the weeks the League spends without a home, up to the invitation to Deika' },
     'MHA-17': { event: 'the winter work studies', over: 6, begins: 'the last days of December', from: 'December 22' },
     'MHA-18': { event: 'the raids on Gunga and Jaku and the night after them', over: 15, begins: 'the days before the raids at the end of March', from: 'March 20' },
-    'MHA-19': { event: 'the weeks on the streets after the raids', over: 10, begins: 'the days after the raids' },
+    'MHA-19': { event: 'the weeks on the streets after the raids', over: 10, parts: true, begins: 'the days after the raids' },
     'MHA-20': { event: 'the battle over the sea', over: 5, begins: 'the days in which help from abroad is on its way' },
     'MHA-21': { event: 'the preparations for the last battle', over: 9, begins: 'the days after the battle over the sea' },
     'MHA-22': { event: 'the final war', over: 28, begins: 'the day of the final war' },
@@ -2228,7 +2691,7 @@ const MISSED_REPLIES = 3;
 function arcOver(era, next, eraIndex, progress, state) {
     const arc = progress?.arc;
     if (!arc || arc.back || !next || isPastPeriod(era)) return null;
-    const main = MAIN_EVENT[era], then = MAIN_EVENT[next], skip = skipMinutes(state.userText), all = eraIndex.ordered;
+    const main = MAIN_EVENT[era], then = MAIN_EVENT[next], skip = skipMinutes(state.userText, state.time), all = eraIndex.ordered;
     if (then?.from === 'never') return null;
     const far = arc.furthest ? eraIndex.byCode.get(arc.furthest) : null, at = all.indexOf(far);
     // The story has left what was going on; not when the player's message goes back to it.
@@ -2240,13 +2703,30 @@ function arcOver(era, next, eraIndex, progress, state) {
         return { kind, event: main?.event ?? '', begins: then?.begins ?? '', when: ERA_CALENDAR[next] ?? '', morning, named: !!far, gap, reached, now: kind === 'over' && morning && (!gap || reached === true) };
     };
     // In the chapter of the main event itself the end counts only from its last scenes on, or once a night has passed.
-    const ended = main && at >= 0 && (far.chapter > main.over || (far.chapter === main.over && (morning || !all.slice(at + ERA_END_ZONE + 1).some(d => d.chapter === far.chapter))));
+    const last = main?.still ?? main?.over;
+    const ended = main && at >= 0 && (far.chapter > last || (far.chapter >= main.over && (morning || (far.chapter === last && !all.slice(at + ERA_END_ZONE + 1).some(d => d.chapter === far.chapter)))));
     if ((ended && gone) || (at >= 0 && at === all.length - 1 && (arc.idle > 0 || morning))) {
         const over = about('over');
         // Weeks to go: the bot is reminded when a day begins, not with every reply.
         return over.gap && !over.reached && !dawn ? null : over;
     }
-    return main?.event && !ended && (!far || gone) && arc.idle >= MISSED_REPLIES && dawn ? about('missed') : null;
+    if (!main?.event || ended || (far && !gone) || arc.idle < MISSED_REPLIES || !dawn) return null;
+    // By its date the story is still weeks away from the next arc: there is nothing to ask yet.
+    const missed = about('missed');
+    return missed.reached === false ? null : missed;
+}
+
+/**
+ * Whether the main event of the period lies behind the story: by the scene that came furthest, or by the battles it consists of.
+ * @param {object[]} arcs The timetables of the period, and `events` how far each of them has got (fronts.js)
+ */
+function mainEventOver(era, progress, arcs = [], events = []) {
+    const over = MAIN_EVENT[era]?.over, chapterOf = code => Number(String(code ?? '').split('.')[0]);
+    if (!over) return false;
+    if (chapterOf(progress?.arc?.furthest) > (MAIN_EVENT[era].still ?? over)) return true;
+    if (MAIN_EVENT[era].parts) return false;
+    const battles = arcs.filter(a => a.pace === 'battle' && Math.min(...[...a.codeStep.keys()].map(chapterOf)) <= over);
+    return battles.length > 0 && battles.every(a => events.some(x => x.id === a.id && x.state === 'past'));
 }
 
 /** What the bot is told when the arc is over, or when a new day begins and only the bot can tell. */
@@ -2982,14 +3462,145 @@ function saidScene(index, era, nextEra, state, scored, cfg) {
     return found?.entry ?? null;
 }
 
+/** By what a player names the time an arc is set in: "Finals are next week", "Christmas at the dorm". */
+const TIMES = Object.entries({
+    'MHA-01': 'entrance exams?',
+    'MHA-02': "first (?:school )?day (?:of|at|in) (?:school|class|high school|hero school|u\\.?a\\b|yuu?ei)|first school day|first day(?! (?:of|at|in|on) )|entrance ceremony|quirk apprehension|quirk assessment",
+    'MHA-03': 'battle trials?|battle training|hero basic training|first (?:hero|combat) (?:lesson|class|training)', 'MHA-04': 'u\\. ?s\\. ?j\\b|usj|class (?:president|rep\\w*) election|rescue training',
+    'MHA-05': 'sports? festival|cavalry battle|obstacle (?:race|course)', 'MHA-06': '(?<!winter )internships?|workplace experience|hosu|hero killer', 'MHA-07': 'finals(?! (?:of|match|round|bracket|against|vs))|final exams?|end-of-term exams?|(?:written|practical) exams?',
+    'MHA-08': '(?:training|summer|forest) camp|(?:for|to|at|the) camp\\b|test of courage', 'MHA-09': "kamino|hideout raid|rescue (?:of )?bakugo|bakugo['’]s rescue", 'MHA-10': "mov(?:e|es|ed|ing) (?:\\w+ ){0,3}into (?:\\w+ ){0,2}dorm\\w*|room contest|licen[cs]e exam|provisional (?:hero )?licen[cs]e|ultimate moves?|super moves?",
+    'MHA-11': "work[- ]stud(?:y|ies)|hassaikai|overhaul|chisaki|nighteye", 'MHA-12': 'remedial', 'MHA-13': '(?:school|cultural) festival|gentle criminal', 'MHA-14': 'billboard chart|(?:new|latest|first) top (?:ten|10)|hero rankings?|high-?end|fukuoka|hakata|endeavor(?:[\'’]s)? (?:fights?|fighting|against|vs\\.?|versus) [^.!?\\n]{0,30}nomu|nomu\\b[^.!?\\n]{0,60}\\b(?:number|no\\.?) ?(?:1|one)\\b', 'MHA-15': 'joint training|class (?:1-?)?b (?:against|versus|vs)|against class (?:1-?)?b\\b',
+    'MHA-16': 'deika|meta liberation|re-destro', 'MHA-17': "christmas|new year(?:['’]?s)?\\b|winter (?:internships?|work[- ]stud\\w+|break|holidays?)", 'MHA-18': 'gunga|jaku|paranormal liberation|(?:the|both|big) raids?\\b', 'MHA-19': "nagant|(?:dark|vigilante|rogue) deku|(?:deku|izuku|midoriya) (?:has |had )?(?:left|leaves|gone|is gone|ran away)",
+    'MHA-20': "star and stripe|cathleen", 'MHA-21': 'traitor|troy\\b|(?:feeding|leaking|leaked) (?:\\w+ ){0,3}(?:information|intel)', 'MHA-22': '(?:final|last) (?:war|battle)|(?:floating|flying) (?:fortress|coffin)|coffin in the sky', 'MHA-23': "rebuil[dt]\\w*|the war is over|after the (?:final )?war\\b", 'MHA-24': 'eight years|(?:seven|eight|ten) years later|pro heroes now',
+}).map(([era, words]) => ({ era, re: new RegExp(`(?<![\\p{L}\\d-])(?:${words})(?![\\p{L}])`, 'giu') }));
+/** Words that mean an arc to one side only, or only from certain arcs on: "recruits" at the League's bar, "until the day came" before the last war. */
+const THE_DAY = '(?:the )?big day|the (?:final |last )?day (?:finally |has |had )*(?:came|comes|come|arrive[ds]|is here|is today)(?! (?:when|where|that|for|to|of)\\b)';
+const TIMES_IF = [
+    { era: 'MHA-07', side: 'villain', from: ['MHA-04', 'MHA-05', 'MHA-06'], words: 'recruits?|scouted by giran|giran (?:\\w+ ){0,3}(?:brings?|bringing|brought|introduces?|presents?)' },
+    { era: 'MHA-08', side: 'villain', from: ['MHA-06', 'MHA-07'], words: 'vanguard(?: action)?(?: squad)?|more members|(?:a ton|tons|lots?|plenty|many|a (?:lot|bunch))(?: of)?(?: more| new)* (?:members|faces|villains)' },
+    { era: 'MHA-22', side: 'villain', from: ['MHA-19'], words: THE_DAY },
+    { era: 'MHA-22', from: ['MHA-20', 'MHA-21'], words: THE_DAY },
+].map(({ words, ...rest }) => ({ ...rest, re: new RegExp(`(?<![\\p{L}\\d-])(?:${words})(?![\\p{L}])`, 'giu') }));
+/** What makes it a thing of the past: "after the Sports Festival", "the finals are over". */
+const TIME_PAST = [/\b(?:after|since|past|from|remember\w*|about|like at|back at|talk\w* (?:of|about))\s+(?:the\s+|my\s+|our\s+|u\.?a\.?['’]?s?\s+)*$/i, /^(?:\s+\w+){0,2}\s+(?:is|are|was|were|has|have|had)\s+(?:finally\s+|long\s+|already\s+|been\s+)*(?:over|done|finished|behind|past|ended|gone|weeks|months|a while)\b/i];
+
+/**
+ * What tells that an arc is over by the time the skip leads to, so that the story goes on after it: "after the Sports Festival",
+ * "the finals are over", "Star and Stripe arrives, and the aftermath cost us a week". Not for what an arc begins with or has in
+ * its middle (New Year is over, and the winter internships go on), and "after" somebody may mean at their heels.
+ */
+const TIME_GONE = [/\b(?:after|since|past|aftermath\s+of)\s+(?:the\s+|my\s+|our\s+|all\s+|u\.?a\.?['’]?s?\s+)*$/i, /^(?:\s+\w+){0,2}\s+(?:is|are|was|were|has|have|had)\s+(?:finally\s+|long\s+|already\s+|been\s+)*(?:over|done|finished|behind|past|ended|gone)\b|^(?:\s+\w+)?\s+(?:came|comes|(?:has|had)\s+come)\s+and\s+(?:went|goes|gone)\b/i, /\baftermath\b(?!\s+of\b)/i];
+const NOT_ITS_END = /^(?:christmas|new year|mov(?:e|es|ed|ing) |room contest|billboard|hero ranking|winter (?:break|holiday)|first|entrance|recruit|(?:deku|izuku|midoriya|the (?:big |final |last )?day)\b)/i;
+const SOMEBODY = /^(?:hero killer|gentle criminal|overhaul|chisaki|nighteye|re-destro|star and stripe|cathleen|nagant|traitor|giran)/i;
+const isOver = (word, before, after) => !NOT_ITS_END.test(word) && ((TIME_GONE[0].test(before) && !(SOMEBODY.test(word) && !/aftermath\s+of\s/i.test(before))) || TIME_GONE[1].test(after) || TIME_GONE[2].test(after));
+
+/** About when each arc begins, in days from the first of April of the first school year. */
+const ERA_BEGINS = Object.freeze({
+    'MHA-00': -400, 'MHA-01': -38, 'MHA-02': 0, 'MHA-03': 2, 'MHA-04': 8, 'MHA-05': 20, 'MHA-06': 40, 'MHA-07': 75, 'MHA-08': 100, 'MHA-09': 130, 'MHA-10': 135, 'MHA-11': 155, 'MHA-12': 187, 'MHA-13': 205, 'MHA-14': 235,
+    'MHA-15': 240, 'MHA-16': 255, 'MHA-17': 265, 'MHA-18': 355, 'MHA-19': 370, 'MHA-20': 390, 'MHA-21': 395, 'MHA-22': 402, 'MHA-23': 415, 'MHA-24': 2000,
+});
+/** A season named as where a skip of no length leads: "MUCH LATER, WINTER.", "It was now autumn.", "so it went until spring". And the day of the year a story is in the thick of it. */
+const SEASONS = Object.freeze({ spring: 93, summer: 203, autumn: 265, winter: 356 });
+const RE_SEASON = new RegExp(String.raw`(?:\bit\s+(?:was|is)\s+(?:now\s+|already\s+)?|\bit['’]s\s+(?:now\s+|already\s+)?|\b(?:until|till|by)\s+(?:the\s+)?|\b(?:skip|jump|forward|ahead|straight)\s+to\s+(?:the\s+)?(?:next\s+)?)(?:early\s+|late\s+|mid-?\s*)?(${Object.keys(SEASONS).join('|')})\b`
+    + String.raw`|(?:^|[.,;:!?…\n*(\[–—-])\s*(?:in\s+(?:the\s+)?)?(?:early\s+|late\s+|mid-?\s*)?(${Object.keys(SEASONS).join('|')})\b(?=\s*(?:[.,;:!?…\n*)\]–—-]|$|(?:came|comes|has\s+come|had\s+come|arrive[ds]|begins|began)\b))`, 'i');
+/**
+ * The day a skip the player asks for leads to, counted like ERA_BEGINS: from the HUD's date on, or from the middle of the arc
+ * in a story that keeps a calendar of its own. Null when nothing tells how long it is, or the arc has no date.
+ */
+function dayAfter(index, era, skip, state) {
+    const begins = ERA_BEGINS[era], ends = ERA_BEGINS[followingEra(index, era)];
+    if (begins === undefined || ends === undefined) return null;
+    const date = dayOfYear(state.time), at = (date === null ? [] : [-365, 0, 365].map(y => date - 91 + y)).find(d => d >= begins - 10 && d <= ends + 10) ?? (begins + ends) / 2;
+    if (skip.days) return at + skip.days;
+    const named = RE_SEASON.exec(outsideQuotes(state.userText)), season = named && SEASONS[(named[1] ?? named[2]).toLowerCase()] - 91;
+    return named ? [0, 365].map(y => season + y).find(d => d > at && d - at <= 250) ?? null : null;
+}
+/** Where a skip carries the story by its length: the arc that day falls in, a week after its beginning at the earliest when it is not a date. Only for a skip that leaves the next arc behind as well; null otherwise. */
+function landing(index, era, day, dated = false) {
+    const next = followingEra(index, era);
+    if (day === null || !next) return null;
+    const there = Object.keys(ERA_BEGINS).filter(e => index.eras.get(e)?.ordered.length && ERA_BEGINS[e] <= day - (dated ? 0 : 7)).pop();
+    return there && ERA_BEGINS[there] > (ERA_BEGINS[next] ?? Infinity) ? there : null;
+}
+/** Arcs that play among the students only. Somebody on the villains' side skips right past them. */
+const SCHOOL_ARCS = Object.freeze(['MHA-12', 'MHA-13', 'MHA-15']);
+/** Arcs with a few scenes of the villains' beside those of the students. A skip that is said to be a long one leaves them behind as well. */
+const HALF_SCHOOL_ARCS = Object.freeze(['MHA-07', 'MHA-10', 'MHA-21']);
+/** "MUCH LATER. After a long while of silence, a message came." (Beside the words of the skip itself.) */
+const RE_LONG_WHILE = /\b(?:after|for|in)\s+(?:such\s+)?(?:an?\s+)?(?:very\s+|really\s+|quite\s+(?:an?\s+)?)?long\s+(?:while|time)\b|\b(?:after|for)\s+(?:many\s+|several\s+|a\s+few\s+)?(?:weeks|months)\b/i;
+/** So many days a player's words and the length of their skip may lie apart: "a month later, at the villa in Gunga" is not the raid in March. */
+const SAID_DAYS = 30;
+
+/** Where a skip most likely leads, and how that is known, for the bot. */
+const landsText = ({ era, by, passed = [] }) => ({
+    words: ` By the player's words the skip comes to ${era}.`, length: ` By its length the skip comes to about ${era}.`, season: ` By the season the player names it comes to about ${era}.`,
+    side: ` ${passed.join(' and ')} ${passed.length > 1 ? 'play' : 'plays'} mostly among the students; on the villains' side the story most likely goes on in ${era}.`,
+}[by] ?? '');
+
+/** What a message says from its last jump in time on: what stands before it is told as past. All of it when the jump is the last thing it says. `after`: without the words of the jump. */
+function fromSkipOn(text, after = false) {
+    const last = [RE_SKIP_SPAN, RE_SKIP_VAGUE, RE_TIME_SKIP, RE_SKIP_AHEAD, RE_SKIP_LENGTH, RE_SKIP_TO].flatMap(re => [...text.matchAll(new RegExp(re.source, `${re.flags.replace('g', '')}g`))]).sort((a, b) => b.index - a.index)[0];
+    const rest = last ? text.slice(last.index + last[0].length) : '', told = (rest.match(/\p{L}{2,}/gu) ?? []).length > 3;
+    // "Skip the exam and the raid and go straight to the festival": what stands before the goal is left out.
+    const goal = after ? -1 : skipGoal(text)?.at ?? -1;
+    return after ? (told ? rest : '') : goal > (last?.index ?? -1) ? text.slice(goal) : told ? text.slice(last.index) : text;
+}
+
+/**
+ * The arc the player's own words name for the time after a skip: "Five weeks later. April. The first day of school." is
+ * MHA-02, whatever the days add up to. Only an arc that lies about there; one that is told as over stands for the one after
+ * it; and where no word names one, the one that has the scene the message tells of.
+ * @param {number|null} day See dayAfter; null for a skip whose length nothing tells ("skip to the final exams")
+ * @param {number|null} days The length of the skip
+ * @param {string} [side] Whose side the player is on
+ */
+function saidArc(index, era, day, days, state, cfg, side = '') {
+    const text = fromSkipOn(String(state.userText ?? '').trim());
+    if (!text || ERA_BEGINS[era] === undefined) return null;
+    const later = [];
+    for (let e = followingEra(index, era); e && ERA_BEGINS[e] !== undefined; e = followingEra(index, e)) if (index.eras.get(e)?.ordered.length) later.push(e);
+    const within = reach => later.filter(e => day === null || (ERA_BEGINS[e] <= day + reach && (ERA_BEGINS[followingEra(index, e)] ?? Infinity) >= day - reach));
+    const on = within(SAID_DAYS), times = [...TIMES, ...TIMES_IF.filter(t => (!t.side || t.side === side) && (!t.from || t.from.includes(era)))];
+    const named = times.filter(t => later.includes(t.era)).flatMap(t => [...text.matchAll(t.re)].map(m => {
+        const before = text.slice(Math.max(0, m.index - 40), m.index), rest = text.slice(m.index + m[0].length), over = isOver(m[0], before, rest);
+        return { era: t.era, at: m.index, over, past: over || TIME_PAST[0].test(before) || TIME_PAST[1].test(rest.slice(0, 40)) };
+    })).sort((a, b) => a.at - b.at);
+    const first = named.find(n => !n.past && on.includes(n.era));
+    if (first) return first.era;
+    const over = named.findLast(n => n.over);
+    if (over) {
+        let then = followingEra(index, over.era);
+        while (then && side === 'villain' && SCHOOL_ARCS.includes(then)) then = followingEra(index, then);
+        if (on.includes(then)) return then;
+    }
+    if (day === null) return null;
+    // A scene is a weaker sign than a name: after a week the story has not got as far as after a month.
+    const told = { ...state, beat: '', sceneTitle: '', segments: [{ label: 'your message', weight: 1, text }] };
+    const best = within(Math.min(SAID_DAYS, days ?? SAID_DAYS)).map(e => ({ e, x: rankScenes(index, e, told, { ...cfg, neighbourEras: false }).find(s => !s.doc.recap && !isSide(s.doc) && s.hits.length >= SAID_WORDS && s.hits.some(t => index.proper.has(t))) })).filter(b => b.x).sort((a, b) => b.x.combined - a.x.combined);
+    return best.length && (best.length === 1 || best[0].x.combined > best[1].x.combined * 1.25) ? best[0].e : null;
+}
+
 /**
  * Works out whether the era is ending, and if so where the story goes next. The bot is shown a menu of the
  * current era only, so without this nothing tells it that the next scene belongs to another era: it stays on the
  * old code, and none of the new era's entries can load.
  * @returns {{era: string, title: string, last: object, atLast: boolean, scenes: {doc: object, opening: boolean}[]}|null}
  */
-function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false, first = null, stand = null, away = null, done = null) {
-    const nextEra = followingEra(index, era);
+function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false, first = null, stand = null, away = null, done = null, sideFor = null) {
+    // Where a skip the player asks for leads: by their words, by its length, or past what has nothing for their side. One the bot
+    // has made itself by moving the clock has skipped no arc: it kept the period, and goes on with the next.
+    const order = [];
+    for (let e = era; e && !order.includes(e); e = followingEra(index, e)) order.push(e);
+    let nextEra = order[1] ?? null, by = null, passed = [];
+    if (skip?.source === 'message' && nextEra) {
+        const side = sideFor?.() ?? '', day = dayAfter(index, era, skip, state), said = saidArc(index, era, day, skip.days, state, cfg, side), landed = said ? null : landing(index, era, day, skip.dated);
+        if (said ?? landed) [nextEra, by] = [said ?? landed, said ? 'words' : skip.days ? 'length' : 'season'];
+        if (!said && side === 'villain' && (day === null || SCHOOL_ARCS.includes(nextEra))) {
+            const past = day === null && RE_LONG_WHILE.test(fromSkipOn(String(state.userText ?? '').trim(), true)) ? [...SCHOOL_ARCS, ...HALF_SCHOOL_ARCS] : SCHOOL_ARCS;
+            const on = past.includes(nextEra) && order.slice(order.indexOf(nextEra)).find(e => !past.includes(e) && index.eras.get(e)?.ordered.length);
+            if (on) [nextEra, by, passed] = [on, 'side', order.slice(order.indexOf(nextEra), order.indexOf(on))];
+        }
+    }
     const nextIndex = nextEra ? index.eras.get(nextEra) : null;
     if (!nextIndex?.ordered.length || !eraIndex.ordered.length) return null;
     // Where the story has got to: the scene the bot names now, or the furthest one it has named in this era.
@@ -3027,12 +3638,10 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
         if (!scenes.some(x => x.doc === doc)) scenes.push({ doc, opening: true });
     }
     if (!scenes.length) return null;
-    // For a skip: this era and the two after it, with roughly when each falls.
-    const chain = [];
-    if (skip) {
-        for (let e = era; e && chain.length < 3; e = followingEra(index, e)) chain.push({ era: e, title: index.eras.get(e)?.overview?.title ?? '', when: ERA_CALENDAR[e] ?? '' });
-    }
-    return { era: nextEra, title: nextIndex.overview?.title ?? '', last: eraIndex.ordered[eraIndex.ordered.length - 1], atLast: at >= 0 && left === 0, scenes, skip, chain, byMatch, over: done };
+    // For a skip: this era and those after it, with roughly when each falls. Where nothing tells how long it is, a few more to choose from.
+    const to = order.indexOf(nextEra), vague = skip?.source === 'message' && !skip.days && by !== 'words';
+    const chain = !skip ? [] : [era, ...order.slice(Math.max(1, to - 3), Math.max(to + 2, vague ? 6 : 3))].map(e => ({ era: e, title: index.eras.get(e)?.overview?.title ?? '', when: ERA_CALENDAR[e] ?? '' }));
+    return { era: nextEra, title: nextIndex.overview?.title ?? '', last: eraIndex.ordered[eraIndex.ordered.length - 1], atLast: at >= 0 && left === 0, scenes, skip, chain, by, passed, byMatch, over: done };
 }
 
 /**
@@ -3070,10 +3679,11 @@ function companyIn(scenes, company) {
  * offered; after its last scene one can be asked for.
  * @param {object|null} from The scene the story stands at, none in a story that has named none
  * @param {(kin: string[]) => {names: string[], weight: number}[]} [companyFor] Who is to go along (see companyIn)
+ * @param {ReturnType<typeof leftSince>} [away] The story has left what it was playing: a side story as well
  * @returns {{doc: object, asked: boolean, byName: boolean}[]}
  */
-function sidesOnOffer(eraIndex, from, progress, text, companyFor = () => []) {
-    if (from && isSide(from) && eraIndex.sides.some(d => d.chapter === from.chapter && d.position > from.position)) return [];
+function sidesOnOffer(eraIndex, from, progress, text, companyFor = () => [], away = null) {
+    if (from && isSide(from) && !(away && !away.skipped) && eraIndex.sides.some(d => d.chapter === from.chapter && d.position > from.position)) return [];
     const begun = new Set([...(progress?.played ?? []).map(code => Number(code.split('.')[0])), ...(progress?.shared ?? [])]);
     const at = from ? eraIndex.ordered.indexOf(from) : -1;
     const stand = sideStand(eraIndex, from, progress)?.at ?? at;
@@ -3160,9 +3770,9 @@ function movedBefore(index, era, eraIndex, before, progress, cfg, now) {
         const m = messages[i], mes = String(m?.mes ?? '');
         if (!m || m.is_user) continue;
         replies.push(i);
-        const current = lastMatch(RE_CURRENT, mes), choice = current ? parseSceneChoice(current[2]) : null;
+        const current = parseCurrent(mes), choice = current ? parseSceneChoice(current.body) : null;
         if (!choice) continue;
-        if (choice.code || normalizeEra(current[1]) !== era) first = true;
+        if (choice.code || current.era !== era) first = true;
         else none = replies.length - 1;
     }
     // The first that named none answered the turn on which the last scene named was still the newest.
@@ -3187,12 +3797,12 @@ const MOVED_BACK = 12;
 const placed = new Map();
 
 /** Tells the bot that what the story was playing is over, so that it does not lead back into it. */
-function leftLine({ minutes, replies, skipped, chapter, title, rest }) {
+function leftLine({ minutes, replies, skipped, chapter, title, rest, listed = 0 }) {
     const what = `chapter ${pad2(chapter)}${title ? ` (${title})` : ''}`, days = Math.round(minutes / 1440);
-    const time = minutes < LEFT_MINUTES ? '' : days > 1 ? `about ${days} days` : 'a night or most of a day';
-    if (skipped) return `The player's message lets ${time} pass. ${rest ? `Anything else ${what} had for that time is over: do not go back to it.` : ''}`.trim();
-    const since = time ? `Since then ${time} ${days > 1 ? 'have' : 'has'} passed in this story.` : `For ${replies} replies now this story has gone its own way.`;
-    return `${since} ${!rest ? '' : time ? `What was left of ${what} was skipped: do not go back to it or announce it as still to come, unless the player does.` : `What was left of ${what} is most likely over: do not lead back to it unless the player does.`}`.trim();
+    const time = minutes < LEFT_MINUTES ? '' : days > 1 ? spanText(days) : 'a night or most of a day';
+    if (skipped) return `The player's message lets ${time} pass. ${rest && listed < 2 ? `Anything else ${what} had for that time is over: do not go back to it.` : ''}`.trim();
+    const since = time ? `Since then ${time} ${/^about \d/.test(time) ? 'have' : 'has'} passed in this story.` : `For ${replies} replies now this story has gone its own way.`;
+    return `${since} ${!rest ? '' : time ? `What was left of ${what} was skipped: do not go back to it or announce it as still to come, unless the player does.` : `What was left of ${what} is most likely over: do not lead back to it unless the player does.${listed ? ' One scene of it is listed in case the player goes back.' : ''}`}`.trim();
 }
 
 /**
@@ -3235,7 +3845,7 @@ function formatMenu(menu) {
     for (const doc of menu.others) lines.push(`${doc.later ? 'Only once the story has got that far' : menu.current ? 'Also possible' : 'Possible'}: ${menuLine(doc)}`);
     if (menu.played?.length) {
         const earlier = menu.playedEarlier ? `${menu.playedEarlier} earlier ${menu.playedEarlier === 1 ? 'scene' : 'scenes'}, then ` : '';
-        lines.push(`Already played in this story, oldest first: ${earlier}${menu.played.map(doc => `${doc.code} ${doc.title}`).join(' · ')}. They have happened and are not on offer again. Where this story went differently from canon in them, the story stands.`);
+        lines.push(`Already played in this story, oldest first: ${earlier}${menu.played.map(doc => `${doc.code} ${doc.title}`).join(' · ')}. ${menu.played.length > 1 || earlier ? 'They have happened and are not on offer again. Where this story went differently from canon in them' : 'It has happened and is not on offer again. Where this story went differently from canon in it'}, the story stands.`);
     }
     const ending = menu.ending;
     if (ending?.scenes.length) {
@@ -3250,9 +3860,9 @@ function formatMenu(menu) {
                 ending.skip.source === 'clock'
                     ? `The last reply moved the clock on${span ? ` ${span}` : ''} (${ending.skip.from} to ${ending.skip.to}) and kept ${menu.era}.`
                     : `The player's message asks for a time skip${span ? ` of ${span}` : ''}.`,
-                `A skip can carry the story out of ${menu.era}. In story order: ${order}. The months are a rough guide; this story keeps its own calendar.`,
+                `A skip can carry the story out of ${menu.era}. In story order: ${order}.${landsText(ending)} The months are a rough guide; this story keeps its own calendar.`,
                 ...about,
-                `Decide which period the story stands in after the skip, from what has happened in it and how much time has passed. If that is a later period, write its code in place of ${menu.era} in the HUD's Scene line and in the comment in that same reply, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->, or Scene=none for an original scene. Otherwise keep ${menu.era}.`,
+                `Decide which period the story stands in after the skip, from what has happened in it and how much time has passed. If that is a later period, write its code in place of ${menu.era} in the HUD's Scene line and in the comment in that same reply, for example: <!-- MHA_CURRENT ${ending.era} | Scene={code}; {assignments}; Cast: {names} -->, or Scene=none for an original scene. Otherwise keep ${menu.era}.`,
             );
         } else if (ending.over) lines.push(...arcLines(ending, menu.era, !!(menu.current || menu.next.length)));
         else if (ending.byMatch) lines.push(
@@ -3338,9 +3948,12 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         // What was left of a chapter the story has gone away from is not offered any more: instead, where the chapters after
         // it begin. Straight after a scene the beat that follows it may still be the next day's, so it stays; and as long as
         // no night has passed the story may yet come back, so the scene of the chapter that fits best stays.
-        const starts = !away || inBattle || side ? null : eraIndex.ordered.slice(at + 1).filter((doc, i, all) => doc.chapter >= onto && doc.chapter !== (all[i - 1] ?? eraIndex.ordered[at])?.chapter && !eraIndex.ordered.some(d => d.chapter === doc.chapter && played.has(d.uid)));
+        // (Nor, after a night, what the book has for the rest of the same day.)
+        const end = !away || side || at < 0 ? 0 : away.minutes >= LEFT_MINUTES ? dayEnd(era, from) : from.chapter * 100 + 99;
+        const ahead = eraIndex.ordered.slice(at + 1).filter(d => spot(d) > end);
+        const starts = !away || inBattle || side ? null : ahead.filter((doc, i) => doc.chapter >= onto && doc.chapter !== ahead[i - 1]?.chapter && !ahead.some(d => d.chapter === doc.chapter && played.has(d.uid)));
         const rest = starts ? eraIndex.ordered.slice(at + 1).filter(d => d.chapter === from.chapter && !played.has(d.uid) && !isGone(d)) : [];
-        const over = !!starts && away.minutes >= LEFT_MINUTES && !away.skipped && (starts.length > 0 || !!ending?.scenes.length);
+        const night = !!starts && away.minutes >= LEFT_MINUTES && (starts.length > 0 || !!ending?.scenes.length), over = night && !away.skipped;
         // Days have passed: a scene of the same chapter that is set as long after the others comes next.
         const days = away ? Math.round(away.minutes / 1440) : 0;
         const later = days ? rest.find(d => d.daysLater && d.daysLater <= days) : null;
@@ -3349,10 +3962,11 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         const on = moved && from === lastNamed;
         const chapterOf = n => eraIndex.ordered.filter(d => d.chapter === n);
         const into = on ? comeIn(chapterOf(moved), days, bestUnplayed(era, scored, progress).map(x => x.doc)) : [];
-        const after = starts && (starts.length || over || later) ? (on ? [...starts.filter(d => d.chapter < moved).slice(0, 1), ...into] : [...kept, ...starts.map((d, i) => (i || later ? d : comeIn(chapterOf(d.chapter), days)[0])), ...(starts.length ? [] : eraIndex.ordered.slice(at + 1).filter(d => d.chapter !== from.chapter))])
+        const after = starts && (starts.length || night || later) ? (on ? [...starts.filter(d => d.chapter < moved).slice(0, 1), ...into] : [...kept, ...starts.map((d, i) => (i || later ? d : comeIn(ahead.filter(x => x.chapter === d.chapter), days)[0])), ...(starts.length ? [] : ahead)])
             : inBattle ? [...battle.next.map(code => eraIndex.byCode.get(code)).filter(Boolean), ...eraIndex.ordered.slice(Math.max(...[...battle.all.keys()].map(code => eraIndex.ordered.indexOf(eraIndex.byCode.get(code)))) + 1)]
             : on ? into
-            : side ? [...(away ? side.rest.slice(0, away.skipped ? 1 : 0) : side.rest), ...eraIndex.ordered.slice(at + 1)]
+            // (What the main story had left of that day is not waiting once the arc is over.)
+            : side ? [...(!away ? side.rest : away.skipped ? side.rest.slice(0, 1) : side.rest.filter(d => d.daysLater && d.daysLater <= days).slice(0, 1)), ...eraIndex.ordered.slice(at + 1).filter(d => !(away && !away.skipped && ending?.over?.kind === 'over') || spot(d) > dayEnd(era, eraIndex.ordered[at]))]
             : at < 0 ? [] : eraIndex.ordered.slice(at + 1);
         for (const doc of after) {
             if (next.length >= Math.max(0, cfg.menuNext)) break;
@@ -3371,18 +3985,28 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         listed.add(doc.uid);
     }
     let backs = 0;
+    // A scene whose title names somebody who is dead in this story comes only where there is still room.
+    const dead = cfg.dead?.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${cfg.dead.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'u') : null, late = [];
+    // The chapter the story has gone away from is not offered any more, but for the scene of it that stands among the next ones.
+    const leftBy = from && away && !cfg.inFight && !isSide(from) ? from.chapter : null;
     for (const s of scored) {
         if (others.length >= room) break;
         // A recap is reference for after the event, not a scene to play.
         if (s.isNeighbour || s.doc.recap || listed.has(s.doc.uid) || played.has(s.doc.uid) || isGone(s.doc)) continue;
         // A candidate has to share at least a name with the conversation, or most of the HUD's own line.
         if (s.names < 1 && s.line < 0.5) continue;
+        if (s.doc.chapter === leftBy) continue;
+        if (dead?.test(s.doc.title)) { late.push(s.doc); continue; }
         // What the story has gone past takes no room from what may come, but for a scene or two it may have stepped over.
         const back = gone(s.doc);
         if (back && (back > BACK_FAR || backs >= (back <= BACK_CLOSE ? 2 : 1))) continue;
         if (back) backs++;
         others.push(s.doc);
         listed.add(s.doc.uid);
+    }
+    for (const doc of late.filter(doc => !gone(doc)).slice(0, Math.max(0, room - others.length))) {
+        others.push(doc);
+        listed.add(doc.uid);
     }
     for (const { doc, asked } of sides) if (!asked && !others.includes(doc)) others.push(doc);
     // A fresh era with nothing to go on: offer where it begins.
@@ -3402,13 +4026,13 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
     const best = current || lastNamed ? null : others.find(doc => !isSide(doc));
     const reach = progress && !moved ? Math.max(limit, best ? best.chapter + 1 : 0) : Infinity;
     // Within an event the stage tells what is still to come, and not the number of the chapter.
-    const later = doc => (isSide(doc) ? false : battle?.all.has(doc.code) ? battle.all.get(doc.code) > battle.step + battle.near : doc.chapter > reach);
+    const later = doc => (isSide(doc) ? false : battle?.all.has(doc.code) ? battle.all.get(doc.code) > Math.max(battle.step, battle.lead?.get(doc.code) ?? 0) + battle.near : battle?.beyond?.has(doc.code) ? true : doc.chapter > reach);
     const menu = {
         stages: battle?.ask, era, apart, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(doc => ({ ...brief(doc), ...(later(doc) ? { later: true } : {}) })),
         passed: from ? (behind?.events ?? []).filter(e => e.all.has(from.code)).map(e => e.text) : [],
-        left: from && away && !(battle?.all.has(from.code)) && (away.skipped || away.minutes < LEFT_MINUTES || !next.some(d => d.chapter === from.chapter)) ? { ...away, chapter: from.chapter, title: from.chapterTitle, rest: (isSide(from) ? eraIndex.sides : eraIndex.ordered).some(d => d.chapter === from.chapter && d.position > from.position) } : null,
+        left: from && away && !(battle?.all.has(from.code)) && (away.skipped || away.minutes < LEFT_MINUTES || !next.some(d => d.chapter === from.chapter)) ? { ...away, chapter: from.chapter, title: from.chapterTitle, rest: (isSide(from) ? eraIndex.sides : eraIndex.ordered).some(d => d.chapter === from.chapter && d.position > from.position), listed: next.filter(d => d.chapter === from.chapter).length } : null,
         lastNamed: lastNamed && brief(lastNamed), played: shown.map(brief), playedEarlier: playedDocs.length - shown.length,
-        ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [], byMatch: !!ending.byMatch, over: ending.over ?? null },
+        ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [], by: ending.by ?? null, passed: ending.passed ?? [], byMatch: !!ending.byMatch, over: ending.over ?? null },
     };
     return { ...menu, text: formatMenu(menu) };
 }
@@ -3562,10 +4186,10 @@ function earlierCodes(messages, era) {
         if (messages[i].is_user) continue;
         replies++;
         if (!/MHA_CURRENT/.test(messages[i].mes ?? '')) continue;
-        const comment = lastMatch(RE_CURRENT, plainLetters(messages[i].mes));
+        const comment = parseCurrent(plainLetters(messages[i].mes));
         if (!comment) continue;
-        if (normalizeEra(comment[1]) !== era) break;
-        for (const a of codesIn(comment[2])) {
+        if (comment.era !== era) break;
+        for (const a of codesIn(comment.body)) {
             const keys = a.names.map(n => n.toLowerCase());
             // A letter behind the number is a passing moment ("badly wounded after her escape"): it is over before long.
             if (!keys.some(k => have.has(k)) && (replies <= MOMENT_KEPT || !/\d[A-Z]+$/.test(a.code))) out.push(a);
@@ -3575,12 +4199,12 @@ function earlierCodes(messages, era) {
     return out;
 }
 
-/** The states a comment assigns, "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07". The card asks for semicolons between them; in practice the bot also uses commas. */
+/** The states a comment assigns, "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07". The card asks for semicolons between them; in practice the bot also uses commas, and some write them behind the Cast. */
 function codesIn(body) {
-    const out = [];
-    for (const part of String(body ?? '').split(/Cast:/i)[0].split(/[;,|]/)) {
+    const out = [], text = standard(body), cast = castField(text);
+    for (const part of (cast ? `${text.slice(0, cast.from)};${text.slice(cast.to)}` : text).split(/[;,|]/)) {
         if (/^\s*Scene\s*[=:]/i.test(part)) continue;
-        const m = /^\s*([^=]{2,80}?)\s*=\s*([A-Z]{1,4}\d{2}[A-Z]{0,5})\b/.exec(part);
+        const m = /^\s*([^=]{2,80}?)\s*=\s*[("']*\s*([A-Z]{1,4}\d{2}[A-Z]{0,5})\b/.exec(part);
         if (m) out.push({ names: m[1].split('/').map(x => x.trim()).filter(Boolean), code: m[2] });
     }
     return out;
@@ -3666,7 +4290,9 @@ function earlierYears(index, era, state, replies = 0, memory = null) {
 function withPassed(progress, codes) {
     const at = code => { const [c, p] = String(code ?? '').split('.').map(Number); return c < SIDE_FROM ? c * 100 + p : -1; };
     const last = [...codes, progress.furthest].filter(Boolean).sort((a, b) => at(b) - at(a))[0];
-    return at(last) > at(progress.furthest) ? { ...progress, furthest: last, chapter: Math.max(Number(progress.chapter) || 0, Number(last.split('.')[0])) } : progress;
+    if (at(last) <= at(progress.furthest)) return progress;
+    const { arc } = progress;
+    return { ...progress, furthest: last, chapter: Math.max(Number(progress.chapter) || 0, Number(last.split('.')[0])), arc: !arc || arc.back || at(last) <= arc.at ? arc : { ...arc, furthest: last, at: at(last), named: Math.max(1, arc.named) } };
 }
 
 /**
@@ -3683,6 +4309,8 @@ function select(index, state, settings = {}, prefs = {}) {
     const battle = prefs.battle ?? null, fight = battle ?? prefs.fight ?? null;
     const behind = prefs.behind?.codes?.size ? prefs.behind : null;
     if (behind?.done.size && prefs.progress) prefs = { ...prefs, progress: withPassed(prefs.progress, behind.done) };
+    // Gone back to an arc played before: where in it the story stands is open until the bot names a scene, and not where it once ended.
+    if (prefs.progress?.arc?.returned) prefs = { ...prefs, progress: { ...prefs.progress, chapter: 0, code: null, named: 0, furthest: null, latest: null, played: [] } };
     const cfg = { ...DEFAULT_SETTINGS, ...settings };
     const limits = SENSITIVITY[cfg.sensitivity] ?? SENSITIVITY[DEFAULT_SETTINGS.sensitivity];
     const era = normalizeEra(prefs.eraOverride) ?? state.era;
@@ -3716,17 +4344,21 @@ function select(index, state, settings = {}, prefs = {}) {
     const lastDoc = choice.status === 'chosen' ? choice.doc : eraIndex?.byCode.get(prefs.progress?.latest) ?? null;
     const side = cfg.sceneMenu && eraIndex ? sideStand(eraIndex, lastDoc, prefs.progress) : null;
     cfg.side = side?.chapter ?? 0;
-    const sides = cfg.sceneMenu && eraIndex ? sidesOnOffer(eraIndex, lastDoc, prefs.progress, String(state.userText ?? ''), prefs.companyFor) : [];
-    cfg.sidesOpen = sides.map(x => x.doc);
     const calledOriginal = choice.status === 'none' && choice.age === 0;
     const mayStall = cfg.sceneMenu && cfg.moveOnStall && !!eraIndex && !!prefs.progress?.named && (prefs.progress.streak ?? 0) >= STALL_AFTER;
     // What the story was playing is over: a night has passed, or it has gone its own way for a while. A battle has a clock of
     // its own, and the years long before the story lie far apart anyway.
-    const away = cfg.sceneMenu && cfg.moveOnStall && eraIndex && !isPastPeriod(era) && !battle && !comesBack(eraIndex, prefs.progress?.latest, state.userText) ? leftSince(prefs.progress, skipMinutes(state.userText)) : null;
+    const away = cfg.sceneMenu && cfg.moveOnStall && eraIndex && !isPastPeriod(era) && !battle && !comesBack(eraIndex, prefs.progress?.latest, state.userText) ? leftSince(prefs.progress, skipMinutes(state.userText, state.time)) : null;
+    const sides = cfg.sceneMenu && eraIndex ? sidesOnOffer(eraIndex, lastDoc, prefs.progress, String(state.userText ?? ''), prefs.companyFor, away) : [];
+    cfg.sidesOpen = sides.map(x => x.doc);
     const usual = mayStall || !calledOriginal ? rankScenes(index, era, state, cfg) : null;
     // (Not when the player's words go back to the chapter the story has left.)
     const returns = !!eraIndex && !!prefs.progress?.latest && comesBack(eraIndex, prefs.progress.latest, state.userText);
-    const agreed = mayStall && !returns ? stalledAt(eraIndex, era, usual, prefs.progress, away, !!fight || isPastPeriod(era)) : 0;
+    const found = mayStall && !returns ? stalledAt(eraIndex, era, usual, prefs.progress, away, !!fight || isPastPeriod(era)) : 0;
+    // In the middle of a battle a chapter that has no part in it does not come next, however many of the same people it has.
+    const agreed = found && fight && fight.step < Math.max(...fight.all.values()) - 1 && ![...fight.all.keys()].some(code => eraIndex.byCode.get(code)?.chapter === found) ? 0 : found;
+    cfg.dead = isPastPeriod(era) ? [] : prefs.dead ?? [];
+    cfg.inFight = !!fight;
     const stays = mayStall && !returns && !agreed && !fight && !isPastPeriod(era) ? movedBefore(index, era, eraIndex, prefs.before, prefs.progress, cfg, usual) : 0;
     // A night later the chapter it had moved to is over too, and the story goes on from there.
     const night = !!away && away.minutes >= LEFT_MINUTES;
@@ -3752,7 +4384,9 @@ ${state.beat ?? ''}`) : () => 0;
     // let in without having to beat this era's best, which the earlier conversation keeps high.
     const nextEra = eraIndex ? followingEra(index, era) : null;
     const ownStory = (prefs.progress?.streak ?? 0) >= GUARD_OWN_AFTER;
-    const pointed = cfg.leadOnMatch && cfg.sceneMenu && cfg.neighbourEras && cfg.maxScenes > 0 && nextEra && ownStory
+    // In the reply that opens another arc ("Next arc", "Set stage") the words around it still tell of the one just left.
+    const opens = state.eraSource === 'your stage command' && !!state.fromEra && state.fromEra !== era;
+    const pointed = cfg.leadOnMatch && cfg.sceneMenu && cfg.neighbourEras && cfg.maxScenes > 0 && nextEra && ownStory && !opens
         ? saidScene(index, era, nextEra, state, scored, cfg) : null;
     const isBehind = x => !!behind && x.doc.era === era && !x.viaLine && behind.codes.has(x.doc.code);
     let passing = scored.filter(x => x.passes && !recapAhead(x) && !isBehind(x) && (!x.isNeighbour || x === pointed || x.combined > bestInEra * NEIGHBOUR_MARGIN));
@@ -3761,7 +4395,9 @@ ${state.beat ?? ''}`) : () => 0;
     const begun = cfg.sceneMenu && cfg.playedScenes && !!prefs.progress?.named && !!prefs.progress.here && prefs.progress.arc.named > 0 && !isPastPeriod(era);
     let backs = 0;
     passing = passing.filter(x => {
-        if (x.isNeighbour) return !begun || compareEras(x.doc.era, era) > 0;
+        // A front that has outrun its battle is not in the next one yet.
+        if (fight?.beyond?.has(x.doc.code) && x.doc.era === era && !x.viaLine) return false;
+        if (x.isNeighbour) return !opens && (!begun || compareEras(x.doc.era, era) > 0);
         // (Without a comment in the newest replies the scene named last is still the one in play.)
         const back = choice.status === 'chosen' && x.doc === choice.doc ? 0 : gone(x.doc);
         return !back || (x.viaLine && back !== Infinity) || (back <= BACK_CLOSE && ++backs <= 1);
@@ -3789,7 +4425,7 @@ ${state.beat ?? ''}`) : () => 0;
         // into the period half-way through. After a few such replies in a row, in this period or the one before,
         // its place is taken from the scene of this period that matches the moment best.
         // The years long before the story are often entered in the middle, so there this holds from the first reply.
-        const own = cfg.guardFromMatch && named === 0 && ((progress.streak ?? 0) >= GUARD_OWN_AFTER || isPastPeriod(era))
+        const own = cfg.guardFromMatch && named === 0 && ((progress.streak ?? 0) >= GUARD_OWN_AFTER || isPastPeriod(era) || progress.arc?.returned)
             ? (passing.find(x => !x.isNeighbour && !x.doc.recap && !isSide(x.doc) && x.doc.era === era)?.doc.chapter ?? 0) : 0;
         // A chapter number the era does not have counts as the nearest one below it. Nothing named yet in this
         // era, and no place of its own, means the era has only just begun.
@@ -3856,6 +4492,9 @@ ${state.beat ?? ''}`) : () => 0;
         pick(s.doc, reason, { score: s.combined, coverage: s.coverage, hits: s.hits.map(label) });
     }
 
+    // Nothing fits yet: the scene the arc opens with, so that its first reply has more to go by than a title.
+    if (opens && !sceneCount && cfg.sceneMenu && cfg.maxScenes > 0 && !prefs.progress?.named && eraIndex?.ordered.length && !isPastPeriod(era)) pick(eraIndex.ordered[0], 'the arc opens with it');
+
     // Optional: the beat that follows the best match in the same chapter.
     if (cfg.lookahead > 0 && passing[0] && !passing[0].isNeighbour) {
         const top = passing[0].doc;
@@ -3878,8 +4517,8 @@ ${state.beat ?? ''}`) : () => 0;
     const first = pointed && chosen.has(pointed.doc.uid) ? pointed.doc : null;
     // Whether the story is through with its arc, also one that has not played its last scenes. Not while a battle is
     // fought, and not in a chat the player has fixed to one era.
-    const done = cfg.sceneMenu && cfg.leadWhenOver && eraIndex && !normalizeEra(prefs.eraOverride) && !fight && !(side?.rest.length > 1) ? arcOver(era, nextEra, eraIndex, prefs.progress ?? null, state) : null;
-    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first, side, away, done) : null;
+    const done = cfg.sceneMenu && cfg.leadWhenOver && eraIndex && !normalizeEra(prefs.eraOverride) && !fight && !(side?.rest.length > 1 && !(away && !away.skipped)) ? arcOver(era, nextEra, eraIndex, prefs.progress ?? null, state) : null;
+    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first, side, away, done, prefs.sideFor) : null;
     result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved, sides, result.progress?.limit, behind, battle, away, gone, after) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
@@ -3934,16 +4573,17 @@ function searchTitles(index, text, limit = 8) {
     const out = [];
     for (const doc of index.docs.values()) {
         if (!doc.era && !doc.branch) continue;
-        const titleTerms = new Set(tokenize(`${doc.title} ${doc.chapterTitle}`));
+        // A word that only the chapter has says where to look, and not which scene is meant.
+        const titleTerms = new Set(tokenize(doc.title)), chapterTerms = new Set(tokenize(doc.chapterTitle));
         let overlap = 0;
-        for (const t of wanted) if (titleTerms.has(t)) overlap++;
+        for (const t of wanted) overlap += titleTerms.has(t) ? 1 : chapterTerms.has(t) ? 0.5 : 0;
         if (!overlap) continue;
         out.push({ uid: doc.uid, era: doc.era, title: doc.title, chapterTitle: doc.chapterTitle, rank: overlap / Math.max(1, wanted.size) + (era && doc.era === era ? 0.5 : 0) });
     }
     return out.sort((a, b) => b.rank - a.rank).slice(0, limit);
 }
 
-return { DEFAULT_SETTINGS, SENSITIVITY, tokenize, plainLetters, analyse, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, stripMarkup, restage, arcIn, isThere, normalizeEra, parseHud, QUIRK_RULES, quirkRulesText, hudText, parseCurrent, parseSceneChoice, startScene, SIDE_FROM, SHARED_FROM, readProgress, leftSince, comesBack, CHANGES_LIMIT, parseChanged, parseHappened, parsePlayer, readChanges, sceneTrail, isAside, splitSceneLine, isManual, readState, buildQuery, FACTS_LIMIT, cleanFacts, formatFacts, readTracker, dayOfYear, minutesBetween, skipMinutes, readSkip, ERA_CALENDAR, MAIN_EVENT, overNight, disclosureText, disclosureCall, MEMORY_NOTE, ELSEWHERE_NOTE, sceneIsElsewhere, scenesElsewhere, isPastPeriod, compareEras, runThrough, buildIndex, indexing, storyView, rankScenes, followingEra, formatMenu, memoryScene, afterFlashback, earlierCodes, earlierYears, select, searchTitles };
+return { DEFAULT_SETTINGS, SENSITIVITY, tokenize, plainLetters, analyse, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, stripMarkup, stageIn, restage, laterArc, STAYED, arcIn, isThere, normalizeEra, parseHud, QUIRK_RULES, quirkRulesText, hudText, parseCurrent, parseSceneChoice, startScene, SIDE_FROM, SHARED_FROM, readProgress, leftSince, comesBack, CHANGES_LIMIT, parseChanged, parseHappened, parsePlayer, readChanges, castIn, sceneTrail, isAside, splitSceneLine, isManual, readState, buildQuery, FACTS_LIMIT, cleanFacts, factsLeftOut, formatFacts, readTracker, dayOfYear, minutesBetween, skipMinutes, readSkip, ERA_CALENDAR, MAIN_EVENT, overNight, mainEventOver, disclosureText, disclosureCall, MEMORY_NOTE, ELSEWHERE_NOTE, sceneIsElsewhere, scenesElsewhere, isPastPeriod, compareEras, runThrough, buildIndex, indexing, storyView, rankScenes, followingEra, formatMenu, memoryScene, afterFlashback, earlierCodes, earlierYears, select, searchTitles };
 })();
 
 // ---- lib/everyday.data.js ----
@@ -4523,8 +5163,10 @@ function buildWorldIndex(facts, on = new Set()) {
     const strict = [];
     const loose = [];
     for (const [key, list] of byTerm) {
-        const sample = plainLetters(list[0].terms.find(t => norm(t) === key) ?? key);
+        let sample = plainLetters(list[0].terms.find(t => norm(t) === key) ?? key);
         if (!/^[\x20-\x7e]+$/.test(sample)) continue;
+        // A Quirk of one word is one too, however its page has it: a leaf that floats on the water is not Nana Shimura's.
+        if (/^[a-z]+$/.test(sample) && list.every(e => /^Quirk\b/.test(e.comment))) sample = sample[0].toUpperCase() + sample.slice(1);
         if (!/[ '-]/.test(sample) && /^[A-Z]/.test(sample)) strict.push(sample.replace(/’/g, '\''));
         else loose.push(key);
     }
@@ -4709,8 +5351,45 @@ function undatedQuirkPage(text) {
     return `[How these powers work. How far this person has them, and at what cost, is what this story says.]\n${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}`;
 }
 
+/** The homes of canon by the name the book has for them, however the bot puts it: "Midoriya Residence", "Bakugo Household". */
+const HOMES = [['Todoroki estate', 'todoroki|shoto|fuyumi|natsuo|endeavor|enji'], ['Yaoyorozu estate', 'yaoyorozu|momo'], ['Bakugo house', 'bakugou?|katsuki|mitsuki'], ['Jiro family home', 'jirou?|kyoka'], ['Shimura family home', 'shimura|tenko'], ['Iida family home', 'iida|tenya'], ['Asui family home', 'asui|tsuyu'],
+    ['Midoriya apartment', 'midoriya|izuku|inko', true], ['Uraraka apartment', 'uraraka|ochaco', true],
+].map(([place, who, flat]) => [place, new RegExp(`\\b(?:${who})(?:['’]s?)?\\s+(?:family\\s+)?(?:house(?:hold)?|home|residence|mansion|estate|place${flat ? '|flat|apartment' : ''})\\b(?!\\s+agency)`, 'gi')]);
+const LINE_STEP = String.raw`(^|[→>»›|,(]|\s-\s)\s*`, STEP_ENDS = String.raw`(?=\s*(?:$|[→>»›|,)]|\s-\s))`;
+const RE_SCHOOL_STEP = new RegExp(`${LINE_STEP}(?:U\\.?\\s?A\\.?|Yuuei)(?:\\s+(?:Academy|High ?school))?(?=\\s*(?:$|[→>»›|,)]|grounds\\b|main building\\b|\\s-\\s))`, 'gi');
+const RE_CLASS_STEP = new RegExp(`${LINE_STEP}((?:hallway|corridor)?\\s*(?:just |right )?(?:outside|in front of|near|by)\\s+)?(?:Class\\s*)?1-?A(?:['’]s)?(?:\\s+(?:room|hallway|corridor))?${STEP_ENDS}`, 'gi');
+/** Where "Class 1-A" is not the classroom. */
+const RE_CLASS_AWAY = /\b(?:dorm\w*|heights|alliance|camp|bus|u\.?s\.?j|gym|ground|stadium|hospital|arena|mall|shelter)\b/i;
+/** The location line with the names the book goes by. */
+function knownPlaces(location) {
+    const line = HOMES.reduce((l, [place, home]) => l.replace(home, place), String(location ?? '')).replace(RE_SCHOOL_STEP, '$1 U.A. High School')
+        .replace(/(\p{Lu}[\p{L}.]+(?:\s\p{Lu}[\p{L}.]+)?)(?:['’]s)?\s+Hero\s+(?:Agency|Office)\b/gu, "$1's agency").replace(/\bsummer\s+(?:training\s+)?camp\b/gi, 'forest training camp');
+    return RE_CLASS_AWAY.test(line) ? line : line.replace(RE_CLASS_STEP, (m, before, outside) => `${before} ${outside ?? ''}Class 1-A classroom`);
+}
+
 /** Words beside a Quirk in the HUD that say it was somebody else's: "Erasure · Stolen". */
 const RE_NOT_THEIRS = /\b(?:stolen|stole|taken|took|copied|copy|borrowed|acquired|received|given|granted|transferred|inherited)\b/i;
+/** The word with a colon behind it stands for the whole list: "Stolen Quirks: Erasure, Overhaul, Warp Gate". */
+const RE_NOT_THEIRS_LIST = new RegExp(`${RE_NOT_THEIRS.source}[^:()]*:[^)]*$`, 'i');
+/** What the Quirk line of the HUD names as somebody else's, piece by piece. */
+function othersQuirks(text) {
+    const out = [];
+    for (const line of String(text ?? '').split(/[;|\n]/)) {
+        let holds = false;
+        for (const piece of line.split(/[,/&]|\s+and\s+/)) {
+            if (RE_NOT_THEIRS.test(piece)) {
+                out.push(...piece.split(/[·•:()[\]–—]| - /));
+                holds = RE_NOT_THEIRS_LIST.test(piece);
+            } else if (holds) {
+                // Up to the end of the bracket, or to a piece with a name of its own: "own Quirk: Explosion".
+                const end = piece.search(/[)·•]/);
+                holds = !piece.includes(':') && end < 0;
+                if (!piece.includes(':')) out.push(end < 0 ? piece : piece.slice(0, end));
+            }
+        }
+    }
+    return out;
+}
 /** How many pages the status panel brings at most: one who takes Quirks can have a long list. */
 const PANEL_PAGES = 6;
 
@@ -4728,6 +5407,7 @@ function selectWorld(index, state, settings = {}, extra = {}) {
     const eraIdx = state.era ? index.eraIndex.get(state.era) : undefined;
     const result = { active: eraIdx !== undefined, era: state.era, picks: [] };
     if (eraIdx === undefined) return result;
+    state = { ...state, location: knownPlaces(state.location) };
     // The years long before the story come last in the list of periods and first in time: what stands before them in
     // the list is written for later, so nothing stands in there.
     const longAgo = isPastPeriod(state.era);
@@ -4808,9 +5488,7 @@ function selectWorld(index, state, settings = {}, extra = {}) {
             .filter(x => x.gap !== null).sort((a, b) => a.gap - b.gap || width(a.e.def) - width(b.e.def) || b.e.order - a.e.order || a.e.uid - b.e.uid)[0]?.e;
         if (page && panel.size < PANEL_PAGES && !panel.has(page.uid)) panel.set(page.uid, { entry: page, score: 2.1, term, reason: 'Quirk in the HUD' });
     };
-    for (const item of String(state.quirks ?? '').split(/[;,|\n]/).filter(x => RE_NOT_THEIRS.test(x))) {
-        for (const part of item.split(/[·•:()[\]–—]| - /)) if (index.byQuirk.has(norm(part))) intoPanel(index.byQuirk.get(norm(part)), norm(part));
-    }
+    for (const part of othersQuirks(state.quirks)) if (index.byQuirk.has(norm(part))) intoPanel(index.byQuirk.get(norm(part)), norm(part));
     const suffers = new Map();
     countTerms(index, state.condition, suffers, 'panel');
     for (const term of suffers.keys()) intoPanel(index.byTerm.get(term).filter(e => quirkOf(e) === term), term);
@@ -5123,7 +5801,7 @@ function isWorldBook(index, entries) {
     return same >= entries.length * 0.6;
 }
 
-return { WORLD_DEFAULTS, matchTextOf, hasPeriod, periodNumber, hideLaterLines, buildWorldIndex, worldView, undatedQuirkPage, selectWorld, placeNamed, placesOfLocation, buildPlaceIndex, matchLocation, isWorldBook };
+return { WORLD_DEFAULTS, matchTextOf, hasPeriod, periodNumber, hideLaterLines, buildWorldIndex, worldView, undatedQuirkPage, knownPlaces, selectWorld, placeNamed, placesOfLocation, buildPlaceIndex, matchLocation, isWorldBook };
 })();
 
 // ---- lib/pictures.js ----
@@ -5143,7 +5821,7 @@ const { periodNumber } = __mha_world;
 
 
 const FOLDER = 'MHA-Portraits';
-const TYPES = /\.(png|jpe?g|jfif|webp|gif|bmp)$/i;
+const TYPES = /\.(png|jpe?g|jfif|webp|gif|bmp|avif)$/i;
 const PERIOD = /^MHA-(?:FILM-|VIG-(?:FB-)?)?\d\d$/;
 const SPAN = /^(MHA-[A-Z0-9-]*?\d\d)-?(?:TO|UNTIL|[–—-]|\.\.)-?(MHA-[A-Z0-9-]*?\d\d)$/;
 const STATE = /^[A-Z]{1,4}\d{1,3}[A-Z]{0,5}$/;
@@ -5335,7 +6013,8 @@ async function shrink(file, most = 720) {
     try {
         const image = new Image();
         image.src = url;
-        await image.decode();
+        // (HEIC from an iPhone, a damaged file: nothing is wrong with SillyTavern then.)
+        await image.decode().catch(() => { throw Object.assign(new Error('the browser cannot read this file'), { unread: true }); });
         const scale = Math.min(1, most / Math.max(image.naturalWidth, image.naturalHeight)), canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
         canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -5641,12 +6320,21 @@ const PRONOUN = /^(?:he|him|his|himself|she|her|hers|herself)$/i;
 /** After "her" these show that nothing belongs to her: "hit her and ran" as against "her hand". After "his", that it stands alone. */
 const NOT_OWNED = /^(?:[\s]*(?:[.,;:!?)\]”"—–]|$)|\s+(?:a|an|the|this|that|these|those|and|but|or|nor|so|yet|as|if|when|while|who|whom|whose|which|what|where|why|how|because|since|until|before|after|than|though|although|to|too|from|in|into|on|onto|at|with|without|for|of|off|by|up|down|out|over|under|back|away|alone|again|about|against|around|across|along|through|between|behind|beside|near|toward|towards|once|here|there|now|then|instead|anyway|is|was|are|were|be|been|will|would|can|could|has|had|have|may|might|must|should|did|does|do|he|she|it|they|we|you|I|his|her|him|its|their|them|himself|herself|not|never|still|just|only|even|already|soon|either|personally|directly|first|last|enough|every|each|some|any|no|all|both|another|everything|nothing|something|anything|everyone|nobody|someone|somewhere|apart|aside|forward|home|inside|outside|upright|awake|alive|dead|safe|unconscious|free|\p{Lu}[\p{L}]*)\b)/u;
 
-/** One word in the other sex, written as it was: "He" → "She", "HIS" → "HER". */
-function swapWord(word, after, to) {
+/** "Makes her ask", "saw her dancing": behind these a "her" may have a verb of its own, and then it is "him". */
+const LETS = /(?<![\p{L}])(?:(ma(?:ke|kes|de|king)|lets?|letting|help(?:s|ed|ing)?)|se(?:e|es|eing|en)|saw|hear(?:s|d|ing)?|watch(?:es|ed|ing)?|ke(?:ep|eps|pt|eping)|lea(?:ve|ves|ving)|left)\s+$/iu;
+/** Words that are only verbs, or adjectives that end the thought; and those that may be a noun as well ("her help"), which count by what follows. */
+const VERB = /^\s+(?:feel|follow|practi[sc]e|take|go|see|find|get|move|stand|speak|think|win|write|learn|know|hold|give|eat|do|come|carry|breathe|ask|sit|listen|join|become|lose|forget|understand|remember|recover|decide|choose|say|stay|tell|want|reach|run|live|keep|realize|admit|appear|seem|believe|accept|leave|let|make|put|bring|catch|close|explain|calm\s+down|grow|continue|begin|finish|prepare|protect|survive|escape|arrive|return|notice|imagine|bleed|float|slip|pull|push|throw|choke|faint|suppress|respond|complete|participate|distinguish|receive|swim|blend|stiffen|recogni[sz]e|remain|assume|absorb|discover|enter|evade|calculate|manage|treat|teach|improvise|guide|enjoy|commit|engage|agree|reconsider|abandon|obtain|steer|withdraw|avoid|include|bypass|dismiss|settle|hesitate|hurry|shrink|raise|lower|reopen|transform|burst|incapable|responsible|unable|able|guilty|unsure|aware|independent|immune|dependent|shut|omniscient|absent|sorry|helpless|less|more|willing|easy\s+to|easier\s+to|face\s+(?:the|an?|it|that|this|them))(?![\p{L}'’-])/u;
+const VERB_OR_NOUN = /^\s+(?:laugh|help|smile|walk|turn|try|look|use|wait|cry|sleep|fight|talk|act|stop|rest|step|hide|fall|work|train|play|dance|change|answer|hope|call|pass|start|show|scream|shout|jump|visit|study|drink|lead|relax|blush|attempt|risk|claim|trust|hurt|touch|shake|grin|glow|strike|dodge|slide|draw|clear|build|start|care|point|question|charge)(?=(\s*(?:[.,;:!?)]|$)|\s+(?:and|or|again|away)(?!\p{L}))|\s+(?:the|an?|it|this|that|these|those|him|them|out|off|away|up|down|back|into|onto|at|to|again|and|or|her|his|its|their|like|how|what|whether|another|others|someone|somebody|anyone|\p{Lu}\p{Ll}+|[\p{L}]+ly)(?![\p{L}]))/u;
+const DOING = /^\s+(?!(?:training|teaching|clothing|hearing|feelings?|meaning|being|timing|understanding|upbringing|morning|evening|building|thing|king|ring|wedding|drawings?|paintings?|surroundings|warning|belongings|landing|reading|footing|bearing|breathing|everything|nothing|offspring|sibling|darling|wing|string|swing|sting|spring|cunning|willing|living|lightning|standing|beginning|ending|opening|remaining|missing|striking|growing|fighting|blinding|lasting|moving|calming|burning|glowing|running|aching|trembling|shaking|bleeding|dying|existing|surviving|following|waking|working|winning|finishing|teasing|singing|cooking|writing|sewing|dressing|coming|going|closing|leading|starting|passing|charming|caring|loving|amazing|exciting|interesting)(?![\p{L}]))\p{Ll}+ing(?![\p{L}'’-])/u;
+const HOW = /^\s+(?:\p{Ll}+ly\s+)?(?:uneasy|useful|calm|busy|awake|angry|exposed|vulnerable|eager|mobile|reassuring|happy|sad|nervous|proud|strong|stronger|weak|weaker|sick|tired|dizzy|curious|careful|uncomfortable|furious|afraid|visible|invisible|weightless|innocent|anxious|drowsy|slow|sluggish|easy|easier|hurtful|blank|unseen|hopeful|hesitant|fearless|intangible|recogni[sz]able|gentle|fragile|solemn|impatient|trustworthy|valuable|approachable|present|comfortable|cynical|indifferent|doubtful|sore|quick|attentive|useless|shallow|remarkable|company|alive|quiet|warm|cold|blush|safe|ready|fast|faster|popular|dangerous|different|\p{Ll}+ed)(?=\s*(?:[.,;:!?)]|$)|\s+(?:and|or|but|to|about|when|if|as|because|with|for|in|around|enough|even|at|than|by|while|on|that|until|after|again|of|without|from|how|under)(?![\p{L}]))/u;
+const isHim = (before, after) => { const lets = LETS.exec(before); const both = lets && VERB_OR_NOUN.exec(after); return !!lets && (VERB.test(after) || (!!both && (!!lets[1] || both[1] === undefined)) || DOING.test(after) || HOW.test(after)); };
+
+/** One word in the other sex, written as it was: "He" → "She", "HIS" → "HER". `before` tells "makes her ask" from "her ask". */
+function swapWord(word, after, to, before = '') {
     const key = word.toLowerCase();
     let put;
     if (to === 'f') put = key === 'his' && /^\s*(?:[.,;:!?)\]”"—–]|$|(?:and|or|but|is|was|are|were|as|to|in|that|when|than|alone)\b)/.test(after) ? 'hers' : TO_F[key];
-    else put = key === 'her' && NOT_OWNED.test(after) ? 'him' : TO_M[key];
+    else put = key === 'her' && (NOT_OWNED.test(after) || isHim(before.slice(-20), after)) ? 'him' : TO_M[key];
     if (!put) return word;
     if (word.length > 1 && word === word.toUpperCase() && /\p{L}{2}/u.test(word)) return put.toUpperCase();
     return /^\p{Lu}/u.test(word) ? put[0].toUpperCase() + put.slice(1) : put;
@@ -5853,10 +6541,33 @@ const internals = { FEATURES, featuresOf, readLine, WEIGHTS, RE_M, RE_F, norm };
 
 const score = (f, weights) => { let z = 0; for (const k of FEATURES) if (f[k]) z += weights[k] ?? 0; return z; };
 
+/** "Her brother", "Tenya's older brother": whose relative somebody is. The first group is a pronoun, if it is one. */
+const OWNED = /(?<![\p{L}])(?:(his|her|my|your)|[\p{L}.]+[’']s?)\s+(?:(?!and\b|or\b)[\p{L}\p{N}-]+,?\s+){0,3}$/iu;
+/** Whether a "brother" or a "son" is that of the person in question, and so somebody else. `last`: the last word read before it. */
+function isTheirRelative(line, L, t, isMe, last) {
+    if (!/^(?:son|daughter|brother|sister|nephew|niece|grandson|granddaughter)$/i.test(t.word)) return false;
+    const owned = OWNED.exec(line.slice(0, t.at));
+    if (!owned) return false;
+    if (owned[1]) return /^(?:my|your)$/i.test(owned[1]) || (last?.at === owned.index && last.me);
+    return L.found.some(m => isMe(m) && m.at <= owned.index && m.end >= owned.index + 2);
+}
+
+/** Grown people of the cast: on their own pages "a boy" is mostly a pupil, a victim or somebody's child. */
+const GROWN = new Set(['all might', 'endeavor', 'shota aizawa', 'hawks', 'all for one', 'gran torino', 'best jeanist', 'sir nighteye', 'tomura shigaraki', 'dabi', 'twice', 'stain', 'mr compress', 'overhaul', 'kai chisaki', 'kurogiri', 'spinner', 'magne', 'giran', 're-destro', 'gentle criminal', 'present mic', 'vlad king', 'fat gum', 'edgeshot', 'kamui woods', 'mirko', 'midnight', 'mt lady', 'ryukyu', 'lady nagant', 'star and stripe', 'nana shimura', 'recovery girl', 'mandalay', 'pixie-bob', 'ragdoll', 'tiger', 'nezu', 'cementoss', 'ectoplasm', 'snipe', 'thirteen', 'naomasa tsukauchi', 'rei todoroki', 'inko midoriya', 'mitsuki bakugo', 'bubble girl', 'rock lock', 'wash', 'gang orca', 'tensei iida', 'la brava', 'burnin']);
+/** "As a boy", "was a happy boy", "takes him for its most easy-going boy", and "the boy he had been". */
+const IS_BOY = /(?<![\p{L}])(?:(?:as|is|was|be|been|being|becomes?|became|remains|so\s+[\p{L}-]+|(?:counts?|calls?|considers?)\s+(?:him|her))\s+(?:(?:just|only|still|not|once)\s+)?(?:an?|the|its|their|this|that)|(?:like|for)\s+(?:an?|its|their))\s+(?:(?!(?:of|for|with|to|and|or|who|that)\b)[\p{L}-]+,?\s+){0,4}$/iu, WAS_BOY = /^\s+s?he\s+(?:had been|has been|(?:once |still )?(?:was|is)(?=\s*(?:[.,;:!?]|$|in\b|at\b|then\b)))/i;
+/** Whether "the boy" on somebody's own page is another one. */
+function isOtherBoy(line, t, me) {
+    if (!/^(?:boy|girl)$/i.test(t.word)) return false;
+    const front = line.slice(0, t.at);
+    if (IS_BOY.test(front) || WAS_BOY.test(line.slice(t.at + t.word.length))) return false;
+    return me.grown || /(?<![\p{L}])(?:the|this|that|each|every|other|another|second)\s+(?:[\p{L}-]+\s+){0,2}$/iu.test(front);
+}
+
 /**
  * Which of a line's words mean one person.
  * @param {string} line
- * @param {{names: Set<string>, ids: Set<string>, sex: 'm'|'f'}} me `sex` is what the books have
+ * @param {{ids: Set<string>, sex: 'm'|'f', grown?: boolean}} me `sex` is what the books have
  * @param {Map} table See peopleTable
  * @param {{own: boolean, kind: string, ownerRival?: boolean}} page
  * @returns {{at: number, word: string, me: boolean, sure: number}[]}
@@ -5870,7 +6581,7 @@ function whoIsMeant(line, me, table, page, weights = WEIGHTS) {
     if (!page.own && !L.found.some(isMe) && !page.carried) return tokens.map(t => ({ ...t, me: false, sure: 9 }));
     const done = [];
     return tokens.map(t => {
-        const z = score(featuresOf(line, L, t, isMe, page, done), weights);
+        const z = isTheirRelative(line, L, t, isMe, done.at(-1)) || (page.own && isOtherBoy(line, t, me)) ? -9 : score(featuresOf(line, L, t, isMe, page, done), weights);
         done.push({ at: t.at, s: L.sentenceAt(t.at), me: z > 0 });
         return { ...t, me: z > 0, sure: Math.abs(z) };
     });
@@ -6057,6 +6768,12 @@ function parseSwaps(lines) {
             looks = (/[(（]/.test(more[0]) ? rest.replace(/[)）]/, '') : rest).trim();
             right = right.slice(0, more.index);
         }
+        // "= girl", "= a boy" say what they are and not what they are called; "= a girl named Shoko" and "= female Shoko" say both.
+        const kind = new RegExp(String.raw`^(?:an?\s+|the\s+)?(${SAYS_F}|${SAYS_M}|[fm])(?:\s+version)?(?:\s+(?:named|called)\s+(.+))?$`, 'i').exec(right.trim());
+        const front = /^(girl|female|fem|boy|male|masc)[ !]\s*(?=\p{Lu})/u.exec(right.trim());
+        if (kind) { to = readSex(kind[1]); right = kind[2] ?? ''; }
+        else if (front) { to = readSex(front[1]); right = right.trim().slice(front[0].length); }
+        else if (/^(?:the\s+)?(?:gender[- ]?(?:swap(?:ped)?|bent|bend)|swap(?:ped)?|rule[- ]?63|opposite(?:\s+(?:sex|gender))?)$/i.test(right.trim())) right = '';
         const name = left.replace(/\s+/g, ' ').trim(), cut = looks.length > LOOKS_MAX;
         if (cut) looks = `${looks.slice(0, LOOKS_MAX).replace(/\s+\S*$/, '')} …`;
         let newName = right.replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -6070,8 +6787,39 @@ function parseSwaps(lines) {
 const NAME = String.raw`(\p{Lu}[\p{L}'’-]*(?:[ ]\p{Lu}[\p{L}'’-]*){0,2})`;
 const F_WORD = '[Gg]irl|GIRL|[Ww]oman|WOMAN|[Ff]emale|FEMALE|[Ss]he/[Hh]er|daughter|sister|wife|girlfriend|fianc[ée]e|lady|heroine|princess', M_WORD = '[Bb]oy|BOY|[Mm]an|MAN|[Mm]ale|MALE|[Hh]e/[Hh]im|son|brother|husband|boyfriend|fianc[ée]|gentleman|prince';
 const ENDS = String.raw`(?![’']s)(?=\s*(?:[.,;:!?)\]"”*]|$|\n|(?:and|who|in|with|of|from|at|here|version|instead|now|but|she|he|named|called|since|through|whose|like|just|rather|this|by|for|to|too|as well|again|after all)\b))`;
+/** "A female All Might fan", "the female Hawks agency intern" are somebody else as well. */
+const NOT_THEM = /^(?:['’]s)?[ -](?:(?:agency|office|family|hero|merch\w*)[ -])?(?:fan(?:girl|boy)?s?|intern|sidekick|agency|student|pupil|trainee|apprentice|stan|admirer|follower|worshipp?er|supporter|relative|cousin|descendant|heir|heiress|clone|copycat|cosplayer|impersonator|lookalike|wannabe|employee|assistant|member|child|kid|sibling|family)\b/i;
 /** "The only woman Hawks trusts" is somebody else. */
 const WHOM = '(?:[Oo]nly|[Ff]irst|[Ll]ast|[Oo]ther|[Aa]nother|[Ee]very|[Ee]ach|[Aa]ny|[Oo]ne|[Nn]o)';
+/** "Shoto (16, a quiet girl)": what stands in brackets behind a name. Read part by part, see `saidInBrackets`. */
+const BRACKETS = new RegExp(String.raw`(?<![\p{L}])${NAME}\s*[([]([^()[\]\n]{1,300})`, 'gu');
+const KIN = { f: 'daughter|sister|wife|girlfriend|fianc[ée]e', m: 'son|brother|husband|boyfriend|fianc[ée]' };
+/** A part of a bracket that says of whoever stands in front of it what they are: "female", "now a boy", "always was a girl", "my twin sister". */
+const HEADS = Object.fromEntries(['f', 'm'].map(s => {
+    const plain = s === 'f' ? 'girl|woman|female|lady|heroine' : 'boy|man|male|gentleman', pair = s === 'f' ? 'she/her(?:/hers)?' : 'he/him(?:/his)?';
+    const was = 'is|was|now|actually|always|here|still|also|born|really|secretly', is = String.raw`(?:(?:s?he(?:\s+(?:is|was)|['’]s)|${was})\s+){0,3}`, age = String.raw`(?:\d{1,3}(?:[- ]years?[- ]old)?[\s/]+)?`;
+    const kind = '(?:(?:twin|older|elder|eldest|oldest|younger|youngest|little|big|baby|only|adopted|adoptive|foster|half|step|new|ex|secret|future|former|late|dear|beloved|childhood)[ -]){0,2}';
+    const end = String.raw`(?=\s*(?:$|[/!?]|(?:here|now|instead|version|too|as well|from birth|by birth|since birth|(?:in|for) (?:this|my|our)\b)))`;
+    return [s, [
+        new RegExp(String.raw`^${is}${age}(?:(?:${plain}|${pair})${end}|${s === 'f' ? 'F' : 'M'}(?=\s*(?:$|/)))`, 'iu'),
+        // A word or two may stand between "a" and "girl", and something about her behind it, as long as it is not about him.
+        new RegExp(String.raw`^${is}${age}an?\s+(?:(?!(?:of|for|with|to|from|by|in|on|at|like|as|than|and|or|not)\b)[\p{L}-]+\s+){0,3}(?:${plain}|${KIN[s]})(?:${end}|(?=\s+(?:with|who|of|aged)\b(?!.*\b(?:${s === 'f' ? 'he|him|his' : 'she|her|hers'})\b)))`, 'iu'),
+        new RegExp(String.raw`^(?:(?:${was})\s+){0,2}(?:(?:my|your|our|his|her|their|the|\p{L}[\p{L}-]*(?:\s\p{Lu}[\p{L}-]*)?['’]s)\s+)?${kind}(?:step|half-)?(?:${KIN[s]})${end}`, 'u'),
+    ]];
+}));
+/**
+ * Whether what stands in brackets behind a name says that its owner is a girl ("f") or a boy ("m"). The word has to head a part of
+ * its own: "father, trained his daughter from the age of five", "saved the girl Eri" and "killed by Toya, her son" tell of others.
+ */
+function saidInBrackets(text, to) {
+    const parts = text.split(/\s*[,;.]\s*|\s+[–—-]\s+/).map(x => x.trim().replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase()));
+    return parts.some((part, i) => {
+        const hit = HEADS[to].findIndex(re => re.test(part));
+        if (hit < 0) return false;
+        // "… killed by Toya, her son", "… saved Eri, a girl": that is whoever was named last.
+        return !hit || !/\p{Ll}\S*\s(?:.*\s)?\p{Lu}\p{Ll}[\p{L}'’-]*$/u.test(` ${parts[i - 1] ?? ''}`);
+    });
+}
 /** Ways of saying in passing that somebody of canon is a girl or a boy in this story. The name is the first group. */
 const SAID = ['f', 'm'].map(s => {
     const adjective = s === 'f' ? '[Ff]emale|FEMALE|[Ff]em|FEM' : '[Mm]ale|MALE|[Mm]asc', person = s === 'f' ? '[Gg]irl|woman|lady' : '[Bb]oy|man';
@@ -6080,7 +6828,7 @@ const SAID = ['f', 'm'].map(s => {
         new RegExp(String.raw`(?<![\p{L}])(?<!${WHOM}[ ])(?:${adjective})(?:!|[ ]|-)(?:version of |!)?${NAME}`, 'gu'),
         // "A girl Izuku", and not "the girl Izuku likes" or "a girl Izuku met".
         new RegExp(String.raw`(?<![\p{L}])(?<!(?:${WHOM}|[Tt]he|[Tt]hat|[Tt]his)[ ])(?:${person})(?:!|[ ]|-)(?:version of |!)?${NAME}(?![\p{L}])${ENDS}`, 'gu'),
-        new RegExp(String.raw`(?<![\p{L}])${NAME}\s*[([](?:[^)\]]{0,40}[\s,;])?(?:${noun}|${s === 'f' ? 'F' : 'M'})\b`, 'gu'),
+        BRACKETS,
         new RegExp(String.raw`(?<![\p{L}])${NAME}(?:,[^.,\n]{0,50},|\s*\([^)]{0,60}\))?\s+(?:is|was|being|are)\s+(?:(?:actually|now|always|born|also|really|secretly|here|instead|in this story|in this world|in this AU)\s+)*(?:(?:an?|the|my|his|her|their|our|your)\s+)?(?:(?!not\b|never\b|no\b|like\b|as\b|than\b|with\b|to\b|for\b|and\b|or\b|the\b|a\b|dressed\b|disguised\b|afraid\b|looking\b|dating\b|saving\b|about\b)[\p{L}-]+\s+){0,2}(?:${noun})${ENDS}`, 'gu'),
     ] };
 });
@@ -6125,7 +6873,7 @@ function swapsSaid(index, text, called = '') {
         const nicknamed = /(\p{Lu}[\p{L}'’-]*)\s+["“”'‘’([][^"“”()[\]\n]{1,30}["“”'’)\]]\s*$/u.exec(front)?.[1];
         return !nicknamed || personOf(index, `${nicknamed} ${w[i]}`)?.id === person.id;
     };
-    const take = (m, to, self = false) => {
+    const take = (m, to, self = false, whole = false) => {
         const front = source.slice(0, m.index), after = source.slice(m.index + m[0].length);
         const before = front.slice(-80).split(/[.!?\n]/).at(-1).replace(called || /^(?!)/, 'I');
         if (NOT_MEANT.test(before)) return;
@@ -6137,6 +6885,8 @@ function swapsSaid(index, text, called = '') {
             if (len === 1 && (name.length < 3 || /^(?:Star|Twice|Stain|Mic|Spinner|Destro|Class|Pro|Hero|Mount|Mt|The|She|Her|Quirk|Sensei|Eraser|Present|Lock|Rock|Crust|Edge|Ending|End|Slide|Slice|Mustard|Curious|Trumpet|Skeptic|Gentle)$/.test(name))) continue;
             const person = personOf(index, name);
             if (!person?.sex || (len === 1 && !isThem(person, w, i, source.slice(0, m.index + m[0].indexOf(m[1]))))) continue;
+            // "She is a female Todoroki": one of the family. "Fem Bakugo" is him all the same, that is how fans write it.
+            if (whole && len === 1 && fullNames(person).some(n => norm(wordsOf(n)[1]) === norm(name)) && !fullNames(person).some(n => norm(wordsOf(n)[0]) === norm(name))) continue;
             const way = to || OTHER[person.sex];
             if (way === person.sex || out.some(x => personOf(index, x.name)?.id === person.id)) return;
             // Theirs for sure with a subject ("She is a female …") or as the very first words; further down it may be one of a list.
@@ -6147,21 +6897,70 @@ function swapsSaid(index, text, called = '') {
         }
     };
     // "A female Shoto Todoroki" may be the one who is described; "Shoto Todoroki is a girl" is about somebody else.
-    for (const { to, list } of SAID) list.forEach((re, i) => { for (const m of source.matchAll(re)) take(m, to, i < 2); });
+    for (const { to, list } of SAID) list.forEach((re, i) => { for (const m of source.matchAll(re)) if ((re !== BRACKETS || saidInBrackets(m[2], to)) && (i || !NOT_THEM.test(source.slice(m.index + m[0].length)))) take(m, to, i < 2, !i && /male[ -]/i.test(m[0])); });
     SWAPPED.forEach((re, i) => { for (const m of source.matchAll(re)) take(m, '', i === 0); });
     return out;
 }
 
-/** Which sex the player's own words give the canon person they play: "Gender: Female", "she/her", or how they write of them. */
-function sexPlayed(text) {
-    const s = String(text ?? '');
-    const given = /\b(?:gender|sex)\b\s*(?:[:=|-]|is)?\s*[*_"“[(]*\s*(female|woman|girl|f|male|man|boy|m)\b/i.exec(s) ?? /\bpronouns?\b\s*(?:[:=|-]|are)?\s*[*_"“[(]*\s*(she|he)\b/i.exec(s) ?? /\b(she|he)\s*\/\s*(?:her|him)\b/i.exec(s);
-    if (given) return /^(?:female|woman|girl|f|she)$/i.test(given[1]) ? 'f' : 'm';
-    const f = (s.match(/\b(?:she|her|hers|herself)\b/gi) ?? []).length, m = (s.match(/\b(?:he|him|his|himself)\b/gi) ?? []).length;
-    const opening = /\b(?:is|as|a|an)\s+(?:[\w-]+,?\s+){0,4}?(girl|woman|boy|man)\b/i.exec(s.slice(0, 400));
-    if (opening) { const to = /girl|woman/i.test(opening[1]) ? 'f' : 'm'; if (to === 'f' ? f >= m : m >= f) return to; }
-    if (f >= 4 && f >= 4 * m) return 'f';
-    if (m >= 4 && m >= 4 * f) return 'm';
+/** What may stand between a field and what it says: "**Gender** | Female", `"gender": "female"`, "Gender("Female")", "<sex>F</sex>". */
+const FIELD_GAP = String.raw`[\s*_|:=~→>–—\-"“”'’${'`'}([{<]{0,16}(?:(?:is|are)\s+)?[*_"“([]{0,3}`;
+const GENDER_LINE = new RegExp(String.raw`(?<!\p{L})(?:gender(?:\s+identity)?|sex)(?!\p{L})${FIELD_GAP}(?:(?:an?|cis(?:gender)?|trans(?:gender)?|biological(?:ly)?|adult|young|now|born)[\s-]+){0,2}(female|woman|girl|f|male|man|boy|m)\b(?!['’])`, 'giu');
+const PRONOUN_LINE = new RegExp(String.raw`(?<!\p{L})pronouns?(?!\p{L})${FIELD_GAP}(she|he)\b`, 'giu');
+/** The number in "I. Basic Information", "Part I" and "Type I", which is no "I" of anybody. */
+const NUMERAL_I = /^[\s#*_>|(-]*I(?=\s*[.):|–—-])|(?<=\b(?:part|volume|vol\.?|phase|stage|type|chapter|book|act|section|form|level|rank|class|mark|war)\s)I\b/gimu;
+
+/** Words after which a girl or a boy is somebody else: "in love with a girl", "raised by a woman". */
+const OF_OTHERS = 'with|to|for|by|of|from|about|after|than|like|not|never|no|and|or|but|dating|loves?|loving|likes?|liking|saw|sees?|met|meets?|saved?|saving|saves|raised|raises|raising|adopted|adopts|protects?|protecting|hates?|marr(?:y|ied)|dressed|disguised|my|your';
+const SELF_IS = more => String.raw`\s+(?:(?!(?:${OF_OTHERS})\b)[\w'’-]+,?\s+){0,6}?(girl|woman|boy|man|female|male${more})\b(?!['’]s)`;
+/** "You are Katsuki, a girl of sixteen", "I'm the only boy", and in other texts "is a woman", "as a girl", "A girl with a scar". */
+const SELF_SAID = new RegExp(String.raw`(?<![\p{L}])(?:you\s+(?:are|were)|you['’]re|i\s+am|i['’]m|i\s+was)${SELF_IS('|daughter|sister|son|brother')}`, 'iu');
+const THEY_SAID = new RegExp(String.raw`(?<![\p{L}])(?<!(?<![\p{L}])(?:${OF_OTHERS})\s)(?:is|was|as|an?)${SELF_IS('')}`, 'giu');
+/** What stands in front of "daughter" when it is said of the one described: "is the youngest", "is Endeavor's", ". Second". */
+const DESCRIBES = /(?:(?:^|[.,:;–—(])\s*(?:(?:the|an?)\s+)?|(?<![\p{L}])(?:is|was|as)\s+(?:(?:the|an?|his|her|their|\p{Lu}[\p{L}-]*(?:\s\p{Lu}[\p{L}-]*)?['’]s)\s+)?)(?:(?:only|first|second|third|fourth|youngest|younger|eldest|elder|oldest|older|last|twin|little|big|adopted|teenage|young|\d{1,2}(?:-year-old)?)\s+){0,3}$/u;
+/** Somebody the books do not know: "in love with Mai Aoki", "her sister Hana". */
+const NEW_PERSON = new RegExp(String.raw`(?<![\p{L}])(?:${'in love with|crush on|engaged to|married to|friends? with|dating|loves?|likes?|adores?|misses|raises|adopted|protects?|named|called|girlfriend|boyfriend|wife|husband|sister|brother|daughter|son|mother|father|friend|rival|partner'.replace(/(^|\|)(\w)/g, (all, x, c) => `${x}[${c}${c.toUpperCase()}]`)}):?\s+(\p{Lu}\p{Ll}[\p{L}'’-]*)`, 'gu');
+
+/**
+ * Which sex the player's own words give the canon person they play: "Gender: Female", "she/her", or how they write of them.
+ * A "she" counts only where it can be that person: not in a text that speaks to "you" or as "I", and not after somebody else
+ * who may be meant by it ("You are in love with Mai. She sits two rows behind you").
+ * @param {string} text
+ * @param {Map|null} [table] See peopleTable
+ * @param {{id: string}|null} [me] The person played
+ * @param {string} [called] The persona's name
+ */
+function sexPlayed(text, table = null, me = null, called = '') {
+    const s = String(text ?? '').replace(/\{\{user\}\}/gi, called || 'User');
+    const mine = new Set(wordsOf(called).map(norm)), isMe = f => (f.id ? f.id === me?.id : !!me && !!f.ids?.has(me.id));
+    // In brackets behind a name it is said of that one: "Mai Aoki (she/her)".
+    const others = at => { const who = /(\p{Lu}[\p{L}'’-]*)\s*[([][^)\]\n]*$/u.exec(s.slice(0, at))?.[1]; return !!who && !mine.has(norm(who)) && !(table && isMe(whoIs(table, who) ?? {})) && !/^(?:User|Gender|Sex|Pronouns?)$/i.test(who); };
+    const first = re => [...s.matchAll(re)].find(m => !others(m.index));
+    const given = first(GENDER_LINE) ?? first(PRONOUN_LINE) ?? first(/\b(she|he)\s*\/\s*(?:her|him)\b/gi);
+    const sexOf = word => (/^(?:female|woman|girl|f|she|her|hers|herself|daughter|sister)$/i.test(word) ? 'f' : 'm');
+    if (given) return sexOf(given[1]);
+    // What somebody says in it is in nobody's voice but theirs.
+    const plain = s.replace(/["“][^"“”\n]*["”]/g, x => ' '.repeat(x.length)).replace(/\bMy Hero\b/g, 'The Hero');
+    // A long description of somebody may have a stray "you" further down, and its chapters are numbered I, II, III.
+    const voice = [...plain.replace(NUMERAL_I, x => ' '.repeat(x.length)).matchAll(/(?<![\p{L}])(?:you|your|yours|yourself|i|my|me|myself|mine)(?![\p{L}])/giu)];
+    if (voice.length && (voice[0].index < 200 || voice.length * 6 > (plain.match(/\b(?:she|her|hers|herself|he|him|his|himself)\b/gi) ?? []).length)) { const m = SELF_SAID.exec(plain.slice(0, 600)); return m ? sexOf(m[1]) : ''; }
+    const count = { f: 0, m: 0 };
+    let noun = '';
+    // A new paragraph, or a line with a heading of its own ("Looks: …"), is about the one the text describes again.
+    for (const part of plain.split(/\n\s*\n|\n(?=\W*[\p{L} ]{2,24}:)/u)) {
+        const seen = table ? readLine(part.replace(/\n/g, ' '), table, 'm').found.filter(f => f.name && !isMe(f) && !mine.has(norm(part.slice(f.at, f.end)))) : [];
+        const theirs = [...seen, ...[...part.matchAll(NEW_PERSON)].filter(m => !mine.has(norm(m[1])) && !(table && whoIs(table, m[1]))).map(m => ({ at: m.index, sex: '' }))];
+        // "Your mother", "a girl from 1-B": but not "is the youngest daughter of", "a girl with a scar".
+        const says = [...part.matchAll(THEY_SAID)].map(m => ({ at: m.index + m[0].length - m[1].length, from: m.index, word: m[1] }));
+        for (const [re, sex] of [[NOUNS_F, 'f'], [NOUNS_M, 'm']]) for (const m of part.matchAll(re)) if (!says.some(x => x.at === m.index) && !DESCRIBES.test(`${m.index > 80 ? 'x ' : ''}${part.slice(Math.max(0, m.index - 80), m.index)}`)) theirs.push({ at: m.index, sex });
+        const names = [...(table ? readLine(part.replace(/\n/g, ' '), table, 'm').found.filter(f => f.name && isMe(f)).map(f => f.at) : []), ...[...part.matchAll(/\p{Lu}[\p{L}'’-]*/gu)].filter(m => mine.has(norm(m[0].replace(/['’]s$/, '')))).map(m => m.index)];
+        const free = (at, sex) => { const from = Math.max(-1, ...names.filter(x => x <= at)); return !theirs.some(x => x.at < at && x.at > from && x.sex !== OTHER[sex]); };
+        for (const m of part.matchAll(/\b(?:she|her|hers|herself|he|him|his|himself)\b/gi)) if (free(m.index, sexOf(m[0]))) count[sexOf(m[0])]++;
+        for (const x of says) if (!noun && free(x.from, sexOf(x.word)) && !NOT_MEANT.test(part.slice(Math.max(0, x.from - 80), x.at))) noun = sexOf(x.word);
+    }
+    const { f, m } = count;
+    if (noun && (noun === 'f' ? f >= m : m >= f)) return noun;
+    if (f >= 2 && f >= 4 * m) return 'f';
+    if (m >= 2 && m >= 4 * f) return 'm';
     return '';
 }
 
@@ -6185,7 +6984,8 @@ function swapsNow(index, x) {
     const add = (s, from) => {
         const person = personOf(index, s.name);
         if (!person || out.some(o => o.id === person.id)) return;
-        if (from !== 'you' && off.has(person.id)) return;
+        // (A line written for every chat can be taken back in one story; one written here is meant.)
+        if ((from !== 'you' || x.shared) && off.has(person.id)) return;
         const to = s.to || OTHER[person.sex] || 'f';
         const rename = renames(index, person, s.name, s.newName);
         if (to === person.sex && !rename.length && !s.looks) return;
@@ -6199,8 +6999,8 @@ function swapsNow(index, x) {
     // The player's own version of somebody: their persona says it, in so many words or by the way it is written.
     const me = x.played?.name ? personOf(index, x.played.name) : null;
     if (me?.sex) {
-        const own = String(x.persona?.text ?? '');
-        const sex = swapsSaid(index, own).find(s => personOf(index, s.name)?.id === me.id)?.to || sexPlayed(own.length >= 40 ? own : `${own}\n${x.setup ?? ''}`) || sexPlayed((x.notes ?? []).filter(n => personOf(index, n.name)?.id === me.id).map(n => n.text).join('\n'));
+        const own = String(x.persona?.text ?? ''), table = peopleTable(index), how = text => sexPlayed(text, table, me, String(x.persona?.name ?? ''));
+        const sex = swapsSaid(index, own).find(s => personOf(index, s.name)?.id === me.id)?.to || how(own.length >= 40 ? own : `${own}\n\n${x.setup ?? ''}`) || how((x.notes ?? []).filter(n => personOf(index, n.name)?.id === me.id).map(n => n.text).join('\n\n'));
         if (sex && sex !== me.sex) {
             // "Shoko Todoroki" played as Shoto Todoroki, or "born Toyoko instead of Toya".
             const called = String(x.persona?.name ?? '').trim();
@@ -6277,6 +7077,72 @@ function keepsTitle(s, word, after) {
     return !!born && !wordsOf(born).some(w => norm(w) === norm(next));
 }
 
+/**
+ * Whether a word belongs to a name made of several: "Mt. Lady", "Recovery Girl", "Sad Man's Parade", "His Purple Highness".
+ * That is what the story, the Cast line and the books know it by, so it stays, theirs as well.
+ */
+function inName(line, at, word) {
+    if (!/^\p{Lu}\p{Ll}/u.test(word) || /^(?:sir|mr\.?|ms\.?|mrs\.?|miss)$/i.test(word)) return false;
+    const front = line.slice(Math.max(0, at - 30), at), after = line.slice(at + word.length);
+    if (/^his$/i.test(word)) return /^ Purple Highness/.test(after);
+    if (PRONOUN.test(word)) return false;
+    return /(?:Mt\.|Mount|\p{Lu}\p{Ll}[\p{L}'’-]*)[ -]$/u.test(front) || /^(?:['’]s)?[ -]\p{Lu}\p{Ll}/u.test(after);
+}
+
+/**
+ * Whether a page of the story or the world has nobody else on it who could be meant by a "he" of theirs: then it is read like their
+ * own. Somebody without a known sex counts, and so does a name the books do not know ("Teruo's slick skin").
+ */
+function aloneOn(text, s, table) {
+    let named = false;
+    for (const line of text.split('\n')) {
+        const { found } = readLine(line, table, s.sex);
+        for (const f of found) {
+            if (f.name && f.id === s.id) named = true;
+            else if (f.sex !== OTHER[s.sex]) return false;
+        }
+        for (const m of line.matchAll(/(?<![\p{L}])\p{Lu}\p{Ll}+(?=['’]s(?![\p{L}]))/gu)) if (!whoIs(table, m[0]) && !NO_NAME.test(m[0]) && !/^(?:It|He|She|There|What|Who|How|Let|Today|Tomorrow|School|Everyone|Somebody|Nobody|Someone|One)$/.test(m[0]) && !found.some(f => m.index >= f.at && m.index < f.end)) return false;
+    }
+    return named;
+}
+
+/** The notes to the bot whose lines are put together out of the book's (see formatMenu in core.js, formatFronts and formatHelp in fronts.js). */
+const NOTE = /^\[(?:Canon scene menu|Elsewhere right now|Who else can come)/;
+/** What stands in front of a line of the book there: "Next: 06.05 ", "In MHA-06: 01.01 ", "- Shoto Todoroki: ". */
+const LEAD = /^(?:- [^:\n]{2,200}: |[A-Z][^:\n]{2,60}: \d\d\.\d\d |Seen or heard from a distance: )/;
+/**
+ * Where such a line holds a line of the book, so that each can be looked up by itself: behind the lead, the front's own name,
+ * a title without the chapter's behind it, the chapter's title, and every title in a list of scenes or stages.
+ * @returns {[number, number][]} From where to where, in order
+ */
+function bookParts(line) {
+    const out = [], lead = LEAD.exec(line)?.[0], put = (from, to) => { if (to > from) out.push([from, to]); };
+    if (line.includes(' · ')) {
+        for (const m of line.matchAll(/(?<=(?:: |, then | · )(?:\d\d\.\d\d|\d{1,2}) )(?! )(?:(?! · ).)+?(?= · |\. They have happened|$)/g)) put(m.index, m.index + m[0].length);
+        return out;
+    }
+    if (lead?.startsWith('- ')) put(2, lead.length - 2);
+    const chapter = /(?: \((?:chapter \d+|side story): |\bchapter \d+ \()(.+?)\)(?=$|[ .])/.exec(line);
+    if (lead) put(lead.length, chapter && chapter.index > lead.length ? chapter.index : line.length);
+    if (chapter) { const at = chapter.index + chapter[0].indexOf(chapter[1]); put(at, at + chapter[1].length); }
+    return out;
+}
+/** What a table has for the parts of a line of a note: the line with those that were written anew, and which words of the others mean them. */
+function knownParts(line, lines) {
+    const done = [];
+    let out = '', from = 0;
+    for (const [a, b] of bookParts(line)) {
+        const known = lines[lineKey(line.slice(a, b))];
+        if (known === undefined) continue;
+        out += line.slice(from, a);
+        const at = out.length;
+        out += known[0] === '=' ? known.slice(1) : line.slice(a, b);
+        done.push({ from: at, to: out.length, which: known[0] === '=' ? '' : known });
+        from = b;
+    }
+    return { line: out + line.slice(from), done };
+}
+
 /** Whose page an entry is: the ids of the people its title or its rule names as its own. */
 function pageOwners(table, names) {
     return new Set((names ?? []).map(n => table.get(norm(n))).filter(x => x && !x.many).map(x => x.id));
@@ -6295,10 +7161,12 @@ function pageOwners(table, names) {
 function recastText(text, swaps, table, page = {}, stored = {}) {
     if (!text || !swaps?.length) return text;
     // A page that is not theirs and does not name them has nothing to change: that is most of them.
-    const here = String(text);
-    const about = swaps.map(s => ({ s, own: !!page.owners?.has(s.id), me: { sex: s.sex, ids: new Set([s.id]) } }))
-        .filter(x => x.own || namesOf(x.s).test(here));
+    const here = String(text), note = NOTE.test(here);
+    const about = swaps.map(s => ({ s, own: !!page.owners?.has(s.id), me: { sex: s.sex, ids: new Set([s.id]), grown: s.names.some(n => GROWN.has(norm(n))) } }))
+        .filter(x => x.own || namesOf(x.s).test(here) || (note && stored[`${x.s.id}|${x.s.to}`]));
     if (!about.length) return text;
+    // Where nobody else can be meant, a page that is not theirs is read like one that is.
+    if (!note && page.kind && page.kind !== 'characters') for (const x of about) if (!x.own && x.s.sex && x.s.to !== x.s.sex && aloneOn(here, x.s, table)) x.own = true;
     const said = new Set();
     return here.split('\n').map(raw => {
         let line = raw.replace(/\r$/, '');
@@ -6309,27 +7177,36 @@ function recastText(text, swaps, table, page = {}, stored = {}) {
             if (x.s.to === x.s.sex || !x.s.sex) continue;
             const lines = stored[`${x.s.id}|${x.s.to}`];
             const known = lines?.[lineKey(line)];
-            if (known?.[0] === '=') line = known.slice(1);
-            else jobs.push([x, known]);
+            if (known?.[0] === '=') { line = known.slice(1); continue; }
+            const parts = note && lines && known === undefined ? knownParts(line, lines) : null;
+            if (parts) line = parts.line;
+            jobs.push([x, known, parts?.done ?? []]);
         }
         const changes = [];
-        for (const [{ s, own, me }, known] of jobs) {
+        for (const [{ s, own, me }, known, done] of jobs) {
             const re = s.sex === 'm' ? RE_M : RE_F;
             if (known !== undefined) {
                 const which = known === '*' ? null : new Set(known.split(',').filter(Boolean).map(Number));
                 [...line.matchAll(re)].forEach((m, i) => { if (!which || which.has(i)) changes.push({ at: m.index, word: m[0], to: s.to, sure: 99 }); });
                 continue;
             }
-            const at = { own, kind: page.kind ?? 'characters', ownerRival: !own && page.ownerSex === s.sex, carried: page.kind !== 'characters' && said.has(s.id) };
-            for (const t of whoIsMeant(line, me, table, at)) if (t.me && t.sure >= (own ? SURE_OWN : SURE_OTHER) && !keepsTitle(s, t.word, line.slice(t.at + t.word.length))) changes.push({ at: t.at, word: t.word, to: s.to, sure: t.sure });
+            for (const d of done) {
+                const which = d.which === '*' ? null : new Set(d.which.split(',').filter(Boolean).map(Number));
+                [...line.slice(d.from, d.to).matchAll(re)].forEach((m, i) => { if (!which || which.has(i)) changes.push({ at: d.from + m.index, word: m[0], to: s.to, sure: 99, end: d.to }); });
+            }
+            // In a list of scenes a "he" is not somebody named in another title.
+            if (note && line.includes(' · ')) for (const [from, to] of bookParts(line)) if (!done.some(d => d.from === from) && !namesOf(s).test(line.slice(from, to))) done.push({ from, to, which: '' });
+            // (The lines of a note have nothing to do with each other: a "he" is nobody who was named in the one above.)
+            const at = { own, kind: page.kind ?? 'characters', ownerRival: !own && page.ownerSex === s.sex, carried: !note && page.kind !== 'characters' && said.has(s.id) };
+            for (const t of whoIsMeant(line, me, table, at)) if (t.me && !done.some(d => t.at >= d.from && t.at < d.to) && t.sure >= (own ? SURE_OWN : SURE_OTHER) && !inName(line, t.at, t.word) && !keepsTitle(s, t.word, line.slice(t.at + t.word.length))) changes.push({ at: t.at, word: t.word, to: s.to, sure: t.sure });
             if (page.kind !== 'characters' && namesOf(s).test(line)) said.add(s.id);
         }
         changes.sort((a, b) => a.at - b.at || b.sure - a.sure);
         let out = '', from = 0;
         for (const c of changes) {
             if (c.at < from) continue;
-            const after = line.slice(c.at + c.word.length);
-            out += line.slice(from, c.at) + swapWord(c.word, after, c.to);
+            const after = line.slice(c.at + c.word.length, c.end);
+            out += line.slice(from, c.at) + swapWord(c.word, after, c.to, line.slice(0, c.at));
             from = c.at + c.word.length;
         }
         out += line.slice(from);
@@ -6366,17 +7243,31 @@ function canonNames(swaps, table) {
 
 // ---- the note to the bot --------------------------------------------------------------------------------------------
 
-/** People for whom the books' pages were gone through line by line, with what the note says of their looks. */
+/**
+ * What a period means for somebody of Class 1-A: a grown-up, a small child, a pupil at U.A. in uniform, one who lives in the dormitory.
+ * The dormitories open in MHA-10; the first film lies before them. Without a period only what holds from the first school day on is said.
+ */
+function stageOf(era) {
+    const n = Number(/^MHA-(\d+)$/.exec(era ?? '')?.[1] ?? NaN), film = /^MHA-FILM-0*(\d+)$/.exec(era ?? '')?.[1];
+    return { grown: n === 24, child: /^MHA-VIG-FB-/.test(era ?? ''), school: !era || !!film || (n >= 2 && n < 24), dorm: film ? film !== '1' : n >= 10 && n < 24 };
+}
+const SHOTO_KIN = 'the youngest child of Enji and Rei Todoroki and the younger sister of Toya, Fuyumi and Natsuo';
+/** People for whom the books' pages were gone through line by line, with what the note says of their looks at each time of their life. */
 const SHEETS = {
     'shoto todoroki|f': {
-        is: grown => (grown ? 'a woman' : 'a girl'),
-        text: grown => (grown ? 'She is the youngest child of Enji and Rei Todoroki and the younger sister of Toya, Fuyumi and Natsuo. Hair long and straight, white on her right and crimson on her left; right eye dark grey, left eye turquoise in a large burn scar.' : 'She is the youngest child of Enji and Rei Todoroki and the younger sister of Toya, Fuyumi and Natsuo. Hair long and straight to the middle of her back, split down the middle, white on her right and crimson on her left; right eye dark grey, left eye turquoise in a large burn scar; tall for a girl. At U.A. she wears the girls\' uniform and lives on the girls\' side of Heights Alliance, on the fifth floor with Momo Yaoyorozu and Tsuyu Asui, so Class 1-A has thirteen boys and seven girls.'),
-        short: grown => `Youngest child of Enji and Rei Todoroki, younger sister of Toya, Fuyumi and Natsuo.${grown ? '' : ' At U.A. she wears the girls\' uniform and lives on the girls\' side of Heights Alliance.'}`,
+        is: at => (at.grown ? 'a woman' : 'a girl'),
+        text: at => {
+            if (at.child) return `She is ${SHOTO_KIN}, in these years a small child or not born yet. Hair white on her right and crimson on her left; right eye dark grey, left eye turquoise. The large burn scar round the left eye is there only once this story has come to the day she gets it, at the age of five.`;
+            const hair = at.grown ? 'Hair long and straight,' : 'Hair long and straight to the middle of her back, split down the middle,';
+            const school = !at.school ? '' : ` At U.A. she wears the girls' uniform${at.dorm ? ' and lives on the girls\' side of Heights Alliance, on the fifth floor with Momo Yaoyorozu and Tsuyu Asui' : ''}${at.dorm ? ', so' : '.'} Class 1-A has thirteen boys and seven girls.`;
+            return `She is ${SHOTO_KIN}. ${hair} white on her right and crimson on her left; right eye dark grey, left eye turquoise in a large burn scar${at.school ? '; tall for a girl' : ''}.${school}`;
+        },
+        short: at => `Youngest child of Enji and Rei Todoroki, younger sister of Toya, Fuyumi and Natsuo.${at.school ? ` At U.A. she wears the girls' uniform${at.dorm ? ' and lives on the girls\' side of Heights Alliance' : ''}.` : ''}`,
         // Feature by feature, with the words that show that the player's own description has it already.
-        looks: [
-            [/\b(?:hair\w*|haired|bald|braid\w*|ponytail|pigtails?|twintails?|bob|bun)\b/i, 'hair long and straight, split down the middle, white on her right and crimson on her left'],
+        looks: at => [
+            [/\b(?:hair\w*|haired|bald|braid\w*|ponytail|pigtails?|twintails?|bob|bun)\b/i, `hair ${at.child ? '' : 'long and straight, split down the middle, '}white on her right and crimson on her left`],
             [/\b(?:eye[sd]?|eyed|heterochrom\w*)\b/i, 'right eye dark grey, left eye turquoise'],
-            [/\b(?:scar\w*|burn(?:s|t|ed)?)\b/i, 'a large burn scar round her left eye'],
+            [/\b(?:scar\w*|burn(?:s|t|ed)?)\b/i, `a large burn scar round her left eye${at.child ? ', only once this story has come to the day she gets it, at the age of five' : ''}`],
         ],
     },
 };
@@ -6385,11 +7276,11 @@ const SHEETS = {
  * The note that tells the bot who is of the other sex or goes by another name here.
  * @param {ReturnType<typeof swapsNow>} swaps
  * @param {(swap: object) => boolean} [isHere] Whether they are in the scene or spoken of: only then the note goes into detail
- * @param {string|null} [era]
+ * @param {string|null} [era] The period the story stands in: what somebody wears and where they live goes by it
  */
 function formatSwaps(swaps, isHere = () => true, era = null) {
     if (!swaps?.length) return '';
-    const grown = era === 'MHA-24';
+    const at = stageOf(era);
     const lines = [];
     const ways = new Set();
     for (const s of swaps) {
@@ -6398,14 +7289,14 @@ function formatSwaps(swaps, isHere = () => true, era = null) {
         const [she, her] = s.to === 'f' ? ['she', 'her'] : ['he', 'his'];
         const sheet = turned ? SHEETS[`${s.id}|${s.to}`] : null;
         const parts = [];
-        if (turned) { ways.add(s.to); parts.push(`${name} is ${sheet?.is(grown) ?? (s.to === 'f' ? 'female' : 'male')} (${she}/${s.to === 'f' ? 'her' : 'him'}) and always has been.`); }
+        if (turned) { ways.add(s.to); parts.push(`${name} is ${sheet?.is(at) ?? (s.to === 'f' ? 'female' : 'male')} (${she}/${s.to === 'f' ? 'her' : 'him'}) and always has been.`); }
         if (s.rename.length) parts.push(`${cap(turned ? she : 'they')} ${turned ? 'goes' : 'go'} by ${s.rename.map(([from, to]) => `${to} where canon has ${from}`).join(', ')}.`);
         if (isHere(s)) {
             if (s.looks) parts.push(`As the player describes ${turned ? (s.to === 'f' ? 'her' : 'him') : 'them'}: ${s.looks.replace(/[.\s]+$/, '').replace(/([^!?…])$/, '$1.')}`);
             else if (s.player) parts.push(`${turned ? cap(her) : 'Their'} looks are as the player's persona has them.`);
-            if (sheet) parts.push(!s.looks && !s.player ? sheet.text(grown) : sheet.short(grown));
+            if (sheet) parts.push(!s.looks && !s.player ? sheet.text(at) : sheet.short(at));
             // What the description says nothing of stays canon's.
-            const open = sheet && s.looks && !s.player ? sheet.looks.filter(([has]) => !has.test(s.looks)).map(([, is]) => is) : [];
+            const open = sheet && s.looks && !s.player ? sheet.looks(at).filter(([has]) => !has.test(s.looks)).map(([, is]) => is) : [];
             if (open.length) parts.push(`The rest of her looks: ${open.join('; ')}.`);
             if (!sheet && turned && s.looks && !s.player) parts.push(`Whatever that leaves out of ${her} looks and ways is as canon has it, on ${s.to === 'f' ? 'a girl or a woman' : 'a boy or a man'} of the same age.`);
             if (!sheet && turned && !s.looks && !s.player) parts.push(`${cap(her)} face, colouring, marks and everything ${her} Quirk does to ${s.to === 'f' ? 'her' : 'his'} body are the ones canon gives, on ${s.to === 'f' ? 'a girl or a woman' : 'a boy or a man'} of the same age; uniform, clothes and costume are of the same design in the ${s.to === 'f' ? 'girls\' or women\'s' : 'boys\' or men\'s'} cut.`);
@@ -7054,8 +7945,20 @@ const RE_HERO = /\bU\.? ?A\.?(?=\s|$|[,;)·])|\bhero(?:es|ine)?\b|\bagency\b|\bp
 const RE_GROUP = new RegExp(VILLAIN_GROUPS, 'i');
 const RE_VIGILANTE = /(?<!\b(?:anti|vs\.?|versus|against|hunting|former|ex)[- ])\bvigilant(?:e|ism)\b|\bNaruhata Vigilantes\b/i;
 const RE_UNDERCOVER = /\bunder ?cover\b|\binfiltrat|\bdouble agent\b|\bmole for (?:the )?(?:heroes|Commission|police)\b/i;
-// "(former U.A. student · Class 1-A)", "formerly League of Villains; ...": what somebody has left does not count.
-const RE_LEFT = /\((?:[^()]*?\b)?(?:former(?:ly)?|ex-)[^()]*\)|\b(?:former(?:ly)?|ex-)\s*[^();,·|]*/gi;
+// "(former U.A. student · Class 1-A)", "formerly League of Villains; ...", "Reformed villain": what somebody has left does not count.
+const RE_LEFT = /\((?:[^()]*?\b)?(?:former(?:ly)?|ex-|reformed|redeemed|defected from)[^()]*\)|\b(?:former(?:ly)?|ex-|reformed|redeemed|one-?time|defected from|deserted|ran away from|villain(?:ess)?[- ]turned\b)\s*[^();,·|]*/gi;
+/**
+ * Villains who are only named: the side in an exercise ("Class 1-A (Villain Team)"), a task force, whoever holds somebody
+ * captive or is being looked for. It says nothing of the side the player is on.
+ */
+const RE_ONLY_NAMED = new RegExp([
+    `(?:\\bvillains?|\\b(?:${VILLAIN_GROUPS}))['’]?s?\\s+(?:teams?|side|roles?|task ?force|units?|attacks?|incidents?|rehabilitation|containment|response|investigations?|cases?|experts?|analysts?|research\\w*|studies|crimes?)\\b[^()·|;,]*`,
+    '\\bteam\\s+[A-K]\\s*[(:–—-]\\s*villains?\\b', '\\b(?:role-?)?play(?:s|ing)?\\s+(?:the\\s+|an?\\s+)?villains?\\b[^()·|;,]*',
+    '\\b(?:captives?|hostages?|prisoners?|victims?|targets?|survivors?)\\s+(?:of|by|from)\\s+[^()·|;,]*', '\\b(?:kidnapped|abducted|captured|taken|held|hunted|wanted|saved|rescued|attacked|threatened)\\s+(?:\\w+\\s+)?by\\s+[^()·|;,]*',
+    '\\b(?:investigat|hunt|track|fight|pursu|monitor|combat)(?:e|es|ing|ting|s)?\\s+[^()·|;,]*',
+].join('|'), 'gi');
+/** "Civilian · sister of a villain": with a side of their own beside it, the family says nothing either. */
+const RE_FAMILY = /\b(?:son|daughter|child|brother|sister|twin|father|mother|husband|wife|cousin|nephew|niece|grand\w+)\s+(?:of|to)\s+[^()·|;,]*/gi;
 
 /** The people of canon who stand on the villains' side, for a player who plays one of them and has no Affiliation line yet. */
 const VILLAINS = new RegExp(`^(?:${[
@@ -7076,13 +7979,14 @@ const RE_NOT_VILLAIN = /\b(?:not|never|no longer|isn'?t|wasn'?t|pretend(?:s|ing)
  * @returns {{side: 'hero'|'villain'|'vigilante', by: 'affiliation'|'player'|'persona'|'nothing'}}
  */
 function sideOf({ affiliation = '', player = null, persona = '' } = {}) {
-    const line = String(affiliation ?? '').replace(RE_LEFT, ' ');
-    if (RE_UNDERCOVER.test(line)) return { side: 'hero', by: 'affiliation' };
+    const whole = String(affiliation ?? '').replace(RE_LEFT, ' ');
+    if (RE_UNDERCOVER.test(whole)) return { side: 'hero', by: 'affiliation' };
+    const mine = whole.replace(RE_ONLY_NAMED, ' '), alone = mine.replace(RE_FAMILY, ' '), line = RE_HERO.test(alone) ? alone : mine;
     // "Vigilante, hunts villains": the word alone does not make a villain of a vigilante, a villains' group does.
     if (RE_VIGILANTE.test(line) && !RE_GROUP.test(line)) return { side: 'vigilante', by: 'affiliation' };
     if (RE_VILLAIN.test(line)) return { side: 'villain', by: 'affiliation' };
     if (RE_HERO.test(line)) return { side: 'hero', by: 'affiliation' };
-    const said = String(player?.text ?? '');
+    const said = String(player?.text ?? '').replace(RE_ONLY_NAMED, ' ');
     if (said && !RE_NOT_VILLAIN.test(said) && RE_VILLAIN.test(said.replace(RE_LEFT, ' '))) return { side: 'villain', by: 'player' };
     if (said && RE_VIGILANTE.test(said.replace(RE_LEFT, ' '))) return { side: 'vigilante', by: 'player' };
     if (player?.name) return { side: /\bhero\b/i.test(said) ? 'hero' : VILLAINS.test(player.name) ? 'villain' : VIGILANTES.test(player.name) ? 'vigilante' : 'hero', by: 'player' };
@@ -7146,7 +8050,7 @@ function licensePrefs(saved) {
 const RE_SECRET = /\s*[([][^()[\]]*\b(?:secret(?:ly)?|hidden|unknown to|under ?cover|double agent)\b[^()[\]]*[)\]]|\s*(?:[;,·|/—–]|\s-)\s*(?:but |and )?(?:secret(?:ly)?|under ?cover|double agent|unknown to|infiltrat\w+)\b.*$|^\s*(?:secret(?:ly)?\b|hidden\s*:).*$/gi;
 /** "League of Villains (true allegiance)", "One For All (secret)": here the words in front of the bracket are the secret. */
 const RE_SECRET_PART = /(?:^|[;,·|/—–])[^;,·|/—–()[\]]*[([]\s*(?:(?:kept |a |his |her |their )?secret|(?:true|real|actual) (?:allegiance|loyalty|side))\s*[)\]]/gi;
-const RE_LEFT = /\s*\((?:[^()]*?\b)?(?:former(?:ly)?|ex-|officially)[^()]*\)|(?:^|(?<=[·|;,]))\s*(?:former(?:ly)?|ex-|expelled)\s*[^·|;]*/gi;
+const RE_LEFT = /\s*\((?:[^()]*?\b)?(?:former(?:ly)?|ex-|officially|expelled|dropped out)[^()]*\)|(?:^|(?<=[·|;,]))\s*(?:former(?:ly)?|ex-|expelled)\s*[^·|;]*/gi;
 /** "One For All (hidden)", "One For All (secret from the public)", "(known only to All Might)": nothing but that it is one. */
 const RE_SECRET_HERE = /(?:^|[;,·|/—–])[^;,·|/—–()[\]]*[([]\s*(?:(?:still |kept |being kept |a |his |her |their |well |strictly )*(?:secret|hidden|confidential|classified|undisclosed|concealed|not public|unknown (?=to))(?:\s+(?:from|to|for|even|outside|in)\b[^:;,()[\]]*)?|(?:known|told) only (?:to|by)\b[^:;,()[\]]*|only [^:;,()[\]]{2,40} knows?)\s*[)\]]/gi;
 /** What says of a power that it is a secret: "hidden", "unknown to classmates", "only All Might knows". */
@@ -7176,9 +8080,9 @@ function dropSecrets(text, power) {
 }
 const openly = (text, power = false) => dropSecrets(String(text ?? '').replace(/\*+/g, ''), power).replace(RE_SECRET_PART, '').replace(RE_SECRET_HERE, '').replace(RE_SECRET, '').replace(/^[\s;,·|/—–+&-]+/, '').trim();
 
-const RE_PRO = /\bpro[- ]?hero(?:es)?\b|\blicen[cs]ed hero\b|\bside-?kick\b|\b(?:no\.? ?|number |#)\d+ hero\b|\bhero agency\b|\bagency (?:head|owner|founder)\b/i;
-/** Further ways the HUD calls somebody a hero: "Hero · Miruko Agency", "Endeavor Agency · owner". */
-const RE_HERO_LINE = /(?:^|[·|])\s*(?!(?:[\w-]+\s+)*(?:student|trainee|aspiring|future|training)\b)(?:[\w-]+\s+){0,2}hero\s*(?=$|[·|,;(])|\bprofessional hero\b|\bagency\b[^\n]*\b(?:owner|founder|head)\b/i;
+const RE_PRO = /\bpro[- ]?hero(?:es)?\b|\blicen[cs]ed hero\b|\bside-?kick(?:er)?s?\b|\b(?:no\.? ?|number |#)\d+ hero\b|\bhero agency\b|\bagency (?:head|owner|founder)\b/i;
+/** Further ways the HUD calls somebody a hero: "Hero · Miruko Agency", "Endeavor Agency (hero)", "Hero at Endeavor Agency", "Endeavor Agency · owner". */
+const RE_HERO_LINE = /(?:^|[·|—–/,(])\s*(?!(?:[\w-]+\s+)*(?:student|trainee|aspiring|future|training|to|for|of|by|against|with|and|the|a|no|not)\s)(?:[\w-]+\s+){0,2}hero(?:es)?\s*(?=$|[·|,;()—–/]|(?:at|with|of|for|in(?! training))\s)|\bprofessional hero\b|\bagency\b[^\n]*\b(?:owner|founder|head)\b/i;
 const RE_TEACHES = /\b(?:teacher|instructor|professor|homeroom|principal|faculty)\b/i, RE_NO_HERO = /\b(?:civilian|reporter|journalist|clerk|receptionist)\b/i;
 const RE_STUDENT = /\bstudent\b|\bclass [1-3]-?[a-k]\b|\b(?:first|second|third|1st|2nd|3rd)[- ]year\b|\bhero course\b|\bintern\b/i;
 const RE_IN_CLASS = /\bclass [1-3]-?[ab]\b/i;
@@ -7265,23 +8169,34 @@ const TO_NEWS = Object.freeze({ suspended: 'suspended', revoked: 'revoked', want
 /** When in the story the licenses of the first-years are given out: after the exam of MHA-10. The films from the second on play later. */
 const examOver = (era, late) => { const n = Number(/^MHA-(\d\d)$/.exec(era ?? '')?.[1] ?? -1); return n >= 0 ? n >= (late ? 16 : 11) : /^MHA-FILM-0[234]$/.test(era ?? ''); };
 
+/** What the HUD's line says of the license itself: "provisional license holder", "failed the license exam", "no provisional license". */
+const examOn = line => (/\bfail(?:ed|s)\b[^.;|·]{0,30}\b(?:exam|licen[cs]e)\b/i.test(line) ? 'failed' : /\b(?:no|without an?|not yet|lacks an?)\s+(?:(?:hero|provisional|valid)\s+)*licen[cs]ed?\b|\bunlicen[cs]ed\b|\blicen[cs]e\s+(?:pending|applicant|candidate)\b/i.test(line) ? 'open'
+    : /\bprovisional(?:ly)?\s+(?:hero\s+)?licen[cs]ed?\b|\bprovisional hero\b/i.test(line) ? 'passed' : '');
+/** Whether a line speaks of a license that is lost, on hold, or there all the same: "I still have my license". */
+const onLoss = x => isBack(x) || RE_REVOKED.test(x) || RE_SUSPENDED.test(x) || /\bstill\s+(?:has|have|holds?)\b/i.test(x);
+
 /**
  * What the story says about the player's license.
  * @param {{era?: string|null, affiliation?: string, quirk?: string, persona?: string, name?: string, player?: {name?: string|null, text?: string}|null, news?: object, said?: string[], location?: string}} from
- *   `player`: the person of canon who is played; `said`: the player's facts and what the bot has noted, line by line
+ *   `player`: the person of canon who is played; `said`: what the bot has noted, line by line; `facts`: the player's own, which count most
  */
-function guessLicense({ era = null, affiliation = '', quirk = '', persona = '', name = '', player = null, news = {}, said = [], location = '' } = {}) {
+function guessLicense({ era = null, affiliation = '', quirk = '', persona = '', name = '', player = null, news = {}, said = [], facts = [], location = '' } = {}) {
     const hud = !!String(affiliation ?? '').trim(), line = openly(affiliation), now = line.replace(RE_LEFT, ' ').trim(), story = String(persona ?? '').slice(0, 6000), you = guessYou({ affiliation: now, persona: hud ? '' : story, name, location });
-    const own = player?.name || news.name || you.name, mine = aboutMine(said, own), latest = mine.filter(x => !/\bback\b/i.test(x) || isBack(x) || RE_REVOKED.test(x) || RE_SUSPENDED.test(x)).at(-1) ?? '', exam = mine.map(examIn).filter(Boolean).at(-1) ?? '';
+    const own = player?.name || news.name || you.name, noted = aboutMine(said, own), told = aboutMine(facts, own);
+    // The HUD's own word, "Pro Hero · Ryukyu Agency (license suspended)", or before there is one the persona's.
+    const card = (hud ? [line.replace(/\bhero(?:es)?\s*\(([^()]*\bsuspen[^()]*)\)/i, 'hero (license $1)')] : story.split(/(?<=[.!?])\s+|\n+/)).filter(x => /licen[cs]e/i.test(x)).map(x => `${own || 'My license'}: ${x}`), stands = aboutMine(card, own).filter(onLoss);
+    const latest = [...noted.filter(x => !/\bback\b/i.test(x) || onLoss(x)), ...stands, ...told.filter(onLoss)].at(-1) ?? '', onCard = hud ? examOn(line) : '', exam = told.map(examIn).filter(Boolean).at(-1) || onCard || noted.map(examIn).filter(Boolean).at(-1) || '';
     const text = hud ? now : story.replace(RE_WANTS, ' ').replace(RE_ONCE, ' '), mineText = hud ? text : ownWords(text), { side } = sideOf({ affiliation: line, player, persona });
     const self = text.replace(RE_OTHERS, ' '), teaches = !!you.school && (hud ? RE_TEACHES.test(text) && !/\bstudent\b/i.test(text) : /\bteach(?:er|es) (?:at|in) U\.? ?A\b/i.test(self) && RE_PRO.test(self));
-    const pro = teaches || ((hud ? (RE_PRO.test(text) || RE_HERO_LINE.test(text)) && !RE_NO_HERO.test(text) : RE_PRO.test(self) || RE_HERO_SELF.test(self)) && !RE_STUDENT.test(mineText));
+    // An agency in the HUD and no word on what somebody is there: the persona says whether they are a hero.
+    const there = hud && you.agency ? story.replace(RE_WANTS, ' ').replace(RE_ONCE, ' ').replace(RE_OTHERS, ' ') : '';
+    const pro = teaches || ((hud ? (RE_PRO.test(text) || RE_HERO_LINE.test(text) || RE_PRO.test(there) || RE_HERO_SELF.test(there)) && !RE_NO_HERO.test(text) : RE_PRO.test(self) || RE_HERO_SELF.test(self)) && !RE_STUDENT.test(mineText));
     // "She came third in the entrance exam and is in Class 1-A": the class says more than how somebody got there.
     const inClass = RE_IN_CLASS.test(mineText) || (!!you.school && /(?:^|[\s(])[1-3]-?[AB]\b/.test(mineText));
     const student = !pro && (inClass || (!RE_APPLIES.test(mineText) && !RE_OTHER_COURSE.test(mineText) && (you.course || RE_STUDENT.test(mineText)))) && (!!you.school || /hero/i.test(mineText));
     const grown = era === 'MHA-24' && !student && side === 'hero' && !!player?.name;
     const late = LATE.test(player?.name ?? ''), older = RE_OLDER.test(mineText) || (inClass && /(?:^|[\s(])[23]-?[AB]\b/.test(mineText));
-    let base = pro || grown ? 'full' : student ? ((older || examOver(era, late)) && exam !== 'failed' && exam !== 'open' && !(LATER.test(player?.name ?? '') && exam !== 'passed') || (era === 'MHA-10' && exam === 'passed') ? 'provisional' : 'student') : 'none';
+    let base = pro || grown ? 'full' : student ? ((older || examOver(era, late)) && exam !== 'failed' && exam !== 'open' && !(LATER.test(player?.name ?? '') && exam !== 'passed') || (era === 'MHA-10' && exam === 'passed') || (onCard === 'passed' && exam === 'passed') ? 'provisional' : 'student') : 'none';
     let state = side === 'villain' ? 'wanted' : side === 'vigilante' ? 'none' : base;
     if (!isBack(latest)) {
         if (happened(RE_REVOKED, IS_GONE, latest)) state = side === 'villain' ? 'wanted' : 'revoked';
@@ -7293,7 +8208,7 @@ function guessLicense({ era = null, affiliation = '', quirk = '', persona = '', 
     if (base === 'none' || base === 'student') base = student ? 'provisional' : 'full';
     const alias = /\b(?:hero|villain|vigilante|code)[- ]?(?:name|alias)\b\s*(?:is|[:=–—-])\s*["“'*]*([^\n."”'*,;()]{2,40})/i.exec(story)?.[1]?.trim() ?? '';
     const known = !!String(quirk ?? '').trim(), stated = known ? openly(quirk, true) : openly(/\bquirk(?: name)?\b\s*[:=–—-]\s*["“*]*([^\n]{2,80})/i.exec(story)?.[1] ?? '', true);
-    const power = /\bquirkless\b/i.test(known ? stated : stated || story.replace(RE_OTHERS, ' ')) ? 'Quirkless' : stated.replace(/\s*(?:[·•|(;]|\s[–—-]\s|(?<=[a-z]{3})\.\s|:\s).*$/, '').replace(/["”*]+/g, '').trim().slice(0, 44);
+    const power = /\bquirkless\b/i.test(known ? stated : stated || story.replace(RE_OTHERS, ' ')) ? 'Quirkless' : stated.replace(/\s*(?:[·•|(;]|\s[–—-]\s|(?<=[a-z]{3})\.\s|:\s).*$/, '').replace(/["”*]+/g, '').replace(/(?<=\p{L}{3})\.\s*$/u, '').trim().slice(0, 44);
     const company = groupIn(now);
     return {
         state, base, name: own ?? '', alias, quirk: /^(?:none|n\/a|unknown|undetermined|unidentified|undisclosed|-*)$/i.test(power) ? '' : power.replace(/^(?:publicly|officially|registered as)\s+/i, ''),
@@ -7476,7 +8391,7 @@ return { LICENSES, LICENSE_FIELDS, licensePrefs, TO_NEWS, guessLicense, licenseN
 
 // ---- lib/diary.js ----
 const __mha_diary = (() => {
-const { hudText, isThere, parseChanged, parseCurrent, parseHappened, parseHud, parseSceneChoice, plainLetters, splitSceneLine } = __mha_core;
+const { castIn, hudText, isThere, parseChanged, parseCurrent, parseHappened, parseHud, parseSceneChoice, plainLetters, splitSceneLine, stageIn } = __mha_core;
 /**
  * The diary: what has happened in this chat, read from the HUD and the routing comment that stand in every reply. Nobody
  * is asked for it and it costs no tokens. Three things come of it:
@@ -7566,7 +8481,7 @@ function parseReply(mes) {
     const beat = clean(scene.beat) || (words(scene.title) > 4 ? clean(scene.title) : '');
     if (!era || (!beat && !scene.title)) return null;
     const body = now?.body ?? '';
-    const cast = (/Cast:\s*((?:(?!\(?\bStage\s*=)[^;>])*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(clean).filter(x => x && !/^[-–—\s]+$/.test(x) && isThere(x)).map(x => x.replace(/\s*\([^)]*\)/g, '').replace(/[\s–—-]+$/, '')).filter(x => x && !RE_NOBODY.test(x));
+    const cast = castIn(body).map(clean).filter(x => x && !/^[-–—\s]+$/.test(x) && isThere(x)).map(x => x.replace(/\s*\([^)]*\)/g, '').replace(/[\s–—-]+$/, '')).filter(x => x && !RE_NOBODY.test(x));
     return {
         era, title: clean(scene.title), beat, time: clean(fields.time), location: clean(fields.location), condition: clean(fields.condition), line: steps(clean(fields.location)),
         code: parseSceneChoice(body)?.code ?? null, cast: [...new Set(cast)], changed: parseChanged(body), happened: parseHappened(body),
@@ -7638,7 +8553,9 @@ function recapText(moments, { size = 'normal', most = RECAP_SIZES[size], name = 
         else stays.push({ era: m.era, place: m.place, region: m.region, moments: [m] });
     }
     // The station of Hosu and the station of Deika: where one name stands for two places, the town goes with it.
-    for (const s of stays) if (stays.some(o => key(o.place) === key(s.place) && elsewhere(o, s.region.split(' → ')))) s.town = s.region.split(' → ').filter(x => townKey(x)).at(-1);
+    const twins = new Map();
+    for (const s of stays) { const place = key(s.place); if (twins.has(place)) twins.get(place).push(s); else twins.set(place, [s]); }
+    for (const list of twins.values()) for (const s of list) if (list.some(o => o.region !== s.region && elsewhere(o, s.region.split(' → ')))) s.town = s.region.split(' → ').filter(x => townKey(x)).at(-1);
     for (const s of stays) if (s.town) s.place = `${s.place} (${s.town})`;
     let left = most;
     const taken = new Set(), told = new Map();
@@ -7682,6 +8599,21 @@ function recapText(moments, { size = 'normal', most = RECAP_SIZES[size], name = 
     return lines.join('\n');
 }
 
+/** What the last moment of the player's own wording is known by: messages before it may be deleted, and a branch may leave it out. */
+const endMark = moment => (moment ? `${key(moment.time)}|${key(moment.beat).slice(0, 200)}` : '');
+/**
+ * How many moments the player's own wording covers in the chat as it is now, or -1 once the moment it ends at is gone:
+ * then it tells of things that have not happened here.
+ */
+function ownEnd(moments, { upTo = 0, end = '' } = {}) {
+    if (!upTo) return 0;
+    if (!end) return upTo <= moments.length ? upTo : -1;
+    const [time, beat] = end.split('|'), there = endMark(moments[upTo - 1]).split('|');
+    // One of the two is enough where it stood: the player may have put a word right.
+    if ((time && time === there[0]) || (beat && beat === there[1])) return upTo;
+    return moments.findLastIndex(m => endMark(m) === end) + 1 || -1;
+}
+
 /** The player's own wording of the first `upTo` moments, and what has happened since. */
 function ownRecap(text, moments, { size, upTo = 0, name, stars }) {
     const since = recapText(moments.slice(upTo), { most: Math.max(150, (RECAP_SIZES[size] ?? 0) - words(text)), name, stars });
@@ -7705,7 +8637,11 @@ const OPENING = Object.freeze({ messages: 2, chars: 6000 });
 /** What is left of an old message: its HUD and its notes for the extension, or its first words when it has neither. */
 function slimText(message) {
     const mes = String(message?.mes ?? '');
-    if (message?.is_user) return short(mes);
+    if (message?.is_user) {
+        // A "Set stage" says that an arc was begun anew, however long the message it stands in.
+        const cut = short(mes), stage = stageIn(mes);
+        return stage && stageIn(cut) !== stage ? `${cut}\n\nSet stage: ${stage}` : cut;
+    }
     const notes = mes.match(/<!--\s*MHA_[\s\S]*?-->/g) ?? [], film = /FILM_RETURN:\s*[A-Z0-9-]+/i.exec(notes.join(' ') ? '' : mes)?.[0], hud = hudText(mes);
     return [hud || short(mes), ...notes, film].filter(Boolean).join('\n\n');
 }
@@ -7731,7 +8667,7 @@ function slimChat(chat, keep) {
     });
 }
 
-return { plainKey, tokensOf, readDiary, RECAP_SIZES, RECAP_MAX, recapPart, recapText, ownRecap, recapNote, OPENING, slimText, slimChat };
+return { plainKey, tokensOf, readDiary, RECAP_SIZES, RECAP_MAX, recapPart, recapText, endMark, ownEnd, ownRecap, recapNote, OPENING, slimText, slimChat };
 })();
 
 // ---- lib/chronicle.js ----
@@ -7785,12 +8721,19 @@ function toggleStar(moments, stars, moment) {
 /** What a change is remembered by when the player strikes it out (see index.js). */
 const struckKey = x => `${x.name}|${x.text}`;
 
-/** What went another way or has changed for good, as the bot noted it: [{at, era, name, text}], every note once. */
+/** What went another way or has changed for good, as the bot noted it: [{at, era, name, text}], every note once; `over` where somebody is as before again. */
 function turnsOf(moments, struck = new Set()) {
     const out = [], told = new Set();
     // An answer without words stands in the player's list as "it did not happen that …" (see characters.js).
     const mute = new Set([...struck].filter(s => s.includes('|it did not happen that')).map(s => s.split('|')[0]));
     for (const m of moments) {
+        // "(back to normal)": what was noted of somebody before is over.
+        for (const x of m.changed.filter(x => !x.text)) {
+            const name = key(x.name), of = out.filter(o => key(o.name) === name);
+            if (!of.length || of.at(-1).over) continue;
+            for (const o of of) told.delete(key(`${o.name} ${o.text}`));
+            out.push({ at: m.at, era: m.era, name: clean(x.name), text: 'back to normal', over: true });
+        }
         const notes = [...m.changed.filter(x => x.text && !struck.has(struckKey(x))), ...m.happened.filter(x => !x.yes && (x.text ? !struck.has(struckKey(x)) : !mute.has(x.name))).map(x => ({ name: x.name, text: x.text || 'it went another way than in canon' }))];
         for (const { name, text } of notes) {
             const id = key(`${name} ${text}`);
@@ -7802,6 +8745,8 @@ function turnsOf(moments, struck = new Set()) {
     return out;
 }
 
+/** "U.A.", "U.S.J." and "1-A" the way they are typed into a search: "UA", "USJ", "1A". */
+const typed = text => String(text ?? '').replace(/(?<![\p{L}.])(?:\p{L}\.\s?){2,}/gu, m => `${m.replace(/[.\s]/g, '')} `).replace(/(?<!\d)([1-3])[- ]([A-K])(?!\p{L})/giu, '$1$2');
 const RE_UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 /**
  * The moments in which every word is found: in what happened, the place, who was there, what changed, the period.
@@ -7809,13 +8754,13 @@ const RE_UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Scr
  * @param {(m: object) => string} [more] Further words for a moment, such as the period's name and other names of the people
  */
 function findMoments(moments, query, more = () => '') {
-    const terms = [...String(query ?? '').matchAll(/["“]([^"”]+)["”]|(\S+)/g)].map(m => key(m[1] ?? m[2])).filter(Boolean);
+    const terms = [...String(query ?? '').matchAll(/["“]([^"”]+)["”]|(\S+)/g)].map(m => [...new Set([key(m[1] ?? m[2]), key(typed(m[1] ?? m[2]))])].filter(Boolean)).filter(x => x.length);
     if (!terms.length) return [];
     return moments.filter(m => {
         const notes = [...m.changed, ...m.happened].flatMap(x => [x.name, x.text]);
-        const text = ` ${key([m.era, m.title, m.beat, m.place, m.region, m.spot, m.condition, m.time, ...m.cast, ...notes, more(m)].filter(Boolean).join(' / '))} `;
+        const raw = [m.era, m.title, m.beat, m.place, m.region, m.spot, m.condition, m.time, ...m.cast, ...notes, more(m)].filter(Boolean).join(' / '), text = ` ${key(raw)} ${key(typed(raw))} `;
         // Words are found by their beginning; in a script that sets no spaces, anywhere.
-        return terms.every(t => text.includes(RE_UNSPACED.test(t) ? t : ` ${t}`));
+        return terms.every(ways => ways.some(t => text.includes(RE_UNSPACED.test(t) ? t : ` ${t}`)));
     });
 }
 
@@ -7934,7 +8879,7 @@ return { STARS_MAX, starOf, cleanStars, starred, toggleStar, turnsOf, findMoment
 const __mha_characters = (() => {
 const { isPastPeriod, isThere, plainLetters, runThrough } = __mha_core;
 const { hasPeriod, hideLaterLines, periodNumber } = __mha_world;
-const { BY_ID, ROUTE_NOTES, activeWhatIfs, allowed, alsoIn, coveredBy, noteDenies, noteSays, titleThen } = __mha_whatif;
+const { BY_ID, HANGS_ON, ROUTE_NOTES, activeWhatIfs, allowed, alsoIn, askedAs, coveredBy, noteDenies, noteSays, saysDead, titleThen } = __mha_whatif;
 /**
  * MHA - Helper Bot Extension — characters lorebook.
  *
@@ -8075,6 +9020,18 @@ function otherSpellings(name) {
     return waysToWrite(words[0]).flatMap(a => waysToWrite(words[1]).flatMap(b => [`${a} ${b}`, `${b} ${a}`]));
 }
 
+/** What people call somebody besides, by a name the book has for them. Never where the book has it for somebody else. */
+const ALSO_CALLED = Object.entries({
+    'All Might': ['Allmight', 'AllMight', 'All-Might'], 'All For One': ['AllForOne', 'All-For-One'], 'Endeavor': ['Endeavour'], 'Best Jeanist': ['Jeanist'],
+    'Star and Stripe': ['Stars and Stripes', 'Star and Stripes', 'Stars and Stripe'], 'Toshinori Yagi': ['Yagi'], 'Naomasa Tsukauchi': ['Tsukauchi', 'Detective Tsukauchi'],
+    'Itsuka Kendo': ['Kendo'], 'Momo Yaoyorozu': ['Yaomomo'], 'Eraserhead': ['Eraser'], 'Present Mic': ['Mic'], 'Pony Tsunotori': ['Pony'],
+});
+/** A hero name that passes from one person to another: whose it is in which periods, unless the book says it itself ("name_eras"). */
+const NAME_PASSED_ON = [
+    { name: 'ingenium', label: 'tensei iida', holds: era => /^MHA-(?:0[0-6]|VIG-.+)$/.test(era) },
+    { name: 'ingenium', label: 'tenya iida', holds: era => /^MHA-(?:0[7-9]|[12]\d|FILM-.+)$/.test(era) },
+];
+
 /** Ordinary words that also appear as a name or alias; never treated as a mention on their own. */
 const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl', 'big', 'sis', 'second', 'third', 'first',
     'doctor', 'native', 'manual', 'gentle', 'father', 'mother', 'chief', 'principal', 'leader', 'boss', 'master', 'king', 'child',
@@ -8090,9 +9047,12 @@ const ALSO_A_WORD = new Set(['curious']);
 /**
  * Names that are also ordinary words, and so count only when written with a capital: the High-Ends against "high-end
  * prosthetic legs", the villain The Gifted against "the gifted students", the hero Blackbelt against "a blackbelt in
- * judo". A longer name holding one is read as usual ("high-end Nomu" is High-End Nomu).
+ * judo". A longer name holding one is read as usual ("high-end Nomu" is High-End Nomu). Every word of it has its capital:
+ * "Dark shadows creep" and "Black mist curls" at the start of a sentence are not Tokoyami and Kurogiri.
  */
-const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends', 'the gifted', 'the realist', 'blackbelt', 'omochi', 'robbery gang', 'looter villain', 'trash villain', 'lunch rush', 'water hose', 'the fly', 'earphone jack', 'loud cloud']);
+const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends', 'the gifted', 'the realist', 'blackbelt', 'omochi', 'robbery gang', 'looter villain', 'trash villain', 'lunch rush', 'water hose', 'the fly', 'earphone jack', 'loud cloud',
+    'dark shadow', 'black mist', 'grape juice', 'gale force', 'turtle neck', 'the sixth', 'class a', 'thousand eyes', 'giant villain', 'elderly passerby', 'monster cat', 'stars and stripes', 'star and stripes', 'stars and stripe']);
+const inCapitals = name => name.replace(/^the\s+/i, '').split(/\s+/).every(w => /^[A-Z]/.test(w) || /^(?:and|of|the|for)$/.test(w));
 /**
  * "We all might die" and "all might be lost" against a player who writes "i ask all might" in small letters. A plain verb
  * follows the word; what follows a man is anything else: "is that all might?", "i heard that all might teaches here".
@@ -8100,6 +9060,10 @@ const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends',
 const NOT_ALL_MIGHT = (text, at, end) => /^[Aa]ll might$/.test(text.slice(at, end)) && !AFTER_A_MAN.test(text.slice(end, end + 32))
     && (/\b(?:we|you|they|it|us|them|that|this|these|those)\s+$/i.test(text.slice(Math.max(0, at - 8), at)) || /^\s+(?:be|have|not|never|still|just|yet|seem|as well|come|go|end|die)\b/.test(text.slice(end, end + 12)));
 const AFTER_A_MAN = /^(?!\s+[a-z])|^\s+(?:(?:not|never|still|just|yet|also|only|really|already)\s+)?(?:as(?!\s+well\b)|is|isnt|was|wasnt|has|had|does|did|can|cant|will|would|could|should|must|and|or|but|when|while|who|here|there|in|on|at|to|with|for|from|by|about|said|told|came|went|sent|took|gave|made|got|left|saw|knew|taught|chose|(?!(?:need|feed|bleed|speed|succeed|proceed|exceed|breed|heed|shed|shred|embed|bring|sing|cling|swing|sting|fling|ring|spring|sling|wring|focus|perhaps|sometimes|always)\b)[a-z]+(?:[^\Ws]s|ed|ing))\b/;
+/** "We do it all for one reason" and "one for all and all for one", in small letters, are not the villain. */
+const NOT_ALL_FOR_ONE = (text, at, end) => /^[Aa]ll[ -]for[ -]one$/.test(text.slice(at, end)) && (!AFTER_A_MAN.test(text.slice(end, end + 32)) || /\bone for all,?(?:\s+(?:and|,))?\s+$/i.test(text.slice(Math.max(0, at - 24), at)));
+/** The flag, not the hero. */
+const NOT_STARS = (text, at) => /\bthe\s+$/i.test(text.slice(Math.max(0, at - 6), at));
 const opensSentence = (text, at) => /(?:^|[.!?:;"“”`*(\n—–]|\.\.\.)\s*$/.test(text.slice(Math.max(0, at - 6), at));
 const goesOnAsAWord = (text, end) => /^(?:[,.!?;:~-]|\s+and\b)/.test(text.slice(end, end + 5));
 /** What makes a verb of a name at the start of a sentence: "Snatch it", "Compress those files". */
@@ -8143,9 +9107,18 @@ const WORD_CLUES = new Map([
     ['creature', { any: /^\s+Rejection\b/i }],
     // One of a kind only: Midnight "trains the class" and "snacks", Pinky "swears" and "promises".
     ['pinky', { any: /^\s+fingers?\b/i, thing: /^\s+(?:swear|promise|toe)\b/i }],
-    ['midnight', { any: /^\s+(?:blue|oil|sun)\b/, thing: /^\s+(?:black|snack|train)\b/ }],
+    // As the hour it is a sentence of its own ("Midnight. I cannot sleep.") or something that strikes and passes.
+    ['midnight', { any: /^\s+(?:blue|oil|sun)\b/, thing: /^\s+(?:black|snack|train)\b/, start: /^(?:[.…]+(?=\s*(?:\n|$|[A-Z*]))|\s+(?:strikes|struck|nears|neared|came and went|comes and goes|(?:passe[sd]|approache[sd]|comes|came)(?=\s*(?:[.,;!…\n]|$|and\b))))/ }],
+    ['muscular', { any: /^\s+(?:build|body|frame|physique|figure|arms?|forearms?|hands?|legs?|thighs?|calves|chest|back|torso|shoulders|neck|guy|man|woman|boy|girl|teen(?:ager)?|student|type|(?:and|but|yet|with an?)\s+(?:tall|lean|broad|short|slim|athletic|stocky|toned|compact|heavy|lithe|wiry))\b/i, before: /(?:Build|Body|Physique|Frame|Figure|Type|Shape)\W{1,4}$/i }],
+    ['woman', { start: text => !AS_A_PERSON.test(text) || /^[,!]/.test(text) }],
+    ['robot', { any: /^\s+(?:parts?|arms?|legs?|limbs?|wreck\w*|pieces?|debris|scraps?|dogs?|army|armies|villains?|pilots?|fights?)\b/i, start: text => !AS_A_PERSON.test(text) || /^[,!]/.test(text) }],
+    ['tiger', { any: /^\s+(?:stripes?|striped|claws?|eyes?|skin|lil(?:y|ies)|print|balm|sharks?|cubs?|tails?|moth(?:er|s)?|mom)\b/i }],
+    ['kendo', { any: /^\s+(?:Rappa|practi[cs]e|training|club|class(?:es)?|lessons?|match(?:es)?|tournaments?|gear|armou?r|swords?|sticks?|stances?|dojo|team|instructor|champion|uniform|moves?|and\s+(?:judo|karate|aikido|kyudo|iaido|archery|boxing))\b/i, before: /\b(?:do|does|did|like|learn|teach|study|practi[cs]e|in|of|judo,|karate,)\s+$/i }],
+    ['eraser', { any: /^\s+(?:marks?|dust|shavings|crumbs|bits|rubber|and\s+(?:pencils?|pens?|rulers?))\b/i, before: /\b(?:an?|my|your|his|her|pencil,?|pink|white)\s+$/i }],
+    ['mic', { any: /^\s+(?:drops?|check|test|stands?|feedback|in\s+(?:hand|my|his|her|your|the)|on|off|up|cable|cord)\b/i, before: /\b(?:an?|the|my|your|his|her|hot|open)\s+$/i }],
+    ['pony', { any: /^[\s-]?(?:tails?|rides?|express|cars?)\b/i, before: /\b(?:an?|the|my|your|his|her|little)\s+$/i }],
     ['mustard', { any: /^\s+(?:yellow|seeds?|sauce)\b/ }],
-    ['star', { any: /^\s+Wars\b/i }],
+    ['star', { any: /^\s+(?:Wars|Trek|light|shine|fruits?|charts?|maps?|signs?|athletes?|students?|pupils?|players?|quality|systems?|shaped|formations?|dust)\b/i }],
     ['bomber', { any: /^\s+jackets?\b/i }],
 ]);
 /**
@@ -8244,7 +9217,7 @@ function buildCharacterIndex(facts, options = {}) {
         // The rule's "early": this story may bring the state about before canon does.
         early: f.y ? { mask: BigInt('0x' + (f.y.e || '0')), when: f.y.w, after: f.y.a || null } : null,
         // The rule's "turns": what canon does to the person for good, by period.
-        turns: (f.t ?? []).map(x => ({ era: x.e, period: Number(x.e.slice(4)), what: x.w, codes: x.c ?? [], as: Number((x.a ?? x.e).slice(4)), id: x.i ?? null, dead: !!x.x })),
+        turns: (f.t ?? []).map(x => ({ era: x.e, period: Number(x.e.slice(4)), what: String(x.w ?? '').replace(' after he had killed Twice', ''), codes: x.c ?? [], as: Number((x.a ?? x.e).slice(4)), id: x.i ?? null, dead: !!x.x })),
         // What-ifs that keep this page out, or that it is for (see whatif.js).
         whatIf: f.wi ?? null,
         sex: f.q ?? '',
@@ -8349,12 +9322,17 @@ function buildCharacterIndex(facts, options = {}) {
         datedFamilies.get(family).push(e);
     }
     if (options.placeStates !== false) {
+        // A state of the Vigilantes years or a film that happens to share the number says nothing about when a state of the
+        // main story applies: HK07, the raid, is not HK07V.
+        let main = 0n;
+        facts.eras.forEach((era, i) => { if (/^MHA-\d\d$/.test(era)) main |= 1n << BigInt(i); });
         for (const e of entries) {
             if (!e.code || !undated(e)) continue;
             const names = new Set(e.names.map(norm));
             let mask = 0n;
             for (const other of datedFamilies.get(codeFamily(e.code)) ?? []) {
-                if (other.names.some(n => names.has(norm(n)))) mask |= other.def | other.expl | (other.prim === everyEra ? 0n : other.prim);
+                const own = other.def | other.expl | (other.prim === everyEra ? 0n : other.prim);
+                if ((own & main) !== 0n && other.names.some(n => names.has(norm(n)))) mask |= own;
             }
             if (mask === 0n && STATE_FROM[e.code] !== undefined) mask = fromPeriod(STATE_FROM[e.code]) & (GONE_STATE.test(stateTitle(e)) ? -1n : ~laterThan(names, STATE_FROM[e.code] + 1));
             e.placed = mask;
@@ -8393,6 +9371,11 @@ function buildCharacterIndex(facts, options = {}) {
         }
     }
     for (const e of entries) e.names = [...e.names, ...worked.get(e.names.join('|'))];
+    const calledBesides = ALSO_CALLED.map(([name, more]) => [norm(name), more.filter(x => !bearers.has(norm(x)))]);
+    for (const e of entries) {
+        const own = new Set(e.names.map(norm));
+        for (const [name, more] of calledBesides) if (own.has(name)) e.names.push(...more.filter(x => !own.has(norm(x))));
+    }
     // Ours alone, with the family name first: "Todoroki" does not become a first name by it (see sharedNames).
     for (const n of straight) turned.delete(n);
 
@@ -8424,11 +9407,12 @@ function buildCharacterIndex(facts, options = {}) {
         // "O'Clock II" may stand in the book with either apostrophe; the text is read with the plain one. Not where it
         // makes a possessive: "Rock Lock’s son" in the text goes on finding Rock Lock.
         const written = byName.get(key)[0].names.find(n => norm(n) === key) ?? key;
-        const sample = plainLetters(/[’‘]s /.test(written) ? written : written.replace(/[’‘]/g, "'"));
-        if (!/^[\x20-\x7e]+$/.test(sample)) continue;
+        // One word is searched for as it is written, so in every way the book writes it: "Afo" and "AFO".
+        const ways = /[\s-]/.test(written) ? [written] : [written, ...new Set(byName.get(key).flatMap(e => e.names.filter(n => n !== written && norm(n) === key)))];
+        const samples = ways.map(w => plainLetters(/[’‘]s /.test(w) ? w : w.replace(/[’‘]/g, "'"))).filter(s => /^[\x20-\x7e]+$/.test(s));
         // "Mt Lady", "Burnin" and "Ms Joke" too: norm drops the dot and the apostrophe. As spellings of their own, since an
         // optional sign in the pattern makes the search ten times slower.
-        for (const s of new Set([sample, sample.replace(/[.'](?!s )/g, '')])) {
+        for (const s of new Set(samples.flatMap(sample => [sample, sample.replace(/[.'](?!s )/g, '')]))) {
             if (s.includes(' ') || s.includes('-')) multi.push(s);
             else if (s.length >= 3 && !NOT_A_MENTION.has(key) && /^[A-Z]/.test(s)) single.push(s);
         }
@@ -8487,6 +9471,11 @@ function buildCharacterIndex(facts, options = {}) {
             for (const s of spelledFrom.get(n) ?? []) if (!of.has(s)) of.set(s, x.mask);
             of.set(n, x.mask);
         }
+    }
+    for (const { name, label, holds } of NAME_PASSED_ON) {
+        if (limits.get(label)?.has(name)) continue;
+        if (!limits.has(label)) limits.set(label, new Map());
+        limits.get(label).set(name, facts.eras.reduce((mask, era, i) => (holds(era) ? mask | (1n << BigInt(i)) : mask), 0n));
     }
     if (limits.size) for (const e of entries) if (limits.has(e.titleLabel)) e.limits = limits.get(e.titleLabel);
 
@@ -8747,8 +9736,10 @@ function findMentions(index, text, here = null, asked = '') {
         while ((m = re.exec(text)) !== null) {
             let key = norm(m[0]);
             if (!index.byName.has(key)) continue;
-            if (CAPITALS_ONLY.has(key) && !/^[A-Z]/.test(m[0].replace(/^the\s+/i, ''))) continue; // "The gifted students"
+            if (CAPITALS_ONLY.has(key) && !inCapitals(m[0])) continue; // "The gifted students"
             if (key === 'all might' && NOT_ALL_MIGHT(text, m.index, m.index + m[0].length)) continue;
+            if (/^all[ -]for[ -]one$/.test(key) && NOT_ALL_FOR_ONE(text, m.index, m.index + m[0].length)) continue;
+            if (/^stars?/.test(key) && /stripe/.test(key) && key !== 'star and stripe' && NOT_STARS(text, m.index)) continue;
             const end = m.index + m[0].length;
             if (long) spans.push({ from: m.index, to: end, key });
             else if (!index.insideToo && spans.some(s => m.index >= s.from && end <= s.to && !samePerson(key, s.key))) continue;
@@ -9406,6 +10397,11 @@ function formatStateMenu(menu, era) {
 const factText = text => norm(String(text ?? '').replace(/[’']s\b/g, ''));
 
 /** Words with which a player's fact takes someone off canon's course, as against "Toga is my girlfriend". */
+const RE_LOOSE = /\b(?:sav(?:ed|es)|rescued|lost|loses|lacks|without|kept|keeps|never|no longer|not|already|early|free|left|joined|joins|quirkless|percent)\b/gi;
+/** Who knows, trusts or has met whom is no change of canon's course. */
+const RE_JUST_KNOWS = /\b(?:(?:do(?:es)?|did|has|have|had|is|are|was|were|will)\s*(?:not|n['’]t|never)|never|not|already|still)\s+(?:yet\s+|really\s+|quite\s+)?(?:know|knows|knew|known|told|tell|tells|met|meet|meets|seen|see|saw|like|likes|trust|trusts|believe|believes|suspect|suspects|reali[sz]e|notice|noticed|aware|agree|speak|speaks|spoke|talk|talks|care|mind|remember|dating|friends|in love|a morning)\b/i;
+/** Words with a capital in front of a name at the start of a fact. */
+const OPENS_A_FACT = new Set(['after', 'before', 'because', 'since', 'when', 'while', 'but', 'and', 'then', 'now', 'here', 'also', 'only', 'if', 'in', 'at', 'for', 'to', 'with', 'my', 'our', 'his', 'her', 'their', 'your', 'both', 'even', 'maybe', 'later', 'today', 'poor', 'young', 'little', 'old', 'hero', 'villain', 'pro', 'mr', 'mrs', 'ms', 'dr', 'detective', 'principal', 'professor', 'uncle', 'aunt', 'captain', 'i']);
 const RE_FACT_CHANGES = /\b(?:alive|dead|dies|died|killed|surviv\w*|sav(?:ed|es)|rescued|wound\w*|injur\w*|hurt|decayed|crippled|paraly[sz]ed|bedridden|coma|blind|lost|loses|lacks|without|still has|kept|keeps|never|no longer|not|already|early|awaken\w*|captur\w*|arrested|jailed|prison\w*|custody|free|escaped|retired|expelled|left|joined|joins|betray\w*|defected|switched|quirkless|master\w*|unlock\w*|percent)\b/i;
 
 /**
@@ -9444,7 +10440,7 @@ const RE_AS_CANON = /^(?:exactly |just |same )?(?:as (?:he |she |they )?(?:is |a
  * "I play Izuku", "I'll be Deku but overpowered", "Name: Tsuyu Asui": a hint for the replies before the bot has answered.
  * A wrong guess costs one person canon's state for a reply, and the answer sets it right.
  */
-const RE_PLAYS = /(?:\b(?:i(?:['’]m| am)|im|i(?:['’]ll| will)? (?:play|be)|(?:i want to|let me|let['’]s) (?:play|be)|(?:role)?play(?:ing)? as|playing|rp(?:ing)? as|you are|my character is|\{\{user\}\} (?:is|plays))\s+|(?<!(?:family|last|sur|clan|former|maiden)[\s-]?)\bname\b[\s*|:]{1,10})(?:as )?((?:[\p{L}][\p{L}'’.-]*\s*){1,3})/giu;
+const RE_PLAYS = /(?:(?:\b(?:i(?:['’]m| am)|im|i(?:['’]ll| will)? (?:play|be)|(?:i want to|let me|let['’]s) (?:play|be)|(?:role)?play(?:ing)? as|playing|rp(?:ing)? as|you are|my character is)|\{\{user\}\} (?:is|plays))\s+|(?<!(?:family|last|sur|clan|former|maiden)[\s-]?)\bname\b[\s*|:]{1,10})(?:as )?((?:[\p{L}][\p{L}'’.-]*\s*){1,3})/giu;
 /** "My name is Kai Mori", "call me Kai". */
 const RE_CALLED = /\b(?:my (?:character['’]s )?name(?: is|['’]s)|call me|i go by)\s+((?:[\p{L}][\p{L}'’.-]*\s*){1,3})/giu;
 /** "I play Rin Asano, an original student…" and "I play Himiko Toga. Canon Character.", as the quick start writes it. */
@@ -9457,6 +10453,7 @@ function startOf(setup) {
 /** A persona with less than this behind the name says too little to hold canon's state back for. */
 const PERSONA_MIN = 40;
 
+const isEverydayName = name => EVERYDAY_NAMES.has(norm(name));
 /**
  * First names of canon's people that players also give to characters of their own. A persona called just "Kai" is
  * somebody new far more often than Kai Chisaki, whom players call Overhaul. The names players do use for a canon person
@@ -9466,6 +10463,94 @@ const EVERYDAY_NAMES = new Set(['anna', 'bruce', 'bruno', 'dai', 'daigo', 'david
     'hiroshi', 'hisashi', 'jin', 'johnny', 'kai', 'kaoruko', 'karasu', 'ken', 'kodama', 'koga', 'koji', 'kojiro', 'koki', 'kota', 'kotaro', 'leviathan', 'makoto', 'mako', 'masaki',
     'masaru', 'mei', 'melissa', 'meryl', 'mick', 'mika', 'mirai', 'mitsuki', 'miyuki', 'mocha', 'moe', 'nana', 'nao', 'natsuo', 'nobu', 'pamela', 'rei', 'reiko', 'ryo', 'saito', 'satsuki',
     'seiji', 'sen', 'shinji', 'shino', 'sho', 'shoko', 'simon', 'star', 'suzuki', 'takuto', 'tomoko', 'toshie', 'tsubasa', 'tsuyoshi', 'yu', 'yui', 'yuka']);
+
+const entriesUnder = (index, n) => [...(index.byName.get(n) ?? []), ...(index.localNames ?? []).filter(x => x.key === n).flatMap(x => index.byName.get(norm(x.to)) ?? [])];
+const shortVowels = s => s.replace(/ou/g, 'o').replace(/uu|oo/g, x => x[0]);
+/** Whether this word is the first name of somebody in the book. "Bakugo" is not, though the book writes "Bakugo Katsuki" as well. */
+const isGivenName = (index, n) => entriesUnder(index, n).some(e => e.names.some((x, i) => {
+    const w = norm(x).split(' ');
+    if (w[0] !== n) return false;
+    if (w.length === 1) return EVERYDAY_NAMES.has(n);
+    if (x.includes('/') || index.turned?.has(norm(x))) return false;
+    const other = shortVowels(`${w[1]} ${w[0]}`);
+    return !(w.length === 2 && (shortVowels(e.titleLabel) === other || e.names.slice(0, i).some(y => shortVowels(norm(y)) === other)));
+}));
+
+/** What stands around a name without being part of it: "Mr. Aizawa", "Pro Hero Mirko", "young Izuku", "Midoriya-kun". */
+const RE_TITLE = /^(?:(?:the|a|an)\s+)?(?:(?:(?:pro|number one|no\.? ?1|top|retired|former|student|teen|teenage|young|little|old|older|younger|adult|injured|wounded|unconscious|captive|masked)\s+)?(?:hero|villain|vigilante|teacher|sensei|principal|professor|prof\.?|doctor|dr\.?|detective|inspector|officer|commander|captain|nurse|agent|sir|lady)|young|little|teen|teenage|old|older|adult|injured|wounded|unconscious|captive)\s+/i;
+const RE_HONORIFIC = /-(?:san|sama|kun|chan|sensei|senpai|dono|tan|shi)\b/gi;
+/** Teachers and other grown-ups whom people call by their family name; "Mr. Todoroki" is a student's father. */
+const RE_MISTER = /^(?:mr|mister|mrs|ms|miss)\.?\s+(?=(?:aizawa|yamada|kayama|yagi|sekijiro|kan|maijima|ishiyama|inui|tsukauchi|hakamada|takami|shuzenji|nezu|compress)(?![a-z]))/i;
+/**
+ * A name of the Cast line as the book has it, where the bot has written something around it: "Izuku "Deku" Midoriya",
+ * "Aizawa-sensei", "Detective Tsukauchi", "Izuku Midoriya - injured". Empty for everybody the book does not know, for
+ * "Ochaco's father", and for a first name many people have ("Dr. Hana").
+ */
+function namesWithin(index, label) {
+    index.within ??= new Map();
+    if (!index.within.has(label)) index.within.set(label, readWithin(index, label));
+    return index.within.get(label);
+}
+function readWithin(index, label) {
+    const plain = plainLetters(label).replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/[*_~`]+/g, '').replace(/\s+/g, ' ').trim();
+    if (!plain || /['’]s?\s/.test(plain)) return [];
+    const nick = /["“]([^"“”]+)["”]/.exec(plain)?.[1], bare = plain.replace(/\s*["“][^"“”]*["”]\s*/g, ' ').split(/\s+[-–—:]+\s+|:\s+/)[0].trim();
+    const known = s => { const n = norm(s); return n && index.byName.has(n) && !NOT_A_MENTION.has(n) ? s : null; };
+    const forms = [bare, bare.replace(RE_HONORIFIC, '')];
+    for (let s = forms[1], i = 0; i < 3; i++) { const less = s.replace(RE_MISTER, '').replace(RE_TITLE, ''); if (less === s) break; forms.push(s = less); }
+    for (const s of forms) if (known(s) && (/\s/.test(s) || !EVERYDAY_NAMES.has(norm(s)))) return [s];
+    // Two words of a name inside a longer label.
+    const inside = findMentions(index, forms.at(-1), true).filter(n => /\s/.test(n));
+    if (inside.length) return inside;
+    return nick && known(nick) && !EVERYDAY_NAMES.has(norm(nick)) ? [nick] : [];
+}
+
+/** The turn with the names of its Cast line, and of the tracker's, as the book has them. */
+function castAsKnown(index, state) {
+    if (!index?.byName) return state;
+    const known = n => { const bare = String(n).replace(/\([^)]*\)/g, ' ').trim(); return index.byName.has(norm(n)) || bare.split(/\s*\/\s*/).some(x => index.byName.has(norm(x))); };
+    const names = n => { const to = known(n) ? [] : namesWithin(index, n); return to.length ? to : [n]; };
+    const list = L => (Array.isArray(L) ? L.flatMap(names) : L);
+    if (![...(state.cast ?? []), ...(state.trackerPresent ?? []), ...(state.trackerSeen ?? [])].some(n => names(n)[0] !== n)) return state;
+    return {
+        ...state, cast: list(state.cast), trackerPresent: list(state.trackerPresent), trackerSeen: list(state.trackerSeen),
+        castFull: Array.isArray(state.castFull) ? state.castFull.flatMap(x => { const to = names(x.name); return to[0] === x.name ? [x] : to.map(name => ({ ...x, name, full: `${name} ${/\([^)]*\)\s*$/.exec(x.full ?? '')?.[0] ?? ''}`.trim() })); }) : state.castFull,
+    };
+}
+
+/** For how many replies the first name of somebody the story has made up goes on being theirs. */
+const NAMESAKE_REPLIES = 60, NAMESAKE_NOW = 3;
+/**
+ * First names of canon's people that somebody the story has made up goes by. With "Kai Mori" in the Cast line, "Kai" in the
+ * player's next message is he and not Kai Chisaki. Family names are left alone: "Bakugo" is Katsuki, whatever the bot has
+ * called a sister of his. A name fewer people have ("Mina Sato") counts only while that person is about, and none does
+ * once the one of canon has been in the scene since.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {{cast?: string[], changes?: {replies?: {names: string[]}[]}}} state
+ * @returns {string[]}
+ */
+function namesakes(index, state) {
+    const replies = state.changes?.replies ?? [], seen = new Map();
+    const note = (names, ago) => { for (const n of names ?? []) if (!seen.has(n)) seen.set(n, ago); };
+    note(state.cast, 0);
+    for (let i = replies.length - 1, ago = 0; i >= 0 && ago < NAMESAKE_REPLIES; i--, ago++) note(replies[i].names, ago);
+    const made = new Map(), theirs = new Map();
+    for (const [label, ago] of seen) {
+        const key = norm(plainLetters(label).replace(/\([^)]*\)/g, ' ').replace(RE_HONORIFIC, '').replace(/["“”*]/g, ' ')), words = key.split(' ').filter(Boolean);
+        if (index.byName.has(key) || (words.length === 2 && index.byName.has(`${words[1]} ${words[0]}`))) {
+            // Someone of canon, by their full name or one that is not such a first name.
+            if (words.length > 1 || !EVERYDAY_NAMES.has(key)) for (const e of index.byName.get(key) ?? index.byName.get([...words].reverse().join(' ')) ?? []) for (const n of e.names) if (!/\s/.test(n)) theirs.set(norm(n), Math.min(ago, theirs.get(norm(n)) ?? Infinity));
+        } else if (words.length === 2 && /^\p{L}/u.test(words[0])) {
+            for (const [w, other] of [words, [...words].reverse()]) {
+                if (!index.byName.has(w) || NOT_A_MENTION.has(w) || !isGivenName(index, w)) continue;
+                // "Mei Hatsumei": hers, with a slip in it.
+                if (index.byName.get(w).some(e => e.names.some(n => norm(n).split(' ').some(x => x !== w && x.length >= 4 && other.startsWith(x.slice(0, 4)))))) continue;
+                if (ago < (EVERYDAY_NAMES.has(w) ? NAMESAKE_REPLIES : NAMESAKE_NOW)) made.set(w, Math.min(ago, made.get(w) ?? Infinity));
+            }
+        }
+    }
+    return [...made].filter(([w, ago]) => !((theirs.get(w) ?? Infinity) <= ago)).map(([w]) => w);
+}
 
 /**
  * The names under which the player's own character stands in the story and which a person of canon has too: "Kai" in the
@@ -9479,8 +10564,7 @@ const EVERYDAY_NAMES = new Set(['anna', 'bruce', 'bruno', 'dai', 'daigo', 'david
  * @returns {string[]}
  */
 function sharedNames(index, persona, setup, own, said = '') {
-    const entriesOf = n => [...(index.byName.get(n) ?? []), ...(index.localNames ?? []).filter(x => x.key === n).flatMap(x => index.byName.get(norm(x.to)) ?? [])];
-    const isFirstName = n => entriesOf(n).some(e => e.names.some(x => { const w = norm(x).split(' '); return w.length > 1 ? w[0] === n && !x.includes('/') && !index.turned?.has(norm(x)) : w[0] === n && EVERYDAY_NAMES.has(n); }));
+    const entriesOf = n => entriesUnder(index, n), isFirstName = n => isGivenName(index, n);
     const everything = norm([persona?.text, setup, said].filter(Boolean).join(' \n '));
     const says = n => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(n)}(?![\\p{L}\\p{N}])`, 'u').test(everything);
     // "Mei Hatsume" or "Hatsume" somewhere in the persona: the player means her. "Todoroki" alone does not mean Rei.
@@ -9519,7 +10603,7 @@ function withoutNames(index, names) {
     index.unnamed ??= new Map();
     if (index.unnamed.has(key)) return index.unnamed.get(key);
     const without = map => new Map([...map].filter(([n]) => !hidden.has(n)));
-    const view = Object.assign(Object.create(index), { hidden, byName: without(index.byName), dossiers: without(index.dossiers), localNames: (index.localNames ?? []).filter(x => !hidden.has(x.key)), views: new Map(), fullNames: undefined, peopleTable: undefined });
+    const view = Object.assign(Object.create(index), { hidden, byName: without(index.byName), dossiers: without(index.dossiers), localNames: (index.localNames ?? []).filter(x => !hidden.has(x.key)), views: new Map(), within: new Map(), fullNames: undefined, peopleTable: undefined });
     if (index.unnamed.size >= VIEWS_KEPT) index.unnamed.clear();
     index.unnamed.set(key, view);
     return view;
@@ -9534,6 +10618,7 @@ const NO_NAME = 'Playersowncharacter';
  * @param {object} state See readState in core.js
  */
 function withoutSharedNames(index, state) {
+    state = castAsKnown(index, state);
     if (!index?.hidden?.size) return state;
     const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...index.hidden].map(escapeRegex).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
     const word = s => norm(/^\s+([\p{L}'’-]+)/u.exec(s)?.[1] ?? '').replace(/s$/, '');
@@ -9577,7 +10662,9 @@ function whoIsPlayed(index, answers, persona, setup = '') {
     const mine = (answers ?? []).filter(a => !a.speaker || !persona?.name || a.speaker === persona.name).at(-1);
     // "Player: Kai (fire from the hands)" is no more than the name the player gave: whose it is, the persona has to say.
     const bare = mine && known(mine.name) && EVERYDAY_NAMES.has(personaName(mine.name)) && !RE_AS_CANON.test(mine.text) ? personaName(mine.name) : null;
-    const isOwn = !!mine && (RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text));
+    // "Player: Kai Mori (first-year, Quirk Ember Palm)" says as much as "own character": nobody the book knows.
+    const isNew = !!mine && !inAnswer(mine).found && (!nameOnly || (EVERYDAY_NAMES.has(nameOnly) && personaName(mine.name).split(' ').length > 1));
+    const isOwn = !!mine && (RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text) || isNew);
     const shared = mine && !isOwn && !bare ? [] : sharedNames(index, persona, setup, isOwn, bare ? mine.text : '');
     const byPersona = shared.includes(nameOnly) ? null : nameOnly;
     if (mine) return { ...(bare && shared.includes(bare) ? { kind: 'own', text: '', hold: false, ...nobody } : answered(mine)), shared: bare && !shared.includes(bare) ? [] : shared, said: `${mine.name}|${mine.text}` };
@@ -9590,7 +10677,11 @@ function whoIsPlayed(index, answers, persona, setup = '') {
     for (const source of [persona?.text, setup]) for (const m of plainLetters(source).matchAll(RE_PLAYS)) {
         const words = m[1].trim().split(/\s+/);
         for (let n = words.length; n > 0; n--) {
+            // "Name: Mina Sato", "Shota Aizawa's daughter": the first word alone is not who is meant.
+            if (n < words.length && /^\p{Lu}/u.test(words[n])) continue;
             const found = known(words.slice(0, n).join(' '));
+            // "I'm curious", "I am nine years old".
+            if (found && (ALSO_A_WORD.has(found) || WORD_CLUES.has(found) || CAPITALS_ONLY.has(found)) && !/^\p{Lu}/u.test(words[0])) continue;
             if (found && !shared.includes(found)) return { kind: 'open', text: '', hold: true, ...person(found, label(found)), shared };
         }
     }
@@ -9598,9 +10689,8 @@ function whoIsPlayed(index, answers, persona, setup = '') {
     const namesake = shared.length ? (index.byName.get(shared[0]) ?? []).flatMap(e => e.names).find(n => norm(n).startsWith(`${shared[0]} `) && !/[/()]/.test(n)) ?? null : null;
     return { kind: 'open', text: '', hold: false, ...nobody, shared, namesake };
 
-    function answered(answer) {
-        // "Izuku Midoriya at 95 percent of One For All": the name is as much of it as the book knows.
-        let mine = answer;
+    /** An answer with the name as much of it as the book knows: "Izuku Midoriya at 95 percent of One For All". `found` is whom it names. */
+    function inAnswer(mine) {
         const words = mine.name.split(/\s+/);
         if (!known(mine.name)) for (let n = words.length - 1; n > 0; n--) {
             const lead = words.slice(0, n).join(' ');
@@ -9608,8 +10698,12 @@ function whoIsPlayed(index, answers, persona, setup = '') {
             mine = { name: lead, text: [words.slice(n).join(' '), mine.text].filter(Boolean).join(', ') };
             break;
         }
-        if (RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text)) return { kind: 'own', text: '', hold: false, ...nobody };
-        const named = known(mine.name) ?? mine.name.split(/\s*\/\s*/).map(known).find(Boolean) ?? byPersona;
+        return { ...mine, found: known(mine.name) ?? mine.name.split(/\s*\/\s*/).map(known).find(Boolean) ?? null };
+    }
+    function answered(answer) {
+        const mine = inAnswer(answer);
+        if (isNew || RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text)) return { kind: 'own', text: '', hold: false, ...nobody };
+        const named = mine.found ?? byPersona;
         if (!named) return { kind: 'own', text: '', hold: false, ...nobody };
         const who = person(named, known(mine.name) ? mine.name.trim() : label(named));
         if (RE_AS_CANON.test(mine.text)) return { kind: 'canon', text: '', hold: false, ...who };
@@ -9619,7 +10713,12 @@ function whoIsPlayed(index, answers, persona, setup = '') {
 }
 
 /** Whom the player plays in this state of the chat. With the setting off the bot is not asked and its answers do not count. */
-const playerIn = (index, state, cfg) => whoIsPlayed(index, cfg.playerCharacter ? (state.changes?.players ?? []).filter(a => !(state.changes?.struck ?? []).includes(`${a.name}|${a.text}`)) : [], state.persona, state.setup);
+function playerIn(index, state, cfg) {
+    const who = whoIsPlayed(index, cfg.playerCharacter ? (state.changes?.players ?? []).filter(a => !(state.changes?.struck ?? []).includes(`${a.name}|${a.text}`)) : [], state.persona, state.setup);
+    // Others the story has made up have first names of canon's people too (see namesakes); not the name of whom the player plays.
+    const more = namesakes(index, state).filter(n => !who.shared.includes(n) && !who.names.includes(n) && !who.keys.has(n));
+    return more.length ? { ...who, shared: [...who.shared, ...more] } : who;
+}
 
 /** The note on whom the player plays: the question, or the answer given back. */
 function formatPlayer(who) {
@@ -9650,7 +10749,7 @@ function formatChanges(changes, reached = [], early = [], asks = []) {
     const known = [...changes.slice(-CHANGES_SHOWN).map(c => `- ${c.name}: ${c.text}${c.era ? ` (since ${c.era})` : ''}`), ...reached.map(x => `- ${x.label}: ${x.title}, earlier than in canon`)];
     if (known.length) lines.push('Changed so far. Whatever these rule out did not happen, in the past or later, even where an entry tells it:', ...known);
     if (early.length) lines.push('Not yet reached, and only if what is played brings it about, never because canon has it later. If it does, write the code for that person once, in that reply; it is kept, and after that their other code goes there again:', ...early.map(x => `- ${x.label}=${x.code} ${x.title}: ${x.when}`));
-    if (asks.length) lines.push('To be answered in this reply. Canon has the following behind it by now, and the person was in your scenes when it was due. What the chat and the player\'s set-up show decides whether it happened in this story; if they show nothing about it, it happened. Play the reply by that answer, and write it once in the MHA_CURRENT comment, before Cast: Happened: Name (yes), or Happened: Name (no, what is true instead).', ...asks.map(x => `- ${x.label}: ${x.what}. Did it happen?`));
+    if (asks.length) lines.push('To be answered in this reply. Canon has the following behind it by now, and each of these people was in your scenes when it was due or has been changed by this story. What the chat and the player\'s set-up show decides whether it happened in this story; if they show nothing about it, it happened. Play the reply by that answer, and write it once in the MHA_CURRENT comment, before Cast: Happened: Name (yes), or Happened: Name (no, what is true instead).', ...asks.map(x => `- ${x.label}: ${x.what}. Did it happen?`));
     return `${lines.join('\n')}]`;
 }
 const CHANGES_SHOWN = 30;
@@ -9668,6 +10767,8 @@ function settleTurns(turns, answers, known) {
         if (turn) turn.said = a;
     }
 }
+/** How a turning point that did not come is put where the bot has said no more than "no". */
+const NOT_SO = 'it did not happen that ';
 /** An answer given again in the next replies is the same answer. */
 const sayOnce = list => list.filter((a, i) => !(i && a.yes === list[i - 1].yes && a.text === list[i - 1].text && a.at - list[i - 1].at < 4));
 
@@ -9693,7 +10794,9 @@ function whatIfsNow(index, state, prefs = {}) {
     said.isAbout = isAbout;
     said.notes = (state.changes?.notes ?? []).filter(n => !struck.has(`${n.name}|${n.text}`)).map(n => ({ name: n.name, text: n.text, at: n.at ?? 0, place: timeOf(n.era) }));
     said.stood = w => (state.changes?.replies ?? []).filter(r => (timeOf(r.era) ?? -1) > w.from && (r.there ?? []).some(n => names(w).has(norm(n)))).length;
-    const all = sayOnce((state.changes?.answers ?? []).filter(a => a.yes || !struck.has(`${a.name}|${a.text}`)));
+    // Behind a bare "no" the list shows words of its own, and those are what is struck out.
+    const isStruck = a => struck.has(`${a.name}|${a.text}`) || (!a.text && [...struck].some(s => s.startsWith(`${a.name}|${NOT_SO}`)));
+    const all = sayOnce((state.changes?.answers ?? []).filter(a => a.yes || !isStruck(a)));
     if (!all.length) return activeWhatIfs(said);
     // What the rest of the chat says comes first: an answer is about a turning point that was still open.
     const known = activeWhatIfs(said);
@@ -9722,8 +10825,8 @@ function fromStart(index, mask) {
     return best;
 }
 
-/** "Dr. Sato" and "Mrs. Sato" are not Rikido, the student: hardly any surname in Japan is more common. */
-const RE_OTHER_SATO = /(?<![\p{L}\p{N}])(?:Dr|Doctor|Nurse|Officer|Detective|Professor|Prof|Mr|Mister|Mrs|Ms|Miss)\.?\s+Satou?(?![\p{L}\p{N}])/u;
+/** "Dr. Sato" and "Mrs. Sato" are not Rikido, the student, "Officer Goto" is not Muscular: hardly any surnames in Japan are more common. */
+const RE_OTHER_SATO = /(?<![\p{L}\p{N}])(?:Dr|Doctor|Nurse|Officer|Detective|Inspector|Professor|Prof|Mr|Mister|Mrs|Ms|Miss)\.?\s+(?:Sat(?:ou?|ō)|Sasaki|Got(?:ou?|ō)|Suzuki|Sait(?:ou?|ō)|Kud(?:ou?|ō)|Takagi)(?![\p{L}\p{N}])/u;
 
 /** Between a description, or a number, and the name it belongs to: "the pale, six-armed Nomu", but not "out of the dark a Nomu". */
 const LITTLE_WORDS = "(?:an?|the|th(?:is|at|ese|ose)|its?|his|her|their|my|your|our|of|in|on|at|to|from|for|by|with|and|or|as|but|is|was|are|were|when|while|then|later|one|every|each|no)(?![a-z'-])";
@@ -9883,6 +10986,9 @@ function nearestEra(mask, eraIdx, total) {
     return best;
 }
 
+/** What may stand behind a name without being a family name. */
+const RE_TITLE_WORD = /^(?:sensei|senpai|san|kun|chan|sama|hero|jr\.?|sr\.?|nomu|ii|iii)$/i;
+
 /**
  * Chooses the character entries for this turn.
  * @param {ReturnType<typeof buildCharacterIndex>} index
@@ -9901,7 +11007,7 @@ function selectCharacters(index, state, settings = {}) {
     result.playerText = formatPlayer(played);
     // Without a known era the book keeps its own keys, so setup pages and start commands behave as before.
     if (eraIdx === undefined) return result;
-    state = withLocalNames(index, withKinds(index, state, eraIdx), eraIdx);
+    state = castAsKnown(index, withLocalNames(index, withKinds(index, state, eraIdx), eraIdx));
     const longAgo = isPastPeriod(state.era);
     // What-ifs that hold in this story and that the book has pages for (see whatif.js).
     const whatIfs = state.whatIfs instanceof Map ? state.whatIfs : new Map();
@@ -9932,14 +11038,22 @@ function selectCharacters(index, state, settings = {}) {
         if (known) return [known.trim()];
         return String(label).replace(/\([^)]*\)/g, ' ').split(/\s*\/\s*/).map(x => x.trim()).filter(Boolean);
     };
+    /** "Yui=YK08" while the Cast line has a Yui Tanabe: the code was meant for her, and she is nobody of the book. */
+    const isNamesake = (name, aliases) => !/\s/.test(String(name).trim()) && (state.cast ?? []).some(label => {
+        const words = String(label).trim().split(/\s+/);
+        return words.length === 2 && norm(words[0]) === norm(name) && /^\p{Lu}/u.test(words[1]) && !RE_TITLE_WORD.test(words[1]) && !aliases.has(norm(label)) && !entriesFor([label]).length
+            && ![...aliases].some(a => a.split(' ').includes(norm(words[1])));
+    });
     const addPerson = (label, source) => {
-        const names = namesIn(label);
+        let names = namesIn(label);
+        // "Aizawa-sensei" from a list that has not been gone through yet.
+        if (names.length && !entriesFor(names).length) { const inside = namesWithin(index, label); if (inside.length) names = [inside[0]]; }
         if (!names.length || names.some(n => claimed.has(norm(n)))) return;
         // Claim every spelling this person goes by, so "Tomura" later is not taken for someone new.
         const aliases = new Set(names.map(norm));
         for (const e of entriesFor(names)) for (const n of namesNow(e)) aliases.add(norm(n));
         for (const a of aliases) claimed.add(a);
-        const code = [...(state.assignments ?? []), ...(state.earlierCodes ?? [])].find(a => a.names.some(x => aliases.has(norm(x))))?.code ?? null;
+        const code = [...(state.assignments ?? []), ...(state.earlierCodes ?? [])].find(a => a.names.some(x => aliases.has(norm(x)) && !isNamesake(x, aliases)))?.code ?? null;
         present.push({ label: names.join(' / '), names, source, code, aliases });
     };
     // ---- dossiers asked for ---------------------------------------------------------------------------------------
@@ -9975,7 +11089,7 @@ function selectCharacters(index, state, settings = {}) {
     for (const a of state.assignments ?? []) {
         const aliases = new Set(a.names.map(norm));
         for (const e of entriesFor(a.names)) for (const n of namesNow(e)) aliases.add(norm(n));
-        if ([...aliases].some(n => inLatestReply.has(n))) addPerson(a.names.join(' / '), 'tracked by the bot and in its latest reply');
+        if ([...aliases].some(n => inLatestReply.has(n)) && !a.names.every(n => isNamesake(n, aliases))) addPerson(a.names.join(' / '), 'tracked by the bot and in its latest reply');
     }
     // Someone on the phone or in a chat is talking in the scene. The bot lists them in Cast in one reply and leaves
     // them out of the next, and the player answering a text rarely writes the name.
@@ -9991,6 +11105,8 @@ function selectCharacters(index, state, settings = {}) {
     if (cfg.trackerPresence) for (const name of state.trackerPresent ?? []) addPerson(name, 'placed in the scene by the tracker');
     // Somebody inside the walls, in the dark or behind a door is seldom in either, though the reply is a quarrel with them.
     if (cfg.contactsPresent) for (const name of findHidden(index, state.botText ?? '', state.beat)) addPerson(name, 'spoken to in the latest reply');
+    // Many bots list only the others. Whom the player plays is there all the same, except in a scene of long ago.
+    if (played?.said && played.names.length && !(longAgo && (state.changes?.replies ?? []).some(x => x.era && !isPastPeriod(x.era)))) addPerson(played.names[0], 'whom you play');
     // Creatures never go in the Cast line or the tracker, which the bot keeps for people: the High-Ends fought
     // through twenty replies in the Jaku laboratory without once being listed. One named in the latest reply, or
     // in the HUD's Scene line, is in the scene.
@@ -10014,8 +11130,28 @@ function selectCharacters(index, state, settings = {}) {
     // bot's own code.
     const nowPeriod = /^MHA-\d\d$/.test(String(state.era)) ? periodOf(state.era) : null;
     const factsText = cfg.standInStates || cfg.bookStarts ? factText((state.facts ?? []).join('\n')) : '';
-    /** The player's facts for the story name this person: the story has left canon for them. */
+    /** The player's facts for the story name this person. */
     const inFacts = (person, text = factsText) => !!text && [...person.aliases].some(a => a.length >= 3 && new RegExp(`(?<![a-z0-9])${escapeRegex(a)}(?![a-z0-9])`).test(text));
+    const speaker = [state.persona?.name, String(state.persona?.name ?? '').split(' ')[0]].map(n => norm(n ?? '')).filter(Boolean);
+    /** Where a part of a fact names them: not "Midoriya" in "Inko Midoriya" or "Akira Midoriya", who are others. */
+    const namedAt = (person, part) => [...person.aliases].filter(a => a.length >= 3).flatMap(a => [...part.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(a)}(?![\\p{L}\\p{N}])`, 'giu'))].filter(m => {
+        const before = /(\p{Lu}[\p{L}'’-]*)\s+$/u.exec(part.slice(0, m.index));
+        if (!before) return true;
+        const w = norm(before[1]);
+        return person.aliases.has(w) || person.aliases.has(`${w} ${a}`) || (!index.byName.has(`${w} ${a}`) && !speaker.includes(w) && (OPENS_A_FACT.has(w) || (before.index === 0 && NOT_A_MENTION.has(w))));
+    }).map(m => ({ at: m.index, end: m.index + m[0].length })));
+    const factParts = line => plainLetters(line).replace(/[’']s\b/g, '').split(/(?<!\b(?:Mr|Mrs|Ms|Dr|Mt|St|Prof))[.;!?]+(?:\s+|$)|,\s+(?:and|but|while|so)\s+/).filter(x => x && !RE_JUST_KNOWS.test(x));
+    /** A fact is about them: more than who knows, trusts or has met whom. */
+    const factsAbout = person => (state.facts ?? []).some(line => factParts(line).some(part => namedAt(person, part).length));
+    /** A part of a fact says that something about this person is not as canon has it. */
+    const factTurns = (person, line) => factParts(line).some(part => {
+        if (!RE_FACT_CHANGES.test(part)) return false;
+        const hits = namedAt(person, part);
+        if (!hits.length) return false;
+        if (RE_FACT_CHANGES.test(part.replace(RE_LOOSE, ' '))) return true;
+        // A small word ("not", "left", "early") counts for the one it is said of: their name in front of it, and nobody else between.
+        return [...part.matchAll(RE_LOOSE)].some(m => hits.some(h => { const between = part.slice(h.end, m.index); return h.end <= m.index && !/\b(?:I|my|me|and|who|that)\b|\p{Lu}/u.test(between) && between.trim().split(/\s+/).length <= 4; }));
+    });
     // ---- what this story has changed ------------------------------------------------------------------------------
     // A flashback shows people as they were: a note made in a later period says nothing about an earlier one.
     const placeInTime = timeOf;
@@ -10043,13 +11179,14 @@ function selectCharacters(index, state, settings = {}) {
             const since = replies.filter(y => y.place !== null && y.place > x.period && [...y.names].some(n => aliases.has(n))).length;
             // A state from after the turn, or the moment itself, that the bot has already given them settles it.
             const coded = given.some(c => x.codes.includes(c.code) || states.some(e => e.code === c.code && (firstOf(e) ?? -1) > x.period));
-            return { ...x, said: undefined, answer: x.said ?? null, met: replies.some(y => y.place === x.period && [...y.names].some(n => aliases.has(n))), since, coded };
+            return { ...x, what: askedAs(x.what, whatIfs), said: undefined, answer: x.said ?? null, met: replies.some(y => y.place === x.period && [...y.names].some(n => aliases.has(n))), since, coded };
         });
     };
     const denied = [];
     for (const name of new Set(answers.filter(a => !a.yes).map(a => a.name))) {
         const names = namesIn(name);
-        for (const x of turnsOf(names, aliasesOf(names))) if (x.answer && !x.answer.yes) denied.push({ name: x.answer.name, text: x.answer.text || `it did not happen that ${x.what}`, era: x.answer.era, at: x.answer.at, turn: x.period, given: [], ...(fits(x.id) ? { fits: true } : {}) });
+        const aliases = aliasesOf(names);
+        for (const x of turnsOf(names, aliases)) if (x.answer && !x.answer.yes && !denied.some(d => d.turn === x.period && aliases.has(norm(d.name)))) denied.push({ name: x.answer.name, text: x.answer.text || `${NOT_SO}${x.what}`, era: x.answer.era, at: x.answer.at, turn: x.period, given: [], ...(fits(x.id) ? { fits: true } : {}) });
     }
     const changes = cfg.storyChanges ? mergeChanges(index, [...denied, ...(state.changes?.notes ?? []).filter(n => begunBy(n.era))].filter(n => !(state.changes?.struck ?? []).includes(`${n.name}|${n.text}`)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) : [];
     const asks = [];
@@ -10064,7 +11201,11 @@ function selectCharacters(index, state, settings = {}) {
     /** The first message in which the bot gave this person this code. */
     const firstGiven = (person, code) => Math.min(Infinity, ...(state.changes?.codes ?? []).filter(c => c.code === code && c.names.some(n => person.aliases.has(norm(n)))).map(c => c.first ?? Infinity));
     /** One of the player's facts says something about this person that canon's course may not survive. */
-    const factChanges = (person, ids) => cfg.storyChanges && (state.facts ?? []).some(line => RE_FACT_CHANGES.test(line) && inFacts(person, factText(line)) && !(ids.size && coveredBy(ids, line)));
+    const factChanges = (person, ids) => cfg.storyChanges && (state.facts ?? []).some(line => factTurns(person, line) && !(ids.size && coveredBy(ids, line)));
+    /** The last word of this story on them is that they are dead. */
+    const isDead = person => { const last = changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).at(-1); return !!last && saysDead(last.text, [...person.aliases]); };
+    /** The period in which this story noted them as dead, or null. */
+    const diedIn = person => (isDead(person) ? placeInTime(changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).at(-1)?.era) ?? nowPlace ?? 0 : null);
     /** They stand in the scene in person, by the Cast line. */
     const isBodily = person => (state.cast ?? []).some(n => person.aliases.has(norm(n)) && isThere((state.castFull ?? []).find(x => x.name === n)?.full ?? n));
     const reachedEarly = (person, e) => (state.changes?.codes ?? []).some(c => c.code === e.code && begunBy(c.era) && c.names.some(n => person.aliases.has(norm(n))));
@@ -10081,7 +11222,7 @@ function selectCharacters(index, state, settings = {}) {
         };
         const known = states.filter(e => e.code).map(e => ({ e, from: begun(e) })).filter(x => x.from !== null);
         if (known.some(x => GONE_STATE.test(stateTitle(x.e, index)))) return null;
-        if (inFacts(person)) return null;
+        if (factsAbout(person)) return null;
         const earlier = known.filter(x => x.from < nowPeriod && has(x.e.usable ?? 0n, eraIdx));
         if (!earlier.length) return null;
         const latest = Math.max(...earlier.map(x => x.from));
@@ -10131,11 +11272,19 @@ function selectCharacters(index, state, settings = {}) {
         let held = null, heldAs = null, asked = false;
         if (cfg.storyChanges && !longAgo) for (const x of turnsOf(person.names, person.aliases)) {
             // Their pages say what is true without it.
-            if (fits(x.id)) continue;
+            if (fits(x.id) || HANGS_ON.some(([words, id]) => fits(id) && words.test(x.what))) continue;
             // A route that rules the death out leaves no question: the pages stay those of before it.
             if (x.id && [...whatIfs.keys()].some(id => ROUTE_NOTES.get(id)?.rules === x.id)) { held = x.period; heldAs = x.as; break; }
             // Whom canon has dead by now, and who stands in the scene all the same.
             const stands = x.dead && !x.answer && isBodily(person);
+            // Dead in this story: nothing that was still to come for them is a question any more. They stay as they were when they died.
+            const died = !x.answer && !stands ? diedIn(person) : null;
+            if (died !== null) {
+                if (x.dead || x.coded || died > x.period) continue;
+                held = x.period;
+                heldAs = x.as;
+                break;
+            }
             if (x.answer ? x.answer.yes || change?.turn === undefined : x.coded && !changed && !stands) continue;
             if (!x.answer) {
                 if (!x.met && !changed && !stands) continue;
@@ -10219,7 +11368,7 @@ function selectCharacters(index, state, settings = {}) {
         // Off canon's course: the story has changed this person, and what canon has them do next may never happen.
         // A note made together with the code of a power that came early is about that power (powerOnly); the rest of
         // canon's course is still ahead of them.
-        const mine = isPlayer(person);
+        const mine = isPlayer(person), dead = cfg.storyChanges && isDead(person);
         const offCourse = changed || held !== null || mine;
         // A power that came early is one more thing about the person, beside the state they are in: the bot writes its
         // code once, and from then on it goes along until canon has caught up with it.
@@ -10228,7 +11377,7 @@ function selectCharacters(index, state, settings = {}) {
             if (reachedEarly(person, e)) {
                 pick(e, person.label, `${e.code}, reached early in this story`);
                 if (!change) earlyReached.push({ label: person.label, code: e.code, title: stateTitle(e, index) });
-            } else if (!e.early.after || states.some(x => x.code === e.early.after && reachedEarly(person, x))) {
+            } else if (!dead && (!e.early.after || states.some(x => x.code === e.early.after && reachedEarly(person, x)))) {
                 earlyMenu.push({ label: person.label, code: e.code, title: stateTitle(e, index), when: e.early.when });
             }
         }
@@ -10243,12 +11392,20 @@ function selectCharacters(index, state, settings = {}) {
                 ?? coded.sort(byPriority)[0] ?? null;
             if (chosen) why = `state ${code} (assigned by the bot)`;
         }
-        if (!chosen && !offCourse) {
+        // The states usable in this era, in the book's order: by its own period, or by where it was placed (see buildCharacterIndex).
+        // A state filed under every period at once was never meant for the years long before the story.
+        const everywhere = (1n << BigInt(index.eras.length)) - 1n, byCode = new Map();
+        for (const e of states.filter(e => e.code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx) && !(longAgo && e.expl === everywhere))
+            .sort((a, b) => Number(has(b.expl, eraIdx)) - Number(has(a.expl, eraIdx)) || byPriority(a, b))) if (!byCode.has(e.code)) byCode.set(e.code, e);
+        const inOrder = () => [...byCode.values()].sort((a, b) => codeNumber(a.code) - codeNumber(b.code) || a.code.localeCompare(b.code));
+        /** The state the period finds this person in, in canon. */
+        const usual = () => {
+            let chosen = null, why = '', keepNotes = false;
             const defaults = states.filter(e => has(e.def, eraIdx)).sort(byPriority);
             // The book's own table says which state this person starts the period in. An entry whose keys fire in
             // this period is kept when it is that state or a moment of it; otherwise the table's state is used.
             // Not for someone the player's facts name: canon's course is not this story's for them.
-            const table = cfg.bookStarts && index.starts && !inFacts(person)
+            const table = cfg.bookStarts && index.starts && !factsAbout(person)
                 ? [...person.names.map(norm), ...person.aliases].map(n => index.starts.get(n)).find(Boolean) : null;
             const start = table?.get(eraIdx) ?? null;
             if (start) {
@@ -10274,9 +11431,18 @@ function selectCharacters(index, state, settings = {}) {
                 chosen = defaults[0];
                 why = `state ${chosen.code} (default for this era)`;
             }
+            return { chosen, why, keepNotes };
+        };
+        // Once the main event of the period is over nobody is as it found them. Whoever has had no code by then, and has states that
+        // come later, gets none by default: the bot chooses among the later ones.
+        let late = false;
+        if (!chosen && !offCourse) {
+            const start = usual(), order = state.eventOver && cfg.stateMenu && start.chosen?.code ? inOrder() : [];
+            late = order.length > 1 && order.findIndex(e => e.code === start.chosen.code) < order.length - 1;
+            if (!late) ({ chosen, why, keepNotes } = start);
         }
         let standIn = false;
-        if (!chosen && !offCourse) {
+        if (!chosen && !offCourse && !late) {
             const stand = standInFor(states, person);
             if (stand) {
                 chosen = stand;
@@ -10298,18 +11464,16 @@ function selectCharacters(index, state, settings = {}) {
 
         // What the bot could move this person on to: the states usable in this era, in the book's order, from
         // the current one. Shown to the bot so that it can advance people other than the one it is watching.
-        if (cfg.stateMenu && !asked && !mine) {
-            const byCode = new Map();
-            // Usable here: by its own period, or by where it was placed (see buildCharacterIndex).
-            // A state filed under every period at once was never meant for the years long before the story.
-            const everywhere = (1n << BigInt(index.eras.length)) - 1n;
-            const usable = states.filter(e => e.code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx) && !(longAgo && e.expl === everywhere))
-                .sort((a, b) => Number(has(b.expl, eraIdx)) - Number(has(a.expl, eraIdx)) || byPriority(a, b));
-            for (const e of usable) if (!byCode.has(e.code)) byCode.set(e.code, e);
+        if (cfg.stateMenu && !asked && !mine && !dead) {
             if (chosen?.code && !byCode.has(chosen.code)) byCode.set(chosen.code, chosen);
-            const ordered = [...byCode.values()].sort((a, b) => codeNumber(a.code) - codeNumber(b.code) || a.code.localeCompare(b.code));
-            const from = chosen ? Math.max(0, ordered.findIndex(e => e.code === chosen.code)) : 0;
-            const options = ordered.slice(from, from + Math.max(2, cfg.stateMenuOptions));
+            const ordered = inOrder(), most = Math.max(2, cfg.stateMenuOptions);
+            // The one the period has for them comes first for somebody this story has changed: it is still the likeliest, but it is not sent unasked.
+            const likely = !chosen && offCourse && !state.eventOver ? usual().chosen : null;
+            const from = Math.max(0, ordered.findIndex(e => e.code === (chosen ?? likely)?.code)), rest = ordered.slice(from + 1);
+            // Many small moments share a number. Two of them, and then the ones that lie further on.
+            const further = rest.filter(e => codeNumber(e.code) > codeNumber(ordered[from]?.code)), near = rest.filter(e => codeNumber(e.code) === codeNumber(ordered[from]?.code)).slice(0, Math.max(2, most - 1 - further.length));
+            const options = !chosen && state.eventOver ? ordered.slice(-most)
+                : [...new Set(likely && from ? [ordered[from], ...rest.slice(0, 2), ...ordered] : [...ordered.slice(from, from + 1), ...near, ...further])].slice(0, most);
             if (options.length > (offCourse ? 0 : 1)) {
                 // The bot carries a code from an earlier period while later states are on offer: it has not moved
                 // this person on. The code still loads, because an explicit state outranks the era, and the menu
@@ -10523,7 +11687,7 @@ function selectCharacters(index, state, settings = {}) {
             const loaded = own.filter(p => !p.cut).reduce((sum, p) => sum + p.chars - (index.byUid.get(p.uid)?.added ?? 0), 0);
             // A portrait written for the years before the story only says how they were then; the long record says how
             // they turned out.
-            const ofThen = own.some(p => { const e = index.byUid.get(p.uid); return e?.kind === 'p' && !e.group && e.def !== 0n && index.eras.every((era, i) => !has(e.def, i) || era.startsWith('MHA-VIG-')); });
+            const ofThen = own.some(p => { const e = index.byUid.get(p.uid); return e?.kind === 'p' && !e.group && e.def !== 0n && index.eras.every((era, i) => !has(e.def, i) || era.startsWith('MHA-VIG-') || (era === 'MHA-00' && String(state.era).startsWith('MHA-VIG-'))); });
             if (cfg.mannerWhenThin && !ofThen && loaded < THIN_CHARS && thinPeople < MANNER_PEOPLE) {
                 const found = best(MANNER_SECTIONS);
                 // One section after another, in the order above, until the person has about enough.
@@ -10651,14 +11815,74 @@ function isCharactersBook(index, entries) {
     return same >= entries.length * 0.6;
 }
 
-return { CHARACTER_DEFAULTS, normalizeName, buildCharacterIndex, characterView, dossierPagesToKeep, dossierPageExtras, pageExtrasOf, findDossier, findDossierRequests, findMentions, namesSomeone, findSceneLineMentions, findHidden, findContacts, splitRecord, addRecordInfo, readingRecords, addStartingStates, cutRecord, formatStateMenu, mergeChanges, withoutNames, withoutSharedNames, whoIsPlayed, playerIn, formatPlayer, formatChanges, whatIfsNow, selectCharacters, isCharactersBook };
+return { CHARACTER_DEFAULTS, normalizeName, buildCharacterIndex, characterView, dossierPagesToKeep, dossierPageExtras, pageExtrasOf, findDossier, findDossierRequests, findMentions, namesSomeone, findSceneLineMentions, findHidden, findContacts, splitRecord, addRecordInfo, readingRecords, addStartingStates, cutRecord, formatStateMenu, mergeChanges, isEverydayName, namesWithin, castAsKnown, namesakes, withoutNames, withoutSharedNames, whoIsPlayed, playerIn, formatPlayer, formatChanges, whatIfsNow, selectCharacters, isCharactersBook };
+})();
+
+// ---- lib/marks.js ----
+const __mha_marks = (() => {
+
+/**
+ * MHA - Helper Bot Extension — how far a front has got, read from the state codes of its people.
+ *
+ * For each battle of the story book (by the id of its timetable): state code and the scene that must have happened before
+ * anybody can be in that state. "BK12I:07.17": Bakugo is in the state "The hit to the chest" once Shigaraki has landed the blow.
+ * Only states that tell an event of the battle itself are in here: not that somebody is back on their feet, which says nothing of
+ * how far the others on that front are, and no state that belongs to another battle. See `ownFront` in fronts.js.
+ */
+const MARKS = Object.freeze({
+    // The League of Villains attacks the U.S.J.
+    'usj': 'AZ04:07.02',
+    // The night of the Hero Killer and the Nomu in Hosu
+    'hosu-night': 'SN07:07.12 SN08:08.02 SN09:09.04 SN10:09.09',
+    // The Vanguard Action Squad attacks the forest camp
+    'forest-camp-attack': 'BK03:11.01 FK08R:10.01 MO08W:11.07',
+    // The Kamino raid and All Might's last battle
+    'kamino': 'KG04:04.06',
+    // The raid on the Shie Hassaikai estate
+    'hassaikai-raid': 'ER04:15.10 ER05:16.31 FG11T:13.12 MR06:15.21 OH06:16.05 OH07:16.31 OH08:16.35 OH09:16.47',
+    // Joint Training, fifth match: the lanes and the outburst
+    'joint-match-5': 'S09:06.19',
+    // The battle for Deika City
+    'deika': 'T06:04.02 T07:08.20',
+    // Ending takes Natsuo on the night of the dinner
+    'ending-attack': 'QE17R:06.11',
+    // The Paranormal Liberation War at Gunga and Jaku
+    'war-gunga-jaku': 'AZ08H:07.27 AZ08S:07.11 AZ09:07.28 AZ10:07.29 DB09:04.10 EB18D:04.12 EN07J:11.05 GT18C:05.06 GT18W:07.22 HK08:04.10 HK09E:04.17 MA18V:08.16 MY18C:08.04 OC05H:10.06 OC05R:12.42 OC05T:10.09 PM18G:02.26 RD18C:05.04 RU18C:02.18 RU18L:02.12 SK18G:04.28 SP04:12.30 T09A:02.29 T09C:07.31 T09E:07.12 T09I:07.37 T09R:07.03 T09V:09.09 TG08:04.12 TW08:04.10',
+    // Lady Nagant hunts Izuku in the rain
+    'nagant-in-the-rain': 'HK10N:07.24 NG07D:07.14 NG07K:07.16 NG08:07.22 NG09:07.23 S14N:07.03 S15:07.12 S15F:07.20',
+    // Star and Stripe's flight meets Shigaraki over the sea
+    'star-over-the-sea': 'AF09N:03.01 CS20I:04.01 CS20N:04.09 QP20L:05.10 SP20A:03.02',
+    // The final war: the trap at Troy and the split fronts
+    'final-war-opening': 'AF11A:05.12 AF11B:05.14 AF11C:05.20 AF12:05.21 AF12R:05.21 AF12T:05.21 BJ22E:07.21 BJ22H:07.18 BK11A:02.17 BK11B:02.21 BK11P:02.15 BK12:07.14 BK12C:07.14 BK12I:07.17 BK12R:07.08 BK13:07.18 BK13H:07.18 DB11A:04.08 DB11B:04.13 DB11C:04.23 DB11F:04.14 DB11L:04.26 DB12:04.27 DB12G:04.29 DB12P:04.27 DB22G:04.31 DB22T:04.05 EN09A:05.03 EN09B:05.07 EN09C:05.16 EN09D:05.17 EN09E:05.18 EN10:05.16 EN11:05.27 EN22T:05.27 ES22I:07.22 ES22O:07.21 HK10B:05.13 HW22J:05.28 JR22A:05.08 JR22B:05.10 JR22C:05.11 KD22H:09.23 KG09:10.07 KG22A:10.07 MK22R:02.09 MR12:07.17 MR12S:07.28 MR12T:08.10 NH22T:07.09 NM22L:02.26 OC22G:03.22 PM22R:10.07 S22D:03.05 S22I:03.02 S22Q:03.03 S22S:03.13 SJ22P:09.12 SJ22W:09.29 SP06A:09.03 SP22A:10.06 SP22L:10.02 SP22R:10.04 SP22S:09.14 ST08A:04.19 ST08B:04.22 ST08L:04.21 ST09:04.27 ST22K:04.04 T22D:07.25 T22F:07.06 T22G:02.08 T22K:02.22 TA22P:07.11 TG11:03.20 TG22C:03.06 TG22J:03.20 TK22A:05.08 TS22G:03.22 TS22O:03.11',
+    // The final war: the fronts merge
+    'final-war-merging': 'A18:21.04 A19:21.15 A20:21.47 AF22AS:21.43 AF22BC:21.37 AF22BL:21.42 AF22CH:21.11 AF22GL:21.35 AF22SC:21.45 AF22SH:08.35 AM22AR:21.04 AM22BC:21.54 AM22CG:21.33 AM22CR:21.49 AM22CT:21.29 AM22EJ:21.30 AM22FS:21.47 AM22LB:21.52 AM22MC:21.17 AM22PK:21.18 AM22R:21.02 AM22RR:21.08 AM22RW:21.22 AM22SG:21.14 AM22TF:21.25 AM22TM:21.26 AM22UI:21.23 BK22FL:08.45 BK22HD:08.43 CU22I:13.05 CU22N:13.18 DA22R:17.06 DB13:19.08 DB14:19.18 DB22H:19.18 DB22IC:19.08 EN22AP:19.20 EN22T:19.03 EN22UP:19.09 FG22RT:15.04 FT22I:19.12 GC22ST:21.55 GM22G:13.22 GM22J:14.05 GM22V:13.28 GM22W:13.27 GN22F:12.13 GN22U:12.06 HK22W:13.33 HS22B:13.26 HS22C:14.10 HS22G:13.22 IY22A:13.07 IZ22AM:21.24 IZ22BK:08.41 IZ22FR:08.37 IZ22G:08.32 IZ22KB:08.44 KN22RS:15.10 KR22G:13.22 LB22B:12.12 LB22S:11.03 ML22G:13.22 MM22P:13.34 NG22R:08.29 NG22S:12.07 NM22L:02.27 NT22I:19.12 OC09:20.26 OC10:20.38 OC22CL:20.37 OC22F:20.08 OC22K:20.18 OC22LD:20.36 OC22T:20.03 OC22V:20.27 OC22Z:20.26 RT22I:19.11 S22G:08.24 SK22F:11.06 SN15:21.37 SN16:21.44 SN22BC:21.37 SN22CT:21.42 SN22END:21.46 SS22M:13.06 ST22AX:19.18 ST22KX:19.05 T14:08.30 T22H:08.28 TG12:20.31 TG13:20.39 TG22B:20.16 TG22EX:20.31 TG22L:20.02 TG22MW:08.34 TG22OC:20.39 TG22SA:20.30 TG22SL:20.22 TG22SM:20.33 TG22TR:20.40 TH22RA:15.13 TH22RF:15.09 TH22VG:15.11 TI22H:19.15 TI22K:19.06 TI22S:19.14 TK22B:13.14 TS22I:08.30 TS22OI:20.10 TS22P:20.17 YA22BL:15.08 YA22LD:15.14 YA22RR:15.13',
+    // The final war: the last fights and Mount Fuji
+    'final-war-end': 'AM22NM:22.10 AZ14:26.07 AZ22CO:26.08 BK22FB:22.13 BK22FL:22.01 BK22GR:22.02 BK22HI:22.23 BK22KN:22.18 BK22LD:22.03 BK22LS:22.27 BK22OV:22.16 BK22PT:22.15 BK22VP:22.30 ER12:27.02 ER22HO:27.02 ES22KN:22.07 ES22OUT:22.06 IZ22AR:26.02 IZ22DS:24.03 IZ22EB:27.11 IZ22EN:24.31 IZ22GE:24.28 IZ22GR:24.34 IZ22LC:08.46 IZ22ME:24.30 IZ22OV:24.22 IZ22RA:27.05 IZ22RE:24.13 IZ22RW:27.04 IZ22SM:24.11 KG12:26.07 KG22CH:26.07 MB22TV:06.24 NT22RS:06.17 OC10:20.41 S18:24.03 S19:24.28 T15:24.03 T16:24.28 T17:26.01 TG13:20.41 TG22AP:20.42 TG22OC:20.41 TG22TR:20.41 TS22DS:24.03 TS22DU:24.05 TS22EN:28.11 TS22RJ:24.32 TS22TK:26.01',
+    // The takeover of I-Island's central tower
+    'iisland-takeover': 'WF07G:25.03',
+    // The defence of the castle ruins on Nabu
+    'nabu-castle': 'BK07:25.02 S24:25.02',
+    // A jewel theft, two cases and a chase across Otheon
+    'otheon-chase': 'RZ17G:08.01',
+    // Humarise's two-hour deadline
+    'two-hour-deadline': 'FX17G:18.03',
+    // The jailbreaker, the rider and the ship at West Harbor
+    'west-harbor': 'GD21G:10.02 GG05:07.03 VG21G:10.02',
+    // Captives scattered through the fortress landscapes
+    'fortress-landscapes': 'GD21G:15.01 GG07:16.07 GG08:16.09 GG09:18.02',
+    // The assault on Dark Might's palace and the hull
+    'palace-assault': 'GG11:23.05 GG12:26.04 GG13:26.05',
+});
+
+return { MARKS };
 })();
 
 // ---- lib/fronts.js ----
 const __mha_fronts = (() => {
-const { normalizeEra } = __mha_core;
+const { STAYED, laterArc, normalizeEra } = __mha_core;
 const { normalizeName } = __mha_characters;
-const { applyEdits } = __mha_whatif;
+const { applyEdits, saysDead } = __mha_whatif;
+const { MARKS } = __mha_marks;
 /**
  * MHA - Helper Bot Extension — the other fronts of a battle.
  *
@@ -10683,6 +11907,10 @@ const { applyEdits } = __mha_whatif;
  * A story that goes its own way names no scenes ("Scene=none") and moves through the event all the same: the tower falls
  * although nobody has played what comes before. So the scene menu gives the bot the stages of the event, and the bot writes
  * the one its reply has reached into the routing comment ("Scene=none; Stage=18"), or that the event is over.
+ * The player's own front can outrun the event: Bakugo is struck down six minutes into the last war, and nobody else is as far.
+ * The states the bot gives the people there tell (see marks.js). The scenes on offer then follow that front, while the others
+ * go on at their own pace.
+ *
  * Each reply, the bot is sent the lines of the current step for every front that the player is not on.
  *
  * On the player's own front the book's scenes bring people in one after another. A story that skips those scenes would wait
@@ -10692,6 +11920,7 @@ const { applyEdits } = __mha_whatif;
  *
  * Those of them who are not in the scene are sent as well, with the reminder that nobody waits for a cue.
  */
+
 
 
 
@@ -10737,6 +11966,13 @@ function readTimetables(entries) {
             return { label: asText(s.label), now: lines('now'), far: lines('far') };
         });
         if (fronts.length < 2 || steps.length < 1 || !codeStep.size) continue;
+        const order = new Map(fronts.map(f => [f.id, [...codeStep].filter(([, x]) => x.front === f.id).map(([code]) => code)]));
+        // State code -> where on which front its person can be in it at the earliest.
+        const marks = new Map();
+        for (const link of (MARKS[asText(t.id)] ?? '').split(' ').filter(Boolean)) {
+            const [state, scene] = link.split(':'), at = codeStep.get(scene);
+            if (at) marks.set(state, [...(marks.get(state) ?? []), { front: at.front, step: at.step, scene, place: order.get(at.front).indexOf(scene) }]);
+        }
         const arc = {
             uid: e.uid,
             id: asText(t.id) || String(e.uid),
@@ -10754,7 +11990,9 @@ function readTimetables(entries) {
                 who: asText(h.who), line: asText(h.line), members: membersOf(asText(h.who)), names: new Set([h.who, ...(Array.isArray(h.names) ? h.names : [])].map(normalizeName).filter(Boolean)),
                 to: new Set(Array.isArray(h.to) ? h.to : []), from: (Number(h.from) || 1) - 1, until: (Number(h.until) || steps.length) - 1,
             })),
-            codeStep,
+            // What-ifs with which it cannot take place.
+            unless: [].concat(e.meta.unless ?? []).map(String),
+            codeStep, order, marks, told: new Set([...marks.values()].flat().map(m => m.scene)),
             // What a what-if changes in these lines (see whatif.js).
             edits: Array.isArray(e.meta.edits) ? e.meta.edits : null,
         };
@@ -10766,10 +12004,39 @@ function readTimetables(entries) {
     return byEra;
 }
 
+/** The letters of a code tell whose it is, however the bot writes the name; these are two people's, and the name has to help. */
+const SHARED_LETTERS = new Set(['DA', 'EN', 'FT', 'GT', 'HS', 'KD', 'NG', 'NM', 'NT', 'RT', 'SK', 'SN', 'TA', 'TG', 'TS']);
+/**
+ * How far each front has got by the states of its people. A state that says nothing of the battle leaves standing what the one
+ * before it said, unless that one was given only once: then it was a slip. So it was when the person is back, reply after reply,
+ * in the very state they had before it. One that says something else replaces it.
+ */
+function ownFront(arc) {
+    const held = new Map();
+    const whose = (names, code) => { const letters = /^[A-Z]*/.exec(code)[0]; return SHARED_LETTERS.has(letters) || !letters ? `${letters} ${normalizeName(names[0]).split(' ').pop()}` : letters; };
+    return {
+        read(codes, i) {
+            for (const { names, code } of codes ?? []) {
+                const who = whose(names, code), now = held.get(who), marks = arc.marks.get(code);
+                if (now?.code === code) {
+                    now.times++;
+                    if (now.kept && code === now.before) now.marks = null;
+                } else held.set(who, { code, times: 1, before: now?.marks ? now.before : now?.code, ...(marks ? { marks, since: i } : now?.marks && (now.kept || now.times > 1) ? { marks: now.marks, since: now.since, kept: true } : {}) });
+            }
+        },
+        /** @returns {{front: string, step: number, scene: string, place: number, since: number}|null} the furthest */
+        of(front) {
+            let best = null;
+            for (const x of held.values()) for (const m of x.marks ?? []) if (m.front === front && (!best || m.place > best.place)) best = { ...m, since: x.since };
+            return best;
+        },
+    };
+}
+
 /**
  * Where one event stands, read from every reply of the bot.
  * @param {ReturnType<typeof readTimetables> extends Map<any, (infer A)[]> ? A : any} arc
- * @param {{era: string|null, code: string|null, stage?: number|'over'|null, paused?: boolean}[]} trail Every reply of the bot, oldest first (see sceneTrail in core.js)
+ * @param {{era: string|null, code: string|null, codes?: {names: string[], code: string}[], stage?: number|'over'|null, paused?: boolean}[]} trail Every reply of the bot, oldest first (see sceneTrail in core.js)
  * @param {number} every Replies without movement after which a battle moves one step on by itself; 0 for never
  * @param {number} [ahead] How many steps at most it moves by itself past the furthest step whose scenes were named
  * @returns {{step: number, ended: boolean, over: boolean, said: boolean, told: boolean, code: string|null, passed: number, from: number, front: string|null, frontAt: number, last: number, moved: number, held: boolean}|null} null
@@ -10786,6 +12053,8 @@ function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhead) {
     // What the bot says of the stage, and whether that is about this event.
     let told = -1, back = 0, mine = false, said = false, frontAt = -1;
     const final = arc.steps.length - 1;
+    // `again` is what has been read since the story came back from later periods: the player has set the stage back to this battle.
+    let own = ownFront(arc), again = null, room = 0, later = 0;
     const limit = Math.max(0, Math.round(Number(ahead)) || 0);
     const moves = () => started && !ended && arc.pace === 'battle' && every > 0 && limit > 0;
     // What is said beside the story takes no time in it.
@@ -10836,10 +12105,19 @@ function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhead) {
         last = i;
         return true;
     };
-    (trail ?? []).forEach((r, i) => {
-        // A reply in another period (a film, a flashback period) leaves this event's clock alone.
-        if (r.era && r.era !== arc.era) return;
+    const take = (r, i) => {
         const hit = r.code ? arc.codeStep.get(r.code) : null;
+        if (hit && again) {
+            // Played once more, from here on. A period named by mistake for some replies changes nothing.
+            if (ended || hit.step < step - room) {
+                step = known = from = named = told = last = frontAt = -1;
+                ticks = moved = passed = back = 0;
+                started = ended = over = said = mine = false;
+                front = code = null;
+                own = again;
+            }
+            again = null;
+        }
         if (r.code) mine = hit ? true : mine && !arc.rivals?.has(r.code);
         // The scene that was named before, named again: nothing new about where the event stands, so its clock goes on.
         if (hit && r.code === code && (passed || told >= 0 || r.gap >= PASSES[arc.pace])) {
@@ -10850,12 +12128,14 @@ function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhead) {
         }
         if (hit) {
             code = r.code;
-            started = true;
             ended = false;
             front = hit.front;
             last = frontAt = i;
             moved = 0;
-            named = Math.max(named, hit.step);
+            // A front that is known to be ahead by more than a third of the event does not pull the others along: each scene played there is one step for them.
+            const lead = started && !said && step >= 0 ? (own.of(hit.front)?.step ?? -1) : -1;
+            const at = lead > step + Math.max(NEAR, arc.steps.length / 3) && hit.step <= lead + NEAR ? Math.min(hit.step, step + 1) : hit.step;
+            named = Math.max(named, at);
             // The clock's reckoning gives way to a scene that is really played.
             if (passed || told >= 0) step = named;
             passed = 0;
@@ -10863,8 +12143,9 @@ function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhead) {
             back = 0;
             over = said = false;
             from = known = named;
-            if (hit.step > step) {
-                step = hit.step;
+            started = true;
+            if (at > step) {
+                step = at;
                 ticks = 0;
             } else {
                 tick(r.paused);
@@ -10881,11 +12162,21 @@ function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhead) {
         }
         if (started && mine && !r.paused && r.stage && hear(r.stage, i)) return;
         if (!pass(r.gap)) tick(r.paused);
+    };
+    (trail ?? []).forEach((r, i) => {
+        // A reply in another period (a film, a flashback period) leaves this event's clock alone.
+        if (r.era && r.era !== arc.era) { if (started && laterArc(r.era, arc.era)) later++; return; }
+        // (Or a reply or two, when the player has set the stage back. It may also have been a slip of the bot that they put right: then the battle goes on about where it was.)
+        if (later > STAYED || (later && r.set)) { again = ownFront(arc); room = later > STAYED ? 0 : NEAR; }
+        later = 0;
+        again?.read(r.codes, i);
+        take(r, i);
+        if (own !== again) own.read(r.codes, i);
     });
     // What the player's newest message lets pass, before the bot has answered it.
     pass(trail?.pending);
     const held = moves() && step < arc.steps.length - 1 && step >= known + limit;
-    return started ? { step, ended, over, said, told: told >= 0, code, passed, from, front, frontAt, last, moved, held } : null;
+    return started ? { step, ended, over, said, told: told >= 0, code, passed, from, front, frontAt, last, moved, held, own } : null;
 }
 
 /** After how many replies the front of the scene named last is left when nobody of any front is there to tell. */
@@ -10914,6 +12205,23 @@ const underWay = events => {
     return latest(events.filter(x => !x.progress.ended && x.progress.last >= said));
 };
 
+/** For so many replies the scene a state has come from may still be going on. */
+const JUST = 2;
+/**
+ * The fronts the player is on that have outrun the event.
+ * @returns {Map<string, {place: number, step: number, fresh: boolean}>} `place` is how far the front has got in the order of its scenes
+ */
+function outrun(arc, progress, trail, here, start) {
+    const out = new Map();
+    for (const f of here) {
+        const m = progress.own?.of(f);
+        if (!m || m.step <= start) continue;
+        const named = arc.codeStep.get(progress.code)?.front === f ? arc.order.get(f).indexOf(progress.code) : -1;
+        out.set(f, { place: Math.max(m.place, named), step: Math.max(m.step, named > m.place ? arc.codeStep.get(progress.code).step : 0), fresh: named <= m.place && (trail?.length ?? 0) - m.since <= JUST });
+    }
+    return out;
+}
+
 /** So many steps past the one the event is at are near: further on, the menu says that the story has to get there first. */
 const NEAR = 3;
 /** An event with fewer steps than this needs no asking. */
@@ -10921,7 +12229,8 @@ const ASK_FROM = 3;
 /**
  * The event under way for the scene menu: which of its scenes come next where the player is, and what to ask the bot.
  * @returns {{step: number, near: number, all: Map<string, number>, next: string[], ask: string[]}|null} `all` has the step of every scene
- *   of the event, `next` the scenes from the present step on, those of the fronts the player is on; `ask` are lines for the menu
+ *   of the event, `next` the scenes from the present step on, those of the fronts the player is on; `ask` are lines for the menu;
+ *   `beyond` are, with such a front, the scenes of the battles after this one; `lead` has the step of a front that has outrun the event for each of its scenes, `past` how many scenes back those lie that it has gone past
  */
 function battleNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set()) {
     const best = underWay(eventsNow(timetables, trail, era, cfg, on));
@@ -10930,9 +12239,16 @@ function battleNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = 
     // What is still to come: from the stage that is known, and not from where the event has merely gone by itself. On the front of the
     // scene named last it is what follows that scene, until the bot says that the event is further on.
     const start = progress.passed ? progress.step : progress.from;
-    const scenes = codes.filter(([, x], i) => (x.front === progress.front && !progress.told && at >= 0 ? i > at : x.step >= start)), mine = scenes.filter(([, x]) => here.has(x.front));
+    // On a front that has outrun the event it is what follows there.
+    const ahead = outrun(arc, progress, trail, here, start), lead = new Map(), past = new Map();
+    for (const [f, x] of ahead) arc.order.get(f).forEach((code, i) => {
+        lead.set(code, x.step);
+        // (A blow that has landed, by what the people are in after it, is not offered again; a talk beside it may still come.)
+        if (i < x.place || (i === x.place && !x.fresh)) past.set(code, i === x.place || arc.told.has(code) ? Infinity : x.place - i);
+    });
+    const scenes = codes.filter(([code, x], i) => (ahead.has(x.front) ? arc.order.get(x.front).indexOf(code) > ahead.get(x.front).place : x.front === progress.front && !progress.told && at >= 0 ? i > at : x.step >= start)), mine = scenes.filter(([, x]) => here.has(x.front));
     return {
-        step: progress.step, near: NEAR, all: new Map([...arc.codeStep].map(([code, x]) => [code, x.step])), next: [...mine, ...scenes.filter(([, x]) => !here.has(x.front))].map(([code]) => code),
+        step: progress.step, near: NEAR, lead, past, beyond: new Set(ahead.size ? [...arc.rivals].filter(code => (timetables.get(era) ?? []).findIndex(x => x.codeStep.has(code)) > timetables.get(era).indexOf(arc)) : []), all: new Map([...arc.codeStep].map(([code, x]) => [code, x.step])), next: [...mine, ...scenes.filter(([, x]) => !here.has(x.front))].map(([code]) => code),
         ask: arc.steps.length < ASK_FROM ? [] : [
             `"${applyEdits(arc.title, arc.edits, on)}" is under way, on several fronts at once, and it goes on while this story takes its own way through it. Whenever you write Scene=none during it, add the stage it has reached at the end of your reply: Scene=none; Stage={number}. Judge by what is happening in the scene and by what has really happened in this story so far, on every front; stages this story has skipped or changed do not matter. The last stage known for certain is ${start + 1}, ${start + 1 < arc.steps.length ? 'and it only goes forward: it may be well past that by now. Once the event is over in this story, however it ended, write' : 'and none comes after it. If the event is over by now in this story, however it ended, and people are only dealing with what it left behind, write'} Stage=over.`,
             `Its stages: ${arc.steps.map((s, i) => `${i + 1} ${applyEdits(s.label, arc.edits, on)}`).join(' · ')}`,
@@ -10963,7 +12279,8 @@ function eventsNow(timetables, trail, era, cfg, on) {
  * An event is past once the bot has named a scene that follows it, also when none of its own was played.
  * @returns {{id: string, state: 'before'|'now'|'past', step: number, lines: Record<string, {label: string, now: string}>}[]}
  */
-function eventStates(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set()) {
+function eventStates(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set(), story = null) {
+    const taken = erasureTaken(story);
     const arcs = (era ? timetables?.get(era) ?? [] : []).filter(arc => !arc.unless?.some(id => on.has(id)));
     const known = eventsNow(timetables, trail, era, cfg, on), now = underWay(known)?.arc.id ?? null;
     const codes = (trail ?? []).filter(r => r.code && (!r.era || r.era === era)).map(r => r.code.split('.').map(Number));
@@ -10973,11 +12290,13 @@ function eventStates(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set
         const progress = known.find(x => x.arc === arc)?.progress, follows = codes.some(([chapter, scene]) => arc.ends.some(x => x.chapter === chapter && scene >= x.from));
         const state = arc.id === now ? 'now' : progress || i < reached || follows ? 'past' : 'before';
         const lines = {};
-        if (state === 'now') for (const f of arc.fronts) lines[f.id] = { label: applyEdits(f.label, arc.edits, on), now: applyEdits(arc.steps[progress.step].now[f.id] ?? '', arc.edits, on) };
+        if (state === 'now') for (const f of arc.fronts) lines[f.id] = { label: applyEdits(f.label, arc.edits, on), now: spoken(arc.steps[progress.step].now[f.id] ?? '', arc.edits, on, taken) };
         return { id: arc.id, state, step: progress?.step ?? -1, lines };
     });
 }
 
+/** So many steps before the one a named scene stands for, a battle's scenes are over. Nearer ones may still be going on. */
+const BEHIND = 3;
 /**
  * The scenes the story's clock has left behind: those of an event that has gone on, or is over, while the player was
  * somewhere else and the bot named none of them. The scene menu does not offer them any more.
@@ -10985,10 +12304,16 @@ function eventStates(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set
  * all scenes of an event that runs over days: those can still be played when the story takes longer about them.
  * @returns {{codes: Set<string>, done: Set<string>, events: {all: Set<string>, over: boolean, text: string}[]}|null}
  */
-function leftBehind(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set()) {
-    const codes = new Set(), done = new Set(), events = [];
+function leftBehind(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set(), story = null) {
+    // (With them those this story has made impossible.)
+    const codes = new Set(erasureTaken(story) ? ERASURE_SCENES[era] ?? [] : []), done = new Set(), events = [];
     for (const { arc, progress: p } of eventsNow(timetables, trail, era, cfg, on)) {
-        if (!p.said && (!(p.passed || p.told) || arc.pace !== 'battle')) continue;
+        if (!p.said && arc.pace !== 'battle') continue;
+        // The stage is known from the scene the bot has named: what lies well behind it is no longer to come, on whatever front.
+        if (!p.said && !p.passed && !p.told) {
+            for (const [code, x] of arc.codeStep) if (x.step <= p.from - BEHIND) codes.add(code);
+            continue;
+        }
         const gone = [...arc.codeStep].filter(([, x]) => (p.over ? p.said || x.front !== p.front || x.step < p.from || p.passed >= arc.lasts : x.step < p.step && (p.told ? x.step < p.from : x.front !== p.front))).map(([code]) => code);
         if (!gone.length) continue;
         for (const code of gone) { codes.add(code); if (p.over) done.add(code); }
@@ -10999,6 +12324,111 @@ function leftBehind(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set(
         });
     }
     return codes.size ? { codes, done, events } : null;
+}
+
+// ---- what this story has ruled out -----------------------------------------------------------------------------------
+/** His Quirk by a name that nobody else's goes by; behind a note on him, "Quirk" alone at the start of a part is his as well. */
+const HIS = String.raw`(?:Erasure|(?:his|(?:Aizawa|Eraser ?Head)['’]s)\s+(?:own\s+|eye\s+)?Quirk)`;
+const TAKEN_WAYS = [
+    String.raw`\b(?:lost|losing)\s+(?:both\s+)?${HIS}\b`,
+    String.raw`(?:\b${HIS}|(?:^|,)\W*Quirk)\b(?:[^.;,]{0,40}?|,\s*)\b(?:stolen|taken|stripped|ripped|removed|extracted|erased|destroyed|gone|lost)\b`,
+    String.raw`\b(?:stole|stolen|steals|took|taken|takes|robbed of|stripped of|ripped (?:out|away|from him))\s+(?:away\s+|even\s+|also\s+)?${HIS}\b`,
+    String.raw`\b(?:no longer has|has no|without|lacks|has lost|(?:no longer able to|can no longer) use|(?:not|never)\s+(?:be\s+)?able to use(?=[^.;,]*\b(?:any ?more|again)\b))\s+(?:an?\s+|any\s+)?(?:${HIS}|Quirk)\b`,
+    String.raw`\b${HIS}\b[^.;,]{0,20}\bin\s+[\p{L}\s]{2,24}['’]s\s+hands\b`,
+    String.raw`(?<![\p{L}])(?!(?:Aizawa|Shota|Eraser|Eraser ?Head|He|Monoma|Neito|Phantom)(?![\p{L}]))\p{Lu}[\p{L}'’-]+\s+(?:now\s+)?(?:has|holds|owns|carries|wields|uses)\s+(?:now\s+)?${HIS}\b`,
+].map(x => new RegExp(x, 'iu'));
+// (The last one asks for a capital, which the small-letter flag would undo.)
+TAKEN_WAYS[5] = new RegExp(TAKEN_WAYS[5].source, 'u');
+const QUIRKLESS = String.raw`(?:(?:is|was|became|has been|now|permanently|left|leaves him|rendered|made|effectively|completely|forever)\s+)*Quirkless\b(?!\s+(?:boy|girl|student|child|kid|ward|pupil|son|daughter|teen))`;
+const HIS_QUIRKLESS = new RegExp(String.raw`^\W*(?:he\s+)?${QUIRKLESS}`, 'iu'), NAMED_QUIRKLESS = new RegExp(String.raw`(?:Aizawa|Eraser ?Head)\s+(?=\S*(?:is|was|became|has|now|perm|left|rend|made|eff|comp|for|Quirkless))${QUIRKLESS}`, 'iu');
+const RE_RETURNED = new RegExp(String.raw`\b(?:got|has|took|won|given|gets|gave him)\s+(?:${HIS}|it)\s+back\b|(?:\b${HIS}|^\W*Quirk)\s+(?:(?:is|was|has been|now)\s+)*(?:back|returned|restored|regained|given back)\b|\b(?:regained|recovered|keeps|kept|still has|retains)\s+(?:${HIS}|Quirk)\b`, 'i');
+const RE_NOT_SO = /\b(?:not|never|nearly|almost|tried|tries|failed|temporar\w*|for now|briefly|for a moment|copied|would|could|may|might|wants?|fears?|if|plans?|about to|threat\w*)\b|n[’']t\b/i;
+const RE_AIZAWA = /\b(?:Aizawa|Eraser ?Head)\b/i;
+/** Whether these words say that Erasure is taken for good. Whatever makes it untrue ("tried to", "for now") has to stand with it, not with what comes later. */
+function saysTaken(part, about) {
+    const without = (about ? HIS_QUIRKLESS : NAMED_QUIRKLESS).exec(part);
+    // ("Quirkless Ren" is somebody else.)
+    if (without && !/^\s+\p{Lu}/u.test(part.slice(without.index + without[0].length))) return true;
+    return TAKEN_WAYS.some((re, n) => {
+        const m = re.exec(part);
+        if (!m) return false;
+        const clause = part.slice(part.lastIndexOf(',', m.index) + 1, m.index + m[0].length) + (/^[^,]{0,24}/.exec(part.slice(m.index + m[0].length))?.[0] ?? '');
+        return n === 3 ? !/\b(?:if|would|could|might|fears?|for now|briefly|for a moment|temporar\w*)\b/i.test(clause) : !RE_NOT_SO.test(clause);
+    });
+}
+/**
+ * Whether Aizawa has lost Erasure in this story. In canon Monoma copies it for the last war and holds it on Shigaraki; with
+ * nothing left to copy the whole post has no work.
+ * @param {{notes?: {name: string, text: string}[], facts?: string[], quirks?: string}|null} [story] What the bot has noted of this story's
+ *   changes, oldest first, the player's facts, and the Quirk line of the player's HUD
+ */
+function erasureTaken(story) {
+    let gone = /\bErasure\b[^;,|\n]{0,12}\b(?:stolen|taken)\b/i.test(story?.quirks ?? '');
+    // In the order in which it was said, so the last word counts: on him, and on whoever has it from him.
+    const said = [
+        ...(story?.facts ?? []).flatMap(x => String(x ?? '').split(/(?<!\b(?:Mr|Mrs|Ms|Dr))[.;]\s*/)).filter(x => RE_AIZAWA.test(x)).map(text => ({ text, about: false })),
+        ...(story?.notes ?? []).filter(n => RE_AIZAWA.test(n.name) || (/\bErasure\b/i.test(n.text) && RE_AIZAWA.test(n.text))).map(n => ({ text: n.text, about: RE_AIZAWA.test(n.name) })),
+    ];
+    for (const { text, about } of said) {
+        // (A note on him without words: back to canon.)
+        if (!String(text ?? '').trim()) { gone = false; continue; }
+        for (const part of String(text).split(/(?<!\b(?:Mr|Mrs|Ms|Dr))[.;]/)) {
+            if (saysTaken(part, about)) gone = true;
+            else if (RE_RETURNED.test(part)) gone = false;
+        }
+    }
+    return gone;
+}
+/** The scenes that are about nothing else than Erasure, or its copy, holding Shigaraki. */
+const ERASURE_SCENES = Object.freeze({ 'MHA-18': ['07.11', '07.12', '07.13', '07.28', '07.29'], 'MHA-22': ['02.06', '02.08', '02.25', '02.26', '02.27', '07.19'] });
+/** And what the lines of the two wars say without it. */
+const ERASURE_LINES = Object.freeze([
+    ['Erasure holds Shigaraki; Nomu rise', 'Nomu rise'], [" while Eraser Head's gaze blocks his Decay", ''],
+    ["where he can watch Shigaraki. Under Erasure, Shigaraki still moves like All Might on his body's strength alone.", "away from Shigaraki, who has every Quirk of his free and moves like All Might."],
+    ['tackles the battered Shigaraki while Erasure holds', 'tackles the battered Shigaraki'],
+    ["in his hand. It strikes Eraser Head's injured leg, and Aizawa cuts off his own leg before the drug spreads, keeping Erasure on.", 'in his hand.'],
+    [", breaking his gaze; Shoto arrives to help pull them apart. With Erasure gone, Shigaraki's repaired body", "; Shoto arrives to help pull them apart. Shigaraki's repaired body"],
+    [" under Monoma's copied Erasure", ''], ["Opening a gate would cost Monoma's Erasure, so the deck team", 'No gate can be spared for him, so the deck team'], [' while Monoma holds Erasure from the observation post', ''],
+    ['break the finger armor while Erasure holds', 'break the finger armor'], [", whose open eyes keep Shigaraki's Quirks shut off", ''], ['Doubles knock Monoma down and Erasure ends; a blast', 'Doubles overrun the observation post; a blast'],
+    ['Decay is shut off only as long as the copied Erasure holds; wants Izuku', 'Nobody has Erasure to hold on Shigaraki, so Decay is free; wants Izuku'], ['they go for whoever keeps Erasure up', 'they go for the people there'],
+    ["Mandalay's voice reaches everyone; the others cannot leave without ending the copied Erasure.", "Mandalay's voice reaches everyone."],
+]);
+const spoken = (text, edits, on, taken) => (taken ? ERASURE_LINES.reduce((x, [a, b]) => x.replace(a, b), applyEdits(text, edits, on)) : applyEdits(text, edits, on));
+/** Of those who could come, the ones who are left when there is no Erasure to copy: the voice of the post, and nobody who only held it. */
+const withoutErasure = help => help.map(h => (/ending the copied Erasure/.test(h.line) ? { ...h, members: h.members.filter(m => m === 'Mandalay'), names: new Set(['mandalay']) } : h)).filter(h => h.members.length);
+/** "Ren killed Mirko." */
+const killedBySomebody = (part, names) => new RegExp(`(?<!\\b(?:never|not|almost|nearly|to|would|could|might) )\\b(?:killed|murdered|executed|beheaded|slew)\\s+(?:${names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}’'-])`, 'iu').test(part);
+/** Who is dead in this story: by the last note on them, or by the player's facts. */
+function deadIn(story, who, candidates = []) {
+    const last = new Map(), text = new Map();
+    // (Only the last note on somebody counts. A long story has hundreds, most of them on the same few people.)
+    for (const n of story?.notes ?? []) { text.delete(n.name); text.set(n.name, n.text); }
+    for (const [name, said] of text) for (const x of [name, ...(who?.alias?.(name) ?? [])]) last.set(normalizeName(x), said);
+    const parts = (story?.facts ?? []).flatMap(x => String(x ?? '').split(/(?<!\b(?:Mr|Mrs|Ms|Dr|Mt))[.;!]\s*/)).filter(Boolean);
+    const named = name => [...new Set([name, ...(who?.alias?.(name) ?? [])])].filter(x => x.length > 2);
+    const told = parts.length ? candidates.filter(name => { const names = named(name); return parts.some(p => names.some(n => p.toLowerCase().includes(n.toLowerCase())) && (saysDead(p, names) || killedBySomebody(p, names))) && !last.has(normalizeName(name)); }) : [];
+    return [...[...last].filter(([name, text]) => saysDead(text, [name])).map(([name]) => name), ...told.map(normalizeName)];
+}
+
+/**
+ * Every name of those who are dead in this story, as the titles of the scenes write them.
+ * @param {{byName: Map<string, object[]>}} people The characters book, and `person` says whom a name stands for ({id}, or null when it is not one person's)
+ */
+function deadNames(story, people, person) {
+    if (!people?.byName || !(story?.notes?.length || story?.facts?.length)) return [];
+    const alias = n => (people.byName.get(normalizeName(n)) ?? []).flatMap(e => e.names ?? []);
+    const told = [...new Set((story.facts ?? []).flatMap(f => String(f ?? '').match(/\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?/gu) ?? []).flatMap(n => [n, ...n.split(/\s/)]))].filter(n => people.byName.has(normalizeName(n)));
+    return [...new Set(deadIn(story, { alias }, told).flatMap(n => { const who = person(n); return who ? alias(n).filter(x => x.length > 2 && !/^nomu$/i.test(x) && person(x)?.id === who.id) : []; }))];
+}
+
+/** Every name of the character of canon the player plays. */
+const playedNames = who => (who?.played ? [who.played, ...(who.alias?.(who.played) ?? [])].map(normalizeName).filter(Boolean) : []);
+/** A text without the sentences that tell of the player's own character: where they are and what they do is the player's to say. */
+function withoutPlayed(text, who) {
+    const names = who?.played ? [...new Set([who.played, ...(who.alias?.(who.played) ?? [])])].filter(x => x.length > 2) : [];
+    if (!text || !names.length) return text;
+    const named = new RegExp(`(?<![\\p{L}\\p{N}-])(?:${names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}-])`, 'u');
+    return named.test(text) ? text.split(/(?<=[.!?])(?<!\b\p{Lu}\.)\s+/u).filter(s => !named.test(s)).join(' ') : text;
 }
 
 /** "Snipe, Present Mic and other teachers": each of them. A name with something after the comma stays whole. */
@@ -11022,15 +12452,18 @@ const HELP_MAX = 8;
  * has left them, and the timetable knows nothing of that.
  * @returns {{near: string[], seen: string[], text: string}}
  */
-function helpNow(arc, progress, trail, here, present, on, who) {
+function helpNow(arc, progress, trail, here, present, on, who, story) {
+    const lost = erasureTaken(story);
     // Somebody who gets about (Dabi) brings no front of 80 kilometres away with him: what counts are the fronts most of the people in
     // the scene belong to, and that of a scene named just now.
     const count = f => [...f.people].filter(n => present?.has(n)).length, mine = arc.fronts.filter(f => here.has(f.id)), most = Math.max(0, ...mine.map(count));
     const fronts = new Set(mine.length ? mine.filter(f => count(f) * 2 >= most || (f.id === progress.front && progress.frontAt === (trail?.length ?? 0) - 1)).map(f => f.id) : [progress.front]);
     const start = (trail ?? []).findIndex(r => r.code && arc.codeStep.has(r.code) && (!r.era || r.era === arc.era));
-    const met = new Set((trail ?? []).slice(Math.max(0, start)).filter(r => r.era === arc.era).flatMap(r => r.there ?? []).flatMap(n => [n, ...(who?.alias?.(n) ?? [])]).map(normalizeName));
-    const say = text => applyEdits(text, arc.edits, on), taken = new Set([...present ?? [], normalizeName(who?.played ?? '')].filter(Boolean)), near = [], seen = new Set();
-    for (const h of arc.help) {
+    const met = new Set((trail ?? []).slice(Math.max(0, start)).filter(r => r.era === arc.era).flatMap(r => r.there ?? []));
+    // (Every name once: a long battle has thousands of them.)
+    for (const n of [...met]) for (const x of [n, ...(who?.alias?.(n) ?? [])]) met.add(normalizeName(x));
+    const say = text => spoken(text, arc.edits, on, lost), taken = new Set([...present ?? [], ...playedNames(who), ...(trail?.at(-1)?.there ?? []).map(normalizeName), ...deadIn(story, who, arc.help.flatMap(h => h.members))].filter(Boolean)), near = [], seen = new Set();
+    for (const h of lost ? withoutErasure(arc.help) : arc.help) {
         if (progress.step < h.from || progress.step > h.until || ![...h.to].some(f => fronts.has(f))) continue;
         // Out of a group only those who are not in the scene; and on two fronts at once the same person may be listed for either.
         const away = without(h, h.members, taken), fresh = without(h, away, met);
@@ -11061,12 +12494,14 @@ function formatHelp(lines, seen) {
  * @param {Set<string>} [on] The what-ifs that hold in this story (see whatif.js)
  * @param {{played?: string|null, alias?: (name: string) => string[]}|null} [who] `played`: whom of canon the player plays, nobody waits for them to come;
  *   `alias`: every name of somebody
+ * @param {{notes?: {name: string, text: string}[], facts?: string[], quirks?: string}|null} [story] What this story has changed (see erasureTaken)
  * @returns {{arc: string, uid: number, title: string, pace: string, step: number, steps: number, label: string, moved: number, held: boolean, over: boolean, said?: boolean, told?: boolean, passed: number,
  *   here: string[], shown: string[], near?: string[], seen?: string[], text: string}|null} null when no event of the period is under way or over by the story's clock. `here` are the
  *   labels of the fronts left out because the player is on them, `shown` those sent, `near` and `seen` who could join the player's front, `text` the note ('' when
  *   every front with a line is one the player is on, and nobody could join it)
  */
-function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set(), who = null) {
+function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set(), who = null, story = null) {
+    const lost = erasureTaken(story);
     const events = eventsNow(timetables, trail, era, cfg, on);
     const best = underWay(events);
     // One that is over by the story's clock has nothing to send; the panel says so.
@@ -11083,15 +12518,17 @@ function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = 
     const labelOf = f => applyEdits(f.label, arc.edits, on);
     const lines = [];
     const far = [];
+    // The front canon has the player's own character on is not told as somewhere else: they are where the player is.
+    const own = playedNames(who), theirs = f => own.some(n => f.people.has(n)), nowOf = f => (here.has(f.id) || theirs(f) ? '' : withoutPlayed(spoken(step.now[f.id] ?? '', arc.edits, on, lost), who));
     for (const f of arc.fronts) {
-        if (here.has(f.id)) continue;
-        const now = applyEdits(step.now[f.id] ?? '', arc.edits, on), seen = applyEdits(step.far[f.id] ?? '', arc.edits, on);
+        if (here.has(f.id) || theirs(f)) continue;
+        const now = nowOf(f), seen = withoutPlayed(spoken(step.far[f.id] ?? '', arc.edits, on, lost), who);
         if (now) lines.push(`- ${labelOf(f)}: ${now}`);
         if (seen) far.push(seen);
     }
-    const shown = arc.fronts.filter(f => !here.has(f.id) && step.now[f.id]).map(labelOf);
+    const shown = arc.fronts.filter(f => nowOf(f)).map(labelOf);
     const title = applyEdits(arc.title, arc.edits, on);
-    const help = helpNow(arc, progress, trail, here, present, on, who);
+    const help = helpNow(arc, progress, trail, here, present, on, who, story);
     const text = [lines.length ? formatFronts(title, lines, far) : '', help.text].filter(Boolean).join('\n');
     return {
         arc: arc.id, uid: arc.uid, title, pace: arc.pace,
@@ -11103,13 +12540,13 @@ function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = 
 /** The note itself. */
 function formatFronts(title, lines, far) {
     return [
-        `[Elsewhere right now: ${title}. What is happening at this moment on the fronts the current scene is not on. Background for the narrator: nobody in the current scene knows any of it unless they can see or hear it from where they are, or word reaches them. Where the story has already changed what happened to these people, where they are or whether they came at all, the story wins. So it does where it is already past this moment, or where this reply lets time go by.]`,
+        `[Elsewhere right now: ${title.replace(/\.$/, '')}. What is happening at this moment on the fronts the current scene is not on. Background for the narrator: nobody in the current scene knows any of it unless they can see or hear it from where they are, or word reaches them. Where the story has already changed what happened to these people, where they are or whether they came at all, the story wins. So it does where it is already past this moment, or where this reply lets time go by.]`,
         ...lines,
         ...(far.length ? [`Seen or heard from a distance: ${far.join(' ')}`] : []),
     ].join('\n');
 }
 
-return { FRONTS_DEFAULTS, readTimetables, arcProgress, battleNow, spanOf, eventStates, leftBehind, formatHelp, frontsNow, formatFronts };
+return { FRONTS_DEFAULTS, readTimetables, arcProgress, battleNow, spanOf, eventStates, leftBehind, erasureTaken, deadIn, deadNames, formatHelp, frontsNow, formatFronts };
 })();
 
 // ---- lib/pack.js ----
@@ -11387,7 +12824,7 @@ function plainReason(reason) {
 function createNotebook(api) {
     let dialog = null, page = 'now', shownEra = null, query = '', waiting = false, busy = false, title = null, body = null;
     const parts = {};
-    let framing = null, framed = '', wide = false;
+    let framing = null, framed = '', framedWhen = null, wide = false;
     /** What came of adding pictures, for the people, the places and the episodes. */
     const added = { pictures: '', places: '', episodes: '', pack: '' };
     let packing = false;
@@ -11442,7 +12879,7 @@ function createNotebook(api) {
             return [box('Not an MHA story?', h('p', {}, why), h('label', { for: 'mha_nb_start' }, 'If it is one after all, choose the period it plays in:'), pick,
                 button('It is an MHA story', () => api.setEra(pick.value), { on: true, key: 'start-go' }))];
         }
-        return [box('Nothing to show yet', h('p', {}, why), button('Check now', () => api.rescan(), { on: true, key: 'check', glyph: 'fa-rotate' }))];
+        return [box('Nothing to show yet', h('p', {}, why), button('Check now', () => api.rescan(true), { on: true, key: 'check', glyph: 'fa-rotate' }))];
     }
 
     /** The episode the story is in, or else where the scene is, across the page. Pressing it shows the whole picture. */
@@ -11465,7 +12902,7 @@ function createNotebook(api) {
             h('div', { class: 'mha-nb-burst', 'aria-hidden': 'true' }, periodNumber(era) || '?'),
             h('div', { class: 'mha-nb-grow' },
                 h('h3', {}, era ? periodName(era) : 'No period yet'),
-                era ? null : dim('The bot has not written its HUD in this chat yet.'),
+                era ? null : dim('The bot has not written its HUD in this chat yet. You can set the period yourself: page Story, "Fix this chat to this period".'),
                 d.state.sceneTitle || d.state.beat ? h('p', {}, [d.state.sceneTitle, d.state.beat].filter(Boolean).join(' · ')) : null,
                 d.state.location || d.state.time ? dim([d.state.location, d.state.time].filter(Boolean).join(' · ')) : null,
                 canon ? h('p', { class: 'mha-nb-canon' }, h('b', {}, 'Canon scene: '), say(canon)) : r?.choice?.status === 'none' ? dim('A scene of your own: canon has no scene for it.') : null,
@@ -11518,7 +12955,7 @@ function createNotebook(api) {
         const pic = api.pictures.of(person.label, name, state?.title, state?.wears), blank = h('span', { class: 'mha-nb-blank', 'aria-hidden': 'true' }, h('span', {}, initials(name)));
         const image = pic && picture(pic, { loading: 'lazy' }, lost => lost.replaceWith(blank));
         return h('button', { type: 'button', class: 'mha-nb-face', 'data-key': `face-${person.label}`, 'aria-expanded': String(framing === person.label), title: pic ? 'Change this picture' : 'Add a picture', 'aria-label': `${pic ? 'Change the' : 'Add a'} picture of ${name}`,
-            onclick: () => { framing = framing === person.label ? null : person.label; framed = ''; refreshNow(); } }, image ?? blank);
+            onclick: () => { framing = framing === person.label ? null : person.label; framed = ''; framedWhen = null; refreshNow(); } }, image ?? blank);
     }
 
     /** Whose picture is being changed, and what came of it. */
@@ -11526,9 +12963,20 @@ function createNotebook(api) {
         const era = eraNow(api.decision()), code = api.pictures.stateCode(state?.title), scene = api.pictures.sceneMark(), pic = api.pictures.of(person.label, name, state?.title, state?.wears);
         const when = h('select', { id: 'mha_nb_when', 'data-key': 'when' }, h('option', { value: '' }, 'Always'), era && h('option', { value: era }, `From ${periodName(era)} on`), code && h('option', { value: code }, 'In this state only'), scene && h('option', { value: pic?.scenes ? pic.mark : scene }, 'In this scene only'), Object.entries(api.pictures.looks).map(([id, title]) => h('option', { value: id }, `Look: ${title.toLowerCase()}`)));
         // What the card shows now is what a new picture most likely replaces.
-        when.value = pic?.scenes ? pic.mark : pic?.look ?? (pic?.code && pic.code === code ? code : pic?.era && era ? era : '');
-        const done = async work => { framed = 'One moment…'; refreshNow(); framed = await work; if (!framed) framing = null; refreshNow(); };
-        const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) done(api.pictures.set(api.pictures.nameFor(person.label, name), when.value, file.files[0])); } });
+        const nowFor = p => (p?.scenes ? p.mark : p?.look ?? (p?.code && p.code === code ? code : p?.era && era ? era : ''));
+        when.value = framedWhen ?? nowFor(pic);
+        if (when.selectedIndex < 0) when.value = nowFor(pic);
+        // A finished reply draws the page anew: what was chosen here stays chosen.
+        when.addEventListener('change', () => { framedWhen = when.value; });
+        const done = async work => { framed = 'One moment…'; refreshNow(); framed = await work; framedWhen = null; if (!framed) framing = null; refreshNow(); };
+        // Another picture can fit the moment more closely than the one just saved, "Always" most of all.
+        const save = async chosen => {
+            const fault = await api.pictures.set(api.pictures.nameFor(person.label, name), when.value, chosen), now = fault ? null : api.pictures.of(person.label, name, state?.title, state?.wears);
+            if (!now || now.file === api.pictures.saved()) return fault;
+            const why = now.scenes ? 'this scene' : now.look ? `"${api.pictures.looks[now.look]}"` : now.code ? 'this state' : now.era ? periodName(now.era) : '';
+            return why ? `Saved. Just now the card still shows the picture made for ${why}. To have yours there as well, choose it once more.` : '';
+        };
+        const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) done(save(file.files[0])); } });
         return h('div', { class: 'mha-nb-frame' }, h('label', { for: 'mha_nb_when' }, 'When to show the picture'), when, file,
             h('div', { class: 'mha-nb-chips' }, button('Choose a picture', () => api.pick(file, 'frame-file'), { small: true, on: true, key: 'frame-file' }), pic && button('Remove this one', () => done(api.pictures.remove(pic.file)), { small: true, key: 'frame-remove' })),
             h('p', { class: 'mha-nb-dim', role: 'status' }, framed));
@@ -11662,10 +13110,14 @@ function createNotebook(api) {
         const out = [];
         if (api.notice()) out.push(box('Refresh the page', h('p', {}, api.notice())));
         if (d.unsure) out.push(dim(api.unsureText));
+        const missing = api.missing?.() ?? [];
+        if (missing.length) out.push(box(missing.length > 1 ? 'Two lorebooks are missing' : 'A lorebook is missing', missing.map(line => h('p', {}, line))));
+        const advice = api.advice?.() ?? [];
+        if (advice.length) out.push(box('Worth a look', advice.map(line => h('p', {}, line))));
         out.push(placeBanner(say));
         if (d.worlds.story.length) out.push(sceneCard(d, say));
         const lines = [];
-        if (d.player && d.storyOn) lines.push(row(h('p', {}, api.playedLine(d.player)), ['custom', 'canon', 'own'].includes(d.player.kind) ? button('Not right?', () => api.askPlayerAgain(), { small: true, key: 'player', label: 'Have the bot say again whom you play' }) : null));
+        if (d.player && d.storyOn) lines.push(row(h('p', {}, api.playedLine(d.player)), d.player.said && ['custom', 'canon', 'own'].includes(d.player.kind) ? button('Not right?', () => api.askPlayerAgain(), { small: true, key: 'player', label: 'Have the bot say again whom you play' }) : null));
         for (const s of d.swaps ?? []) lines.push(h('p', {}, api.swapText(s)));
         if (d.whatIfs?.length) lines.push(h('p', {}, api.whatIfLine(d)));
         if (lines.length) out.push(box('Your story', lines));
@@ -11686,7 +13138,7 @@ function createNotebook(api) {
         const world = (d.atlas ?? []).flatMap(a => a.result.active ? a.result.picks : []);
         if (world.length) out.push(fold('world', `Places, Quirks and groups loaded (${world.length})`, false, h('ul', {}, world.map(p => h('li', {}, say(p.title), ' ', h('small', {}, p.term ? `${p.reason}: ${p.term}` : p.reason))))));
         out.push(fold('last', 'Everything about the last reply', false, h('div', { class: 'mha-router mha-nb-last' }, api.lastScan())));
-        out.push(h('div', { class: 'mha-nb-end' }, button('Check now', () => api.rescan(), { small: true, key: 'check', glyph: 'fa-rotate' })));
+        out.push(h('div', { class: 'mha-nb-end' }, button('Check now', () => api.rescan(true), { small: true, key: 'check', glyph: 'fa-rotate' })));
         return out;
     }
 
@@ -11702,7 +13154,7 @@ function createNotebook(api) {
 
     function drawMap(d) {
         const index = api.index();
-        if (!index) return [box('The map is empty', h('p', {}, api.problem() || 'The story lorebook has not been read yet.'), button('Check now', () => api.rescan(), { on: true, key: 'check-map', glyph: 'fa-rotate' }))];
+        if (!index) return [box('The map is empty', h('p', {}, api.problem() || (api.missing?.() ?? []).find(line => /^The story /.test(line)) || 'The story lorebook has not been read yet.'), button('Check now', () => api.rescan(true), { on: true, key: 'check-map', glyph: 'fa-rotate' }))];
         const now = eraNow(d);
         if (!shownEra || !index.eras.has(shownEra)) shownEra = index.eras.has(now) ? now : index.eraOrder[0];
         return GROUPS.map(([name, test]) => {
@@ -11755,6 +13207,7 @@ function createNotebook(api) {
         return struck ? [...out, row(dim(`${count(struck, 'note')} struck out.`), button('Bring back', () => api.restoreChanges(), { small: true, key: 'strike-back' }))] : out;
     }
 
+    const NOT_SAVED = 'Not saved yet: press Save, and the bot gets it.';
     function buildStory() {
         parts.map = h('div');
         parts.period = h('div');
@@ -11762,7 +13215,7 @@ function createNotebook(api) {
         parts.found = h('div');
         parts.changes = h('div');
         const search = h('input', { type: 'search', id: 'mha_nb_find', placeholder: 'Find a scene…', autocomplete: 'off', oninput: () => { query = search.value; put(parts.found, drawFound(sayer())); } });
-        parts.facts = h('textarea', { id: 'mha_nb_facts', rows: 5, placeholder: 'Twice is alive.\nMy character is Endeavor\'s sidekick.', oninput: () => { parts.facts.dataset.typed = '1'; } });
+        parts.facts = h('textarea', { id: 'mha_nb_facts', rows: 5, placeholder: 'Twice is alive.\nMy character is Endeavor\'s sidekick.', oninput: () => { if (!parts.facts.dataset.typed) parts.factsNote.textContent = NOT_SAVED; parts.facts.dataset.typed = '1'; parts.factsChat = api.diary.chat(); } });
         parts.factsNote = h('p', { class: 'mha-nb-dim', 'aria-live': 'polite' });
         return h('div', { class: 'mha-nb-page' }, parts.map, parts.period,
             box('Find a scene', h('label', { for: 'mha_nb_find' }, 'In any period, by words of its title'), search, parts.found), parts.pins,
@@ -11777,8 +13230,10 @@ function createNotebook(api) {
         put(parts.period, drawPeriod(d, say));
         put(parts.changes, drawChanges(d));
         const facts = api.prefs().facts;
+        // What was typed stays while the window is closed, but it belongs to the chat it was typed in.
+        if (parts.facts.dataset.typed && (parts.factsChat !== api.diary.chat() || parts.facts.value.trim() === facts.join('\n'))) delete parts.facts.dataset.typed;
         if (!parts.facts.dataset.typed) parts.facts.value = facts.join('\n');
-        parts.factsNote.textContent = api.factsNote();
+        parts.factsNote.textContent = parts.facts.dataset.typed ? NOT_SAVED : api.factsNote();
     }
 
     // -----------------------------------------------------------------------------------------------------------
@@ -11883,7 +13338,12 @@ function createNotebook(api) {
                 button('Edit', () => parts.form.edit(line), { small: true, key: `swap-edit-${i}`, label: `Edit ${line.label}` }), button('Undo', () => { quiet(); api.removeSwap(line.raw); }, { small: true, key: `swap-undo-${i}`, label: `Undo ${line.label}` })));
         }
         if (!d?.stale) for (const s of d?.swaps ?? []) if (s.from !== 'you') out.push(row(h('p', {}, api.swapText(s)), button('Undo', () => api.stopSwap(s.id, true), { small: true, key: `swap-stop-${s.id}` })));
-        for (const id of prefs.swapsOff) out.push(row(h('p', {}, `As in canon here: ${api.personLabel(id)}`), button('Take back', () => api.stopSwap(id, false), { small: true, key: `swap-back-${id}` })));
+        for (const id of prefs.swapsOff) {
+            // The line may still count in the other stories.
+            const shared = api.sharesSwap?.(id);
+            out.push(row([h('p', {}, `As in canon here: ${api.personLabel(id)}`), shared ? dim('In your other stories the swap still counts.') : null], button('Take back', () => api.stopSwap(id, false), { small: true, key: `swap-back-${id}` }),
+                shared ? button('Remove for all chats', () => { quiet(); api.dropSwap(id); }, { small: true, key: `swap-drop-${id}` }) : null));
+        }
         return out;
     }
 
@@ -11948,8 +13408,8 @@ function createNotebook(api) {
             if (!file.files.length) return;
             added[id] = `Adding ${count(file.files.length, 'picture')}…`;
             refreshNow();
-            const { done, wrong } = await set.add([...file.files]);
-            added[id] = `${count(done, 'picture')} added.${wrong.length ? ` Not taken: ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ` and ${wrong.length - 5} more` : ''}.` : ''}`;
+            const { done, wrong, unread = [] } = await set.add([...file.files]), some = list => `${list.slice(0, 5).join(', ')}${list.length > 5 ? ` and ${list.length - 5} more` : ''}`;
+            added[id] = [`${count(done, 'picture')} added.`, wrong.length ? `Not taken: ${some(wrong)}.` : '', unread.length ? `Your browser cannot read ${some(unread)}. Save it as JPG or PNG and choose it again.` : ''].filter(Boolean).join(' ');
             refreshNow();
         } });
         return [h('div', { class: 'mha-nb-chips' }, file, button('Add pictures', () => api.pick(file, `${id}-add`), { small: true, on: true, key: `${id}-add`, glyph: 'fa-image', label: `Add pictures${wait}` }), button('Look again', async () => { await set.load(); added[id] = 'Looked again.'; refreshNow(); }, { small: true, key: `${id}-read`, glyph: 'fa-rotate', label: `Look again for pictures${wait}` })),
@@ -12073,14 +13533,14 @@ function createNotebook(api) {
         r.tools.hidden = parts.file.box.hidden = !moments.length;
         for (const [id, el] of r.views) { const on = !sought && id === view; el.classList.toggle('mha-nb-on', on); el.setAttribute('aria-pressed', String(on)); }
         const stars = api.diary.stars();
-        put(parts.diaryPages, !moments.length ? [] : sought ? drawFound(stars) : view === 'people' ? drawPeople(stars) : view === 'stars' ? drawStarred(moments, stars) : view === 'numbers' ? drawNumbers() : drawChapters(chapters, moments, stars));
+        put(parts.diaryPages, !moments.length ? [] : sought ? drawFoundMoments(stars) : view === 'people' ? drawPeople(stars) : view === 'stars' ? drawStarred(moments, stars) : view === 'numbers' ? drawNumbers() : drawChapters(chapters, moments, stars));
         r.size.value = own.recap;
         r.made = own.recap ? api.diary.recap(own.recap) : '';
-        const goes = own.recap ? api.diary.recap() : '';
-        r.note.textContent = !own.recap ? 'Nothing is sent now. If another extension already sums up your chat, leave it at that.' : `${sizeOf(goes)} with every reply${own.text.trim() ? ', in your own words; what happens after that is added by itself' : goes ? ', and it grows with the story' : ': the story is still short enough without it'}.`;
+        const goes = own.recap ? api.diary.recap() : '', aside = api.diary.aside();
+        r.note.textContent = own.recap && aside ? `${sizeOf(goes)} with every reply, made from the diary. Your own words are not sent now: they end at a moment that is no longer in this chat. They are still below; save them once more if they are right for it.` : !own.recap ? 'Nothing is sent now. If another extension already sums up your chat, leave it at that.' : `${sizeOf(goes)} with every reply${own.text.trim() ? ', in your own words; what happens after that is added by itself' : goes ? ', and it grows with the story' : ': the story is still short enough without it'}.`;
         r.words.hidden = !own.recap;
         r.back.hidden = !own.text.trim();
-        if (!r.typed) r.text.value = goes;
+        if (!r.typed) r.text.value = aside ? own.text : goes;
         r.box.hidden = !moments.length;
         c.box.hidden = offer.group || !moments.length;
         put(parts.diaryTop, drawDiaryTop(moments, chapters, own));
@@ -12140,7 +13600,7 @@ function createNotebook(api) {
     }
 
     const MOST_FOUND = 200;
-    function drawFound(stars) {
+    function drawFoundMoments(stars) {
         const found = api.diary.find(sought);
         if (!found.length) return box(`Nothing with "${sought}"`, h('p', {}, 'The search looks at what happened, the places, the people in the scene, what changed and the periods. It finds words by their beginning; words in quotation marks have to stand together.'));
         return [dim(`${count(found.length, 'moment')} with "${sought}"${found.length > MOST_FOUND ? `, the latest ${MOST_FOUND} of them` : ''}`), byPeriod(found.slice(-MOST_FOUND), stars, 'find')];
@@ -12192,13 +13652,16 @@ function createNotebook(api) {
     function drawChapter(chapter, i, marks, stars) {
         const { moments, people } = chapter, first = moments[0], last = moments.at(-1), pic = api.diary.picture(chapter);
         const strip = pic && h('div', { class: 'mha-nb-strip' }, picture(pic, { loading: 'lazy' }, () => strip.remove()));
-        const turns = api.diary.turns(moments), met = people.map(name => { const who = api.diary.who(name); return { name, who: who && { ...who, book: who.label, label: name } }; });
+        const turns = api.diary.turns(moments), seen = new Set();
+        // Everybody once, however many names the bot has for them, and without the player.
+        const met = people.map(name => { const who = api.diary.who(name); return { name, who: who && { ...who, book: who.label, label: name } }; })
+            .filter(({ name, who }) => { const id = who?.id ?? name; return !api.diary.isMe(name) && !(who && api.diary.isMe(who.book)) && !seen.has(id) && seen.add(id); });
         const beats = moments.filter(m => m.beat), canon = moments.filter(m => m.code).length;
         return h('article', { class: 'mha-nb-box mha-nb-chapter' }, strip,
             h('div', { class: 'mha-nb-grow' },
                 h('h4', {}, chapter.place || 'Somewhere', marks ? h('span', { class: 'mha-nb-tag' }, canon * 2 >= moments.length ? 'Canon' : 'Your own') : null),
                 chapter.region || chapter.times.length ? dim([chapter.region, chapter.times.join(' to ')].filter(Boolean).join(' · ')) : null,
-                people.length ? h('div', { class: 'mha-nb-crowd' }, met.slice(0, 6).map(({ name, who }) => (who && !api.diary.isMe(name) && !api.diary.isMe(who.book) ? personFace(who, last, 'chapter') : smallFace(name, last))), people.length > 6 ? h('span', { class: 'mha-nb-dim', title: people.slice(6).join(', ') }, `+${people.length - 6}`) : null) : null,
+                met.length ? h('div', { class: 'mha-nb-crowd' }, met.slice(0, 6).map(({ name, who }) => (who ? personFace(who, last, 'chapter') : smallFace(name, last))), met.length > 6 ? h('span', { class: 'mha-nb-dim', title: met.slice(6).map(x => x.name).join(', ') }, `+${met.length - 6}`) : null) : null,
                 beats.length ? h('div', { class: 'mha-nb-told' }, h('p', {}, beats[0].beat), starButton(beats[0], stars, 'first')) : null,
                 beats.length > 1 ? h('div', { class: 'mha-nb-told' }, h('p', {}, h('b', {}, beats.length > 2 ? '… and at the end: ' : 'Then: '), beats.at(-1).beat), starButton(beats.at(-1), stars, 'last')) : null,
                 turns.length ? turnList(turns, 6) : null,
@@ -12438,6 +13901,12 @@ function createNotebook(api) {
             const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key], at = PAGES.findIndex(([id]) => id === page);
             if (step) { show(PAGES[(at + step + PAGES.length) % PAGES.length][0]); parts.tabs.querySelector('[aria-selected=true]').focus(); }
         });
+        // With nothing in focus an arrow key would swipe the chat behind the notebook, and that can write a new reply.
+        globalThis.addEventListener?.('keydown', e => {
+            if (!dialog.open || (e.target !== document.body && e.target !== document.documentElement) || !/^Arrow/.test(e.key)) return;
+            e.stopImmediatePropagation();
+            dialog.focus({ preventScroll: true });
+        }, true);
         api.mount(dialog);
     }
 
@@ -12481,7 +13950,8 @@ function createNotebook(api) {
         }
         body.scrollTop = at;
         // The button just pressed was drawn anew: the keyboard stays on it.
-        const lost = () => !document.activeElement || document.activeElement === document.body;
+        // (A button that has just been switched off loses the focus as well, only a moment later.)
+        const lost = () => !document.activeElement || document.activeElement === document.body || document.activeElement.disabled;
         if (key && document.activeElement?.dataset?.key !== key && (lost() || dialog.contains(document.activeElement))) dialog.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
         // Never out of the notebook: an arrow key would swipe the chat behind it.
         if (inside && lost()) dialog.focus({ preventScroll: true });
@@ -12504,8 +13974,8 @@ function createNotebook(api) {
         framed = added.pictures = added.places = '';
         if (!packing) added.pack = '';
         wide = false;
-        delete parts.facts.dataset.typed;
-        parts.recap.typed = parts.carry.typed = false;
+        framedWhen = null;
+        if (parts.recap.typed && parts.recap.text.value.trim() === String(parts.recap.made ?? '').trim()) parts.recap.typed = false;
         parts.carry.said.textContent = '';
         quiet();
         if (!dialog.open) dialog.showModal();
@@ -12617,9 +14087,9 @@ const { asMessage, guessYou, newsPrefs } = __mha_news;
 const { mapPrefs, placeOf } = __mha_map;
 const { LICENSES, drawLicense, guessLicense, licenseMessage, licenseNow, licensePrefs, licenseText } = __mha_license;
 const { bookHtml, cleanStars, findMoments, glanceOf, numbersOf, peopleMet, starOf, starred, toggleStar, turnsOf } = __mha_chronicle;
-const { OPENING, RECAP_MAX, RECAP_SIZES, ownRecap, readDiary, recapPart, recapText, tokensOf } = __mha_diary;
-const { ERA_CALENDAR, MAIN_EVENT, cleanFacts, followingEra, parseHud, readChanges, restage, searchTitles } = __mha_core;
-const { findDossier, whoIsPlayed } = __mha_characters;
+const { OPENING, RECAP_MAX, RECAP_SIZES, endMark, ownEnd, ownRecap, readDiary, recapPart, recapText, tokensOf } = __mha_diary;
+const { ERA_CALENDAR, MAIN_EVENT, cleanFacts, factsLeftOut, followingEra, parseHud, readChanges, restage, searchTitles } = __mha_core;
+const { findDossier, isEverydayName, whoIsPlayed } = __mha_characters;
 const { spanOf } = __mha_fronts;
 const { placesOfLocation, worldView } = __mha_world;
 const { PACK_FAULTS, addPack } = __mha_pack;
@@ -12667,9 +14137,11 @@ const settings = () => host.settings();
 const worldNow = () => ({ index: host.books.world, wording: host.books.wording });
 const persona = () => host.persona();
 const staleText = () => '';
-const supported = true;
+const advice = () => host.advice();
+const missingBooks = () => host.missing();
+const nothingToShow = () => host.nothing(lastDecision);
 const VERSION = host.version;
-const turnTo = async () => {};
+const turnTo = (_message, page) => host.turnTo(page);
 const continueStory = what => host.continueStory(what);
 const summarized = () => false;
 
@@ -12721,6 +14193,8 @@ function chatPrefs() {
             recap: Object.hasOwn(RECAP_SIZES, saved.diary?.recap) ? saved.diary.recap : '',
             text: typeof saved.diary?.text === 'string' ? saved.diary.text.slice(0, RECAP_MAX) : '',
             upTo: Math.max(0, Math.round(Number(saved.diary?.upTo)) || 0),
+            // The moment that wording ends at.
+            end: typeof saved.diary?.end === 'string' ? saved.diary.end.slice(0, 400) : '',
             part: Math.max(1, Math.round(Number(saved.diary?.part)) || 1),
             // The moments the player has marked (chronicle.js).
             stars: cleanStars(saved.diary?.stars),
@@ -12739,6 +14213,41 @@ const changeKey = c => `${c.name}|${c.text}`;
 
 /** The lines of the "Gender swap" field that count in this chat. */
 const swapLines = prefs => prefs.swaps ?? (Array.isArray(settings().swapsEverywhere) ? settings().swapsEverywhere.map(String) : []);
+
+/**
+ * What tells one edition of a book from another: how long every entry is, and what its rules hold. SillyTavern says nothing
+ * when a new edition is imported over the old one, and both usually have the same number of entries.
+ */
+const marks = new WeakMap();
+
+function markOf(entries) {
+    let mark = marks.get(entries);
+    if (mark !== undefined) return mark;
+    mark = entries.length;
+    for (const e of entries) {
+        const meta = e?.extensions?.mha_story ?? e?.extensions?.mha_router;
+        let size = (e?.content?.length ?? 0) * 31 + (e?.comment?.length ?? 0);
+        if (meta?.kind === 'timetable') size += JSON.stringify(meta).length;
+        else for (const key in meta) { const v = meta[key]; size += typeof v === 'string' ? v.length : Array.isArray(v) ? 7 * v.length + (typeof v[0] === 'string' ? v[0].length : 0) : typeof v === 'number' ? v : 1; }
+        mark = (mark + Math.imul((Number(e?.uid) || 0) + 1, 2 * size + 1)) | 0;
+    }
+    marks.set(entries, mark);
+    return mark;
+}
+
+/** Books whose text something else changes for every scan are not read again and again: after three times in a row their number of entries has to do. */
+const rereads = new Map();
+
+/** What is known of a book already, as long as it is still the same one. */
+function known(what, cache, world, entries) {
+    const cached = cache.get(world);
+    if (!cached || cached.count !== entries.length) return null;
+    const key = `${what} ${world}`, times = rereads.get(key) ?? 0;
+    if (cached.mark === markOf(entries)) { rereads.delete(key); return cached; }
+    if (times >= 3) return cached;
+    rereads.set(key, times + 1);
+    return null;
+}
 
 /**
  * Every message of the chat, hidden ones included: where the story has been, as opposed to what is being read
@@ -12768,7 +14277,7 @@ function whoIsRecast(people, prefs) {
         const raw = readChanges(wholeChat());
         const p = persona(), setup = firstWords(wholeChat());
         const played = cfg.playerCharacter ? whoIsPlayed(people, raw.players, p, setup) : null;
-        const swaps = swapsNow(people, { set: parseSwaps(swapLines(prefs)), off: prefs.swapsOff, facts: prefs.facts, persona: p, setup, played, notes: [...raw.players, ...raw.notes] });
+        const swaps = swapsNow(people, { set: parseSwaps(swapLines(prefs)), shared: prefs.swaps === null, off: prefs.swapsOff, facts: prefs.facts, persona: p, setup, played, notes: [...raw.players, ...raw.notes] });
         if (!swaps.length) return none;
         const table = peopleTable(people);
         return { swaps, names: canonNames(swaps, table), say: (text, owner) => recastText(text, swaps, table, { kind: owner ? 'characters' : 'story', owners: owner ? pageOwners(table, [owner]) : undefined }, wordTables) };
@@ -12800,14 +14309,22 @@ function starsNow() {
 /** The recap the bot gets: the player's own wording, or one made from the diary in the length they chose. */
 function recapNow(own = chatPrefs().diary) {
     if (!own.recap) return '';
-    const part = recapPart(diaryNow().moments), how = { size: own.recap, upTo: own.upTo, name: notebook.periodName, stars: starsNow() };
-    return own.text.trim() ? ownRecap(own.text, part, how) : recapText(part, how);
+    const { moments } = diaryNow(), part = recapPart(moments), upTo = ownEnd(moments, own), how = { size: own.recap, upTo: Math.max(0, upTo), name: notebook.periodName, stars: starsNow() };
+    // The wording ends at a moment that is no longer in the chat: it would tell of things that have not happened.
+    return own.text.trim() && upTo >= 0 ? ownRecap(own.text, part, how) : recapText(part, how);
 }
+
+const told = new Set();
 
 /** Whom the player plays, as the bot has said it. */
 const playedLine = p => (!p ? '' : p.kind === 'custom' ? `You play ${p.name}, not as in canon: ${p.text}` : p.kind === 'canon' ? `You play ${p.name}, as in canon.` : p.kind === 'own' ? 'You play a character of your own.' : p.name ? `You play ${p.name}, by the name of your persona. The bot is asked what is different about them.` : 'The bot is asked whom you play.');
 
 const whatIfLine = d => `What-ifs that hold: ${d.whatIfs.map(([id, from]) => `${whatIfTitle(id)}${comesFrom(from)}`).join('; ')}.`;
+
+/** What of the facts typed last there was no room for (see factsLeftOut in core.js). */
+let factsOver = { chat: null, text: '' };
+
+const keepFacts = typed => { factsOver = { chat: ctx().chatId, text: factsLeftOut(typed) }; return cleanFacts(typed); };
 
 const changePrefs = async change => {
     const next = chatPrefs();
@@ -12846,15 +14363,15 @@ function frontsHead(f) {
 
 const UNSURE = 'Nothing here points to My Hero Academia yet, but too little has been said to tell, so the MHA lorebooks stay in for now.';
 
-/** Said between opening a chat and its next reply: what was decided last belongs to the chat before. */
-const NOT_YET = 'Nothing has been picked for this chat yet. That happens with the next reply, or at once with "Check now".';
+/** "In every chat" was ticked before there was a line to count anywhere. */
+let swapsForAll = false;
 
 /** The lines of the "Gender swap" field belong to this chat, or to every chat that has none of its own while the box is ticked. */
 function setSwaps(lines, everywhere) {
+    swapsForAll = !!everywhere;
     const cfg = settings(), next = chatPrefs();
     const mine = lines.map(l => l.trim()).filter(Boolean);
     if (everywhere) cfg.swapsEverywhere = mine;
-    else if (next.swaps === null) cfg.swapsEverywhere = [];
     next.swaps = everywhere ? null : mine;
     // Somebody written into the field again is meant.
     const meant = new Set(mine.map(l => swapPerson(l)?.id));
@@ -12865,20 +14382,26 @@ function setSwaps(lines, everywhere) {
     rescan();
 }
 
-/** Why there is nothing to show, or '' when there is. */
-function nothingToShow() {
-    const d = lastDecision;
-    if (!supported) return 'This SillyTavern version is too old for the extension. Update SillyTavern to use it.';
-    if (!d) return 'Open an MHA chat to see what the bot is given.';
-    if (!(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) return 'None of the MHA lorebooks is switched on here.';
-    if (d.stale) return NOT_YET;
-    return d.otherWorld ? 'This chat does not look like an MHA story, so the MHA lorebooks stay out of it.' : '';
+/** The switch "in every chat": the lines of this chat join the shared ones, or the shared ones are copied into this chat. Other stories keep theirs either way. */
+function shareSwaps(on) {
+    const cfg = settings(), next = chatPrefs(), mine = swapLines(next).map(l => l.trim()).filter(Boolean), idOfLine = l => swapPerson(l)?.id;
+    if (on) {
+        // Somebody in both lists goes by the line of this chat.
+        const ids = new Set(mine.map(idOfLine).filter(Boolean));
+        cfg.swapsEverywhere = [...(next.swaps === null ? [] : (cfg.swapsEverywhere ?? []).filter(l => !mine.includes(l) && !ids.has(idOfLine(l)))), ...mine];
+        next.swaps = null;
+    } else next.swaps = mine.filter(l => !next.swapsOff.includes(idOfLine(l)));
+    swapsForAll = !!on;
+    saveChatPrefs(next);
+    ctx().saveSettingsDebounced();
+    renderChatControls();
+    rescan();
 }
 
-/** Whether the open chat is one for the notebook: as the last scan saw it, or by its card and messages before the first scan. */
+/** Whether the open chat is one for the notebook: as the last scan saw it, or by its card and messages before the first scan and while none of the books is on. */
 function isMhaChat() {
     const d = lastDecision;
-    if (d && !d.stale) return !d.otherWorld && !!(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length);
+    if (d && !d.stale && d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length) return !d.otherWorld;
     return !!ctx().chat?.length && saysMha();
 }
 
@@ -12891,11 +14414,12 @@ function saysMha() {
 /** The pictures on the cards (pictures.js), sorted anew when the folder or the book has changed. */
 const folder = createPictureFolder({ headers: () => ctx().getRequestHeaders() });
 
-let sorted = { files: null, people: null };
+let sorted = { files: null, book: null };
 
 function picturesNow() {
     const files = folder.files(), people = peopleBook();
-    if (sorted.files !== files || sorted.people !== people) sorted = { files, people, ...sortPictures(files ?? [], name => ({ id: idOf(people, name) })) };
+    // ("book", because sortPictures gives its own "people": under that name the list was made anew for every single face.)
+    if (sorted.files !== files || sorted.book !== people) sorted = { files, book: people, ...sortPictures(files ?? [], name => ({ id: idOf(people, name) })) };
     return sorted;
 }
 
@@ -12915,10 +14439,15 @@ function swapsHere() {
 /** The what-ifs of the open chat, as far as they are known. */
 const switchedOn = () => (lastDecision && !lastDecision.stale ? lastDecision.on : undefined);
 
-const isSwapped = label => { const id = idOf(peopleBook(), label); return !!id && swapsHere().some(s => s.id === id); };
+const swapOf = label => { const id = idOf(peopleBook(), label); return id ? swapsHere().find(s => s.id === id) : undefined; };
+
+const isSwapped = label => !!swapOf(label);
 
 /** The name a picture of somebody goes by: told as the other sex, they need pictures of their own. */
 const pictureName = (label, shownName) => (!isSwapped(label) ? label : plainName(shownName) === plainName(label) ? `${label} (swapped)` : shownName);
+
+/** The pictures of somebody told as the other sex: under the name written, under the whole name this story gives them, or as "Shoto Todoroki (swapped)". */
+const swappedPictures = (swap, shownName) => [shownName, renameIn(swap.label, swap.rename ?? []), `${swap.label} (swapped)`].map(name => (name && plainName(name) !== plainName(swap.label) ? picturesNow().others.get(plainName(name)) : undefined)).find(Boolean);
 
 /** The bot's last reply without its notes, and the names to look for in it: theirs, and those of the others on the page. */
 function lastReply(label, shownName) {
@@ -12936,9 +14465,9 @@ function sceneNow() {
 
 /** The picture for a card. */
 function pictureOf(label, shownName, title, wears) {
-    const all = picturesNow(), id = idOf(peopleBook(), label), d = lastDecision, name = plainName(pictureName(label, shownName));
+    const all = picturesNow(), id = idOf(peopleBook(), label), d = lastDecision, swap = swapOf(label);
     const era = d?.books?.[0]?.result?.era ?? d?.state?.era ?? null;
-    const pics = isSwapped(label) ? all.others.get(name) : all.people.get(id) ?? all.others.get(name) ?? (/\bNomu\b/.test(label) ? all.people.get(idOf(peopleBook(), 'Nomu')) : undefined);
+    const pics = swap ? swappedPictures(swap, shownName) : all.people.get(id) ?? all.others.get(plainName(label)) ?? (/\bNomu\b/.test(label) ? all.people.get(idOf(peopleBook(), 'Nomu')) : undefined);
     const look = pics?.some(p => p.look) ? lookNow({ wears, has: pics.map(p => p.look).filter(Boolean), location: era === 'MHA-22' ? '' : d?.state?.location, ...lastReply(label, shownName) }) : null;
     const pic = choosePicture(pics, { era, code: stateCode(title), scene: sceneNow()?.code, look });
     return pic ? { ...pic, url: folder.urlOf(pic.file), again: () => folder.again(pic.file) } : null;
@@ -12994,18 +14523,29 @@ function episodesNow() {
     return aired;
 }
 
+/** Whether somebody who is told as the other sex here is in this episode: its picture would have them as canon does. Before the story book has been read nobody can say. */
+function showsSwapped(era, chapter) {
+    const swaps = swapsHere().filter(s => s.to !== s.sex);
+    if (!swaps.length) return false;
+    const index = firstIndex(), about = index?.eras.get(era)?.chapterNames?.get(chapter);
+    return !index || (!!about && swaps.some(s => plainName(s.label).split(' ').some(word => word.length > 2 && about.has(word))));
+}
+
 function episodeNow() {
     const d = lastDecision, book = d?.books?.[0], r = book?.result;
     if (!r || d.stale || r.choice?.status !== 'chosen' || settings().episodePictures === false || !episodeFolder.files()?.length) return null;
     const pic = chooseEpisode(episodesNow().episodes, r.era, r.choice.code);
-    if (!pic) return null;
-    const period = indexCache.get(book.world)?.index?.eras.get(r.era), about = period?.chapterNames?.get(pic.chapter);
-    // Whoever is told as the other sex here would stand in the picture as canon has them.
-    if (about && (d.swaps ?? []).some(s => s.to !== s.sex && plainName(s.label).split(' ').some(word => word.length > 2 && about.has(word)))) return null;
+    if (!pic || showsSwapped(r.era, pic.chapter)) return null;
+    const period = firstIndex()?.eras.get(r.era);
     return { label: period?.byCode.get(r.choice.code)?.chapterTitle || r.choice.title, url: episodeFolder.urlOf(pic.file), again: () => episodeFolder.again(pic.file) };
 }
 
 const PICTURE_FAULT = 'Lumiverse did not take the picture.';
+
+const unreadable = file => `Your browser cannot read ${file.name}. Save it as JPG or PNG and choose it again.`;
+
+/** The file the last picture of a person was saved as. */
+let savedPicture = '';
 
 /** The file name for a new picture of somebody in a look: that of the one it replaces now, or with a period where an undated one would not be shown. */
 function lookName(name, look) {
@@ -13019,17 +14559,17 @@ function lookName(name, look) {
 /** Several files at once: the file names say what they show. */
 async function addPictures(into, files) {
     let done = 0;
-    const wrong = [];
+    const wrong = [], unread = [];
     for (const file of files) {
         const read = readFileName(file.name);
         try {
             if (!read) throw new Error('no picture');
             await into.save(fileNameFor(read.name, read.mark), file);
             done++;
-        } catch (error) { console.warn('[MHA - Helper Bot Extension]', file.name, error); wrong.push(file.name); }
+        } catch (error) { console.warn('[MHA - Helper Bot Extension]', file.name, error); (error?.unread ? unread : wrong).push(file.name); }
     }
     await readFolder(into);
-    return { done, wrong };
+    return { done, wrong, unread };
 }
 
 const readFolder = which => which.read().catch(error => { console.warn('[MHA - Helper Bot Extension]', 'the picture folder could not be read', error); });
@@ -13047,10 +14587,11 @@ const pictures = {
     add: files => addPictures(folder, files),
     /** One picture for one person: `mark` is a period, a state or nothing (always). */
     async set(name, mark, file) {
-        try { await folder.save(LOOK_TITLES[mark] ? lookName(name, mark) : fileNameFor(name, mark), file); } catch (error) { console.warn('[MHA - Helper Bot Extension]', error); return PICTURE_FAULT; }
+        try { savedPicture = await folder.save(LOOK_TITLES[mark] ? lookName(name, mark) : fileNameFor(name, mark), file); } catch (error) { console.warn('[MHA - Helper Bot Extension]', error); return error?.unread ? unreadable(file) : PICTURE_FAULT; }
         await pictures.load();
         return '';
     },
+    saved: () => savedPicture,
     async remove(file) {
         try { await folder.remove(file); } catch (error) { console.warn('[MHA - Helper Bot Extension]', error); return error?.message || 'Lumiverse did not remove the picture.'; }
         await pictures.load();
@@ -13097,11 +14638,11 @@ const pack = {
 const chapterPictures = new WeakMap();
 
 function chapterPicture(chapter) {
-    const cfg = settings(), files = [episodeFolder.files()?.length, placeFolder.files()?.length, cfg.episodePictures, cfg.placePictures, swapsHere().map(s => s.id).join(), [...(switchedOn() ?? [])].join(), !!worldNow().index].join('|'), known = chapterPictures.get(chapter);
+    const cfg = settings(), files = [episodeFolder.files()?.length, placeFolder.files()?.length, cfg.episodePictures, cfg.placePictures, swapsHere().map(s => s.id + s.to).join(), [...(switchedOn() ?? [])].join(), !!worldNow().index, !!firstIndex()].join('|'), known = chapterPictures.get(chapter);
     if (known?.files === files) return known.pic;
     let pic = null;
-    if (settings().episodePictures !== false && episodeFolder.files()?.length && !swapsHere().length) {
-        const hit = chapter.moments.map(m => m.code && chooseEpisode(episodesNow().episodes, chapter.era, m.code)).find(Boolean);
+    if (settings().episodePictures !== false && episodeFolder.files()?.length) {
+        const hit = chapter.moments.map(m => m.code && chooseEpisode(episodesNow().episodes, chapter.era, m.code)).find(x => x && !showsSwapped(chapter.era, x.chapter));
         if (hit) pic = { url: episodeFolder.urlOf(hit.file), again: () => episodeFolder.again(hit.file) };
     }
     if (!pic && settings().placePictures !== false && placeFolder.files()?.length) {
@@ -13124,15 +14665,26 @@ function metAs(name) {
         // "Shoko" and "Shoko Todoroki" are both Shoto Todoroki under his new name.
         const plain = plainName(name), swap = swaps.find(s => s.rename?.length && (s.rename.some(([, to]) => plainName(to) === plain) || [s.label, ...s.names].some(n => { const now = plainName(renameIn(n, s.rename)); return now === plain && now !== plainName(n); })));
         const person = swap ?? personOf(people, name);
-        metKnown.names.set(name, person ? { id: person.id, label: person.label } : null);
+        metKnown.names.set(name, person ? { id: person.id, label: person.label, names: [person.label, ...(person.names ?? [])] } : null);
     }
     return metKnown.names.get(name);
+}
+
+/** The person of the books the player's persona goes by with a part of the name ("Toga", "Deku"). An everyday name says nothing, and what the bot has noted counts. */
+let personaKnown = { mark: '', people: null, id: null };
+
+function personaId() {
+    const people = peopleBook(), name = persona().name, kind = lastDecision?.stale ? '' : lastDecision?.player?.kind ?? '', mark = `${name}|${kind}`;
+    if (personaKnown.mark !== mark || personaKnown.people !== people) personaKnown = { mark, people, id: !people?.byName || !name || kind === 'own' || isEverydayName(name) ? null : personOf(people, name)?.id ?? null };
+    return personaKnown.id;
 }
 
 /** Whether a name in the diary is the player's own. */
 function isMe(name) {
     const words = plainName(name).split(' ').filter(Boolean), mine = [persona().name, lastDecision?.stale ? '' : lastDecision?.player?.name, chatPrefs().license.name].map(x => plainName(x).split(' ').filter(Boolean)).filter(x => x.length);
     if (!words.length || /^(?:you|user|me|player)$/.test(words.join(' '))) return true;
+    const own = personaId();
+    if (own && idOf(peopleBook(), name) === own) return true;
     // "Kai" is the player's Kai; "Kai Chisaki" is not.
     return mine.some(m => words.every(w => m.includes(w)) || (m.every(w => words.includes(w)) && !personOf(peopleBook(), name)));
 }
@@ -13153,6 +14705,9 @@ async function loadImage(pic) {
     }
     return null;
 }
+
+/** The colour the pictures of the saved story stand on (BOOK_STYLE in chronicle.js). */
+const PAPER = '#f8f3e7';
 
 /** The whole diary as one HTML file with its pictures inside. `step` is told how far it is. */
 async function storyFile({ whole = true, pictures: withPictures = true, step = () => {} } = {}) {
@@ -13180,7 +14735,11 @@ async function storyFile({ whole = true, pictures: withPictures = true, step = (
             const image = await loadImage(x.pic);
             if (image) {
                 const s = Math.min(1, x.most / Math.max(image.naturalWidth, image.naturalHeight)), canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(image.naturalWidth * s)), height: Math.max(1, Math.round(image.naturalHeight * s)) });
-                canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+                const paper = canvas.getContext('2d');
+                // A cut-out portrait stands on the page's own colour: a JPEG would make it black.
+                paper.fillStyle = PAPER;
+                paper.fillRect(0, 0, canvas.width, canvas.height);
+                paper.drawImage(image, 0, 0, canvas.width, canvas.height);
                 data.set(x.pic.url, canvas.toDataURL('image/jpeg', 0.82));
             }
             step(++done, wanted.size);
@@ -13222,15 +14781,20 @@ const diary = {
     turns: moments => turnsOf(moments, new Set(chatPrefs().struck)),
     glance: moments => glanceOf(moments, { who: metAs, me: isMe, struck: new Set(chatPrefs().struck), stars: starsNow() }),
     numbers: () => numbersOf(diaryNow().moments, { who: metAs, me: isMe, struck: new Set(chatPrefs().struck), stars: starsNow() }),
-    find: query => findMoments(diaryNow().moments, query, m => [notebook.periodName(m.era), ...m.cast.map(name => metAs(name)?.label)].filter(Boolean).join(' / ')),
+    find: query => findMoments(diaryNow().moments, query, m => [notebook.periodName(m.era), ...m.cast.flatMap(name => metAs(name)?.names ?? [])].filter(Boolean).join(' / ')),
     book: storyFile,
-    set: change => changePrefs(next => { Object.assign(next.diary, change, 'text' in change ? { upTo: change.text ? recapPart(diaryNow().moments).length : 0 } : {}); }),
+    set: change => changePrefs(next => {
+        const { moments } = diaryNow(), upTo = change.text ? recapPart(moments).length : 0;
+        Object.assign(next.diary, change, 'text' in change ? { upTo, end: endMark(moments[upTo - 1]) } : {});
+    }),
+    /** The player's own wording is set aside, as the moment it ends at is gone. */
+    aside: () => { const own = chatPrefs().diary; return !!own.text.trim() && ownEnd(diaryNow().moments, own) < 0; },
     picture: chapter => chapterPicture(chapter),
     /** The picture of somebody as they were then. */
     face(name, moment) {
-        const all = picturesNow(), id = idOf(peopleBook(), name);
-        if (isSwapped(name)) return null;
-        const pics = all.people.get(id) ?? all.others.get(plainName(name)), pic = choosePicture(pics, { era: moment.era, scene: moment.code, look: lookOfPlace(moment.location) });
+        // "Shoko" is whoever has that name in this story, and goes by the picture made for them.
+        const all = picturesNow(), who = metAs(name), swap = who && swapsHere().find(s => s.id === who.id);
+        const pics = swap ? swappedPictures(swap, name) : all.people.get(who?.id ?? idOf(peopleBook(), name)) ?? all.others.get(plainName(name)), pic = choosePicture(pics, { era: moment.era, scene: moment.code, look: lookOfPlace(moment.location) });
         return pic ? { url: folder.urlOf(pic.file), again: () => folder.again(pic.file) } : null;
     },
     async goTo(at) {
@@ -13318,8 +14882,7 @@ const license = {
         const d = lastDecision, here = d && !d.stale && !d.otherWorld ? d : null, chat = ctx().chat ?? [], hud = parseHud(String(chat.findLast(m => m && !m.is_user && parseHud(String(m.mes ?? '')))?.mes ?? ''))?.fields ?? {};
         return guessLicense({
             era: here?.books?.[0]?.result?.era ?? here?.state?.era ?? diaryNow().moments.at(-1)?.era ?? null, affiliation: hud.affiliation ?? here?.state?.affiliation ?? '', quirk: hud.quirk ?? '',
-            // What the player says about it counts more than any note, so it comes last.
-            persona: persona().text, name: chatPrefs().license.name || start.playerName(), player: here?.player ?? null, news: chatPrefs().news, said: [...notesNow(), ...chatPrefs().facts], location: hud.location ?? here?.state?.location ?? '',
+            persona: persona().text, name: chatPrefs().license.name || start.playerName(), player: here?.player ?? null, news: chatPrefs().news, said: notesNow(), facts: chatPrefs().facts, location: hud.location ?? here?.state?.location ?? '',
         });
     },
     now: () => licenseNow(license.prefs(), license.guess()),
@@ -13349,10 +14912,10 @@ const photoName = name => `License - ${name}`;
 let barPlace = { key: '', pic: null };
 
 function barPicture(last, era) {
-    const cfg = settings(), { index, wording } = worldNow(), key = [era, last.location, last.code, placeFolder.files()?.length, episodeFolder.files()?.length, cfg.placePictures, cfg.episodePictures, !!index, swapsHere().map(s => s.id).join(), [...(switchedOn() ?? [])].join()].join('|');
+    const cfg = settings(), { index, wording } = worldNow(), key = [era, last.location, last.code, placeFolder.files()?.length, episodeFolder.files()?.length, cfg.placePictures, cfg.episodePictures, !!index, !!firstIndex(), swapsHere().map(s => s.id + s.to).join(), [...(switchedOn() ?? [])].join()].join('|');
     if (barPlace.key === key) return barPlace.pic;
     const hit = cfg.placePictures !== false && placeFolder.files()?.length && last.location ? choosePlace(placesNow().places, { location: last.location, era, index: index && worldView(index, switchedOn()), wording }) : null;
-    const scene = !hit && cfg.episodePictures !== false && last.code && episodeFolder.files()?.length && !swapsHere().length ? chooseEpisode(episodesNow().episodes, era, last.code) : null;
+    const played = !hit && cfg.episodePictures !== false && last.code && episodeFolder.files()?.length ? chooseEpisode(episodesNow().episodes, era, last.code) : null, scene = played && !showsSwapped(era, played.chapter) ? played : null;
     barPlace = { key, pic: hit ? { url: placeFolder.urlOf(hit.file), again: () => placeFolder.again(hit.file) } : scene ? { url: episodeFolder.urlOf(scene.file), again: () => episodeFolder.again(scene.file) } : null };
     return barPlace.pic;
 }
@@ -13528,12 +15091,14 @@ const notebook = createNotebook({
     unsureText: UNSURE,
     decision: () => lastDecision,
     problem: nothingToShow,
+    missing: missingBooks,
+    advice: () => advice().map(x => x[1]),
     notice: () => (installedVersion ? staleText() : ''),
     prefs: chatPrefs,
     persona: () => persona().text,
     index: firstIndex,
     calendar: era => ERA_CALENDAR[era] ?? '',
-    rescan: () => rescan(),
+    rescan: anew => rescan(anew === true),
     /** Texts of the books as this story tells them: another name, "she" for "he". */
     sayer: () => whoIsRecast(peopleBook(), chatPrefs()).say,
     map: {
@@ -13554,7 +15119,7 @@ const notebook = createNotebook({
     pin: (uid, on) => changePrefs(next => { const rest = next.pins.map(Number).filter(x => x !== Number(uid)); next.pins = on ? [...rest, Number(uid)] : rest; }),
     arcs,
     setEra: era => changePrefs(next => { next.eraOverride = era; }),
-    setFacts: text => changePrefs(next => { next.facts = cleanFacts(text); }),
+    setFacts: text => changePrefs(next => { next.facts = keepFacts(text); }),
     factsNote: () => $('#mha_router_facts_note').text(),
     strike: change => changePrefs(next => { next.struck = [...new Set([...next.struck, changeKey(change)])]; }),
     playedLine, whatIfLine, swapText, frontsHead,
@@ -13565,12 +15130,15 @@ const notebook = createNotebook({
     dossierNames: () => (settings().dossiers === 'off' ? [] : [...new Set([...(peopleBook()?.dossiers?.values() ?? [])].map(d => d.person))].sort((a, b) => a.localeCompare(b))),
     askDossier: (person, on) => { dossierAsk = on ? [...new Set([...dossierAsk, person])] : dossierAsk.filter(x => x !== person); rescan(); },
     names: portraitNames,
-    swaps: () => swapLines(chatPrefs()).filter(l => l.trim()).map(raw => {
+    swaps: () => swapLines(chatPrefs()).filter(l => l.trim() && !(chatPrefs().swaps === null && chatPrefs().swapsOff.includes(swapPerson(l)?.id))).map(raw => {
         const s = parseSwaps([raw])[0], who = swapPerson(raw);
         return { raw, name: s?.name ?? raw, label: who?.label ?? s?.name ?? raw, newName: s?.newName ?? '', looks: s?.looks ?? '', cut: !!s?.cut, known: !!who || !peopleBook()?.byName };
     }),
-    swapsEverywhere: () => { const p = chatPrefs(); return p.swaps === null && swapLines(p).length > 0; },
-    setSwapsEverywhere: on => setSwaps(swapLines(chatPrefs()), on),
+    swapsEverywhere: () => { const p = chatPrefs(); return p.swaps === null && (swapLines(p).length > 0 || swapsForAll); },
+    setSwapsEverywhere: shareSwaps,
+    /** Whether a line for somebody stands in the list all chats share, and the way to take it out for good. */
+    sharesSwap: id => (settings().swapsEverywhere ?? []).some(l => swapPerson(l)?.id === id),
+    dropSwap: id => { const cfg = settings(); cfg.swapsEverywhere = (cfg.swapsEverywhere ?? []).filter(l => swapPerson(l)?.id !== id); ctx().saveSettingsDebounced(); changePrefs(next => { next.swapsOff = next.swapsOff.filter(x => x !== id); }); },
     addSwap({ name, newName, looks }) {
         const clean = text => String(text ?? '').replace(/\s+/g, ' ').trim();
         const who = clean(name).replace(/[=:;,]+/g, ' ').trim(), called = clean(newName).replace(/[=:;,()]+/g, ' ').trim(), told = clean(looks);
@@ -13579,10 +15147,14 @@ const notebook = createNotebook({
         if (people?.byName && !person) return { ok: false, text: `"${who}" is not in the books. Use the name canon has.` };
         const p = chatPrefs(), id = person?.id, line = `${person?.label ?? who}${called ? ` = ${called}` : ''}${told ? `; ${told}` : ''}`;
         const rest = swapLines(p).filter(l => l.trim() && !(id && swapPerson(l)?.id === id));
-        setSwaps([...rest, line], p.swaps === null && swapLines(p).some(l => l.trim()));
+        setSwaps([...rest, line], p.swaps === null && (swapsForAll || swapLines(p).some(l => l.trim())));
         return { ok: true, text: `${person?.label ?? who} is ${called || 'of the other sex'} now, on every page.` };
     },
-    removeSwap: raw => { const p = chatPrefs(); setSwaps(swapLines(p).filter(l => l !== raw), p.swaps === null); },
+    /** Takes a swap back in this story. In a list that all chats share the line stays for the others. */
+    removeSwap: raw => {
+        const p = chatPrefs(), id = p.swaps === null ? swapPerson(raw)?.id : null;
+        if (id) changePrefs(next => { next.swapsOff = [...new Set([...next.swapsOff, id])]; }); else setSwaps(swapLines(p).filter(l => l !== raw), p.swaps === null);
+    },
     stopSwap: (id, stop) => changePrefs(next => { next.swapsOff = stop ? [...new Set([...next.swapsOff, id])] : next.swapsOff.filter(x => x !== id); }),
     personLabel: id => { const people = peopleBook(); return (people?.byName && personOf(people, id)?.label) || id; },
     whatIfs() {
@@ -13699,7 +15271,7 @@ const { AHEAD, unpack } = __mha_wire;
 
 
 
-const MODULE = 'mha_story_router', SHELVES = ['MHA-Portraits', 'MHA-Places', 'MHA-Episodes'], WAIT_MS = 120000, LOST_MS = 15000;
+const MODULE = 'mha_story_router', SHELVES = ['MHA-Portraits', 'MHA-Places', 'MHA-Episodes'], WAIT_MS = 120000, LOST_MS = 15000, KNOCK_MS = 4000;
 const NEEDS_IMAGES = 'Pictures need the permission "images".', OWNER_ALLOWS = 'The owner of this Lumiverse allows it: Extensions, MHA - Helper Bot Extension, permissions.';
 const ICONS = {
     'arrow-down-up-across-line': 'e4af', bolt: 'f0e7', book: 'f02d', 'book-open': 'f518', burst: 'e4dc', 'chart-simple': 'e473', 'chevron-left': 'f053', 'chevron-right': 'f054', 'circle-chevron-down': 'f13a',
@@ -13713,7 +15285,15 @@ ${Object.entries(ICONS).map(([name, code]) => `.mha-nb .fa-${name}::before { con
 .mha-nb button, .mha-nb select, .mha-nb input, .mha-nb textarea { font: inherit; }
 .mha-nb .marginBot5 { margin-bottom: 5px; }
 #mha_nb:not([data-page=settings]) .mha-nb-needs { display: none; }
-.mha-nb .mha-nb-note { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 5; margin: 0; }`;
+.mha-nb .mha-nb-note { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 5; margin: 0; }
+#mha_nb .mha-nb-last .mha-menu { white-space: pre-wrap; margin: 4px 0; color: var(--nb-soft); }
+#mha_nb .mha-nb-last .mha-book { font-weight: 700; margin-top: 8px; }
+#mha_nb .mha-nb-last .mha-pick { margin: 2px 0; }
+#mha_nb .mha-nb-last .mha-sub { margin: 1px 0 1px 14px; }
+#mha_nb .mha-nb-last .mha-tag { display: inline-block; padding: 0 5px; border: 1px solid var(--nb-soft); border-radius: 4px; font-size: 0.9em; }
+#mha_nb .mha-nb-last .mha-dim { color: var(--nb-soft); }
+#mha_nb .mha-nb-last .mha-warn { color: var(--nb-wrong); }
+#mha_nb .mha-nb-last summary { cursor: pointer; margin: 4px 0; }`;
 
 /** The place pages' words (buildPlaceIndex in lib/world.js), put together again from what the backend sends of them. */
 function wordingOf(world, list) {
@@ -13732,12 +15312,25 @@ function createWindow(ctx, { css, form, hints }) {
     const own = Math.random().toString(36).slice(2, 8);
     let asks = 0;
     const open = new Map();
+    /** The chat this window shows. Lumiverse itself remembers one per player, which another device can have opened since. */
+    const chatHere = () => { try { return ctx.getActiveChat?.()?.chatId || undefined; } catch { return undefined; } };
     function ask(want, data = {}) {
-        const id = `${own}-${++asks}`;
+        const id = `${own}-${++asks}`, message = { type: 'desk', id, want, chatId: s.chatId, here: chatHere(), ...data };
+        // Lumiverse throws away what is sent while the line is down. So a request is sent again until the backend says it has it (a
+        // picture takes longer to get there), and one that stays without an answer is asked for its answer.
+        const patience = KNOCK_MS + (typeof data.data === 'string' ? data.data.length / 50 : 0);
         return new Promise((resolve, reject) => {
-            const over = () => { open.delete(id); reject(new Error('The extension did not answer.')); };
+            const over = () => { open.delete(id); clearTimeout(entry.knock); reject(new Error('The extension did not answer.')); };
             const entry = {
-                parts: [], of: 0, left: 4, resolve, reject, timer: setTimeout(over, WAIT_MS),
+                parts: [], of: 0, left: 4, resolve, reject, timer: setTimeout(over, WAIT_MS), got: false, knock: null,
+                wait() {
+                    clearTimeout(this.knock);
+                    this.knock = setTimeout(() => {
+                        if (this.of || !open.has(id)) return;
+                        try { ctx.sendToBackend(this.got ? { type: 'desk-more', id, at: 0 } : message); } catch { return; }
+                        this.wait();
+                    }, this.got ? LOST_MS : patience);
+                },
                 // A long answer comes in pieces, and each one that has arrived calls for a further one. A piece that was lost on the way is asked for again.
                 again() {
                     clearTimeout(this.timer);
@@ -13750,7 +15343,8 @@ function createWindow(ctx, { css, form, hints }) {
                 },
             };
             open.set(id, entry);
-            ctx.sendToBackend({ type: 'desk', id, want, chatId: s.chatId, ...data });
+            ctx.sendToBackend(message);
+            entry.wait();
         });
     }
     function answered({ id, at, of, text, error }) {
@@ -13767,6 +15361,7 @@ function createWindow(ctx, { css, form, hints }) {
             }
         }
         clearTimeout(entry.timer);
+        clearTimeout(entry.knock);
         open.delete(id);
         if (error !== undefined) return entry.reject(new Error(error));
         try { entry.resolve(JSON.parse(entry.parts.join(''))); } catch (problem) { entry.reject(problem); }
@@ -13870,6 +15465,8 @@ function createWindow(ctx, { css, form, hints }) {
         const all = permissions.every(p => granted.includes(p));
         if (granted.includes('images')) s.can.images = true;
         if (granted.includes('chat_mutation')) s.can.messages = true;
+        if (granted.includes('world_books')) s.can.books = true;
+        if (granted.includes('chats')) s.can.chats = true;
         if (wasOpen) { desk.notebook.open(); showNeeds(); }
         if (all) load().catch(problem);
         else toast(`${which} ${OWNER_ALLOWS}`);
@@ -13924,10 +15521,11 @@ function createWindow(ctx, { css, form, hints }) {
     // ---- the notebook itself ----
     let frame = null, dialog = null;
     const desk = createDesk({
-        version: '0.7.14 (router 1.48.2)', context: () => context, settings: () => s.settings, savePrefs, rescan, persona: () => s.persona, cardText: () => s.card, busy: () => s.busy,
+        version: '0.8.0 (router 1.49.0)', context: () => context, settings: () => s.settings, savePrefs, rescan, persona: () => s.persona, cardText: () => s.card, busy: () => s.busy,
         books: s.books, pictures, pick: (field, key) => { pick(field, key).catch(problem); }, pictureFault: () => (fault ? ` ${fault}` : ''), news: async () => JSON.parse(await (await asset('news.json').done).text()), font: () => asset('Bangers-Regular.ttf').done.catch(() => null),
         map(name) { const a = asset(`maps/${name}`); if (!a.url) a.done.then(() => desk.notebook.refresh(), () => {}); return a.url; },
-        startHint() {}, turnTo: number => ask('greeting', { page: number }).then(load, () => {}),
+        startHint() {}, turnTo, missing: () => s.missing ?? [], advice: () => (s.advice ?? []).map(text => ['', text]),
+        nothing: decision => (decision ? (decision.otherWorld ? 'This chat does not look like an MHA story, so the MHA lorebooks stay out of it.' : '') : s.problem || 'Open an MHA chat to see what the bot is given.'),
         messageElement: at => { const id = s.chat[at]?.id; return id ? ctx.dom.findMessageElement?.(id) ?? null : null; },
         jump: at => jumpTo(at), continueStory,
         document: page, $: few, createSceneBar: () => ({ draw() {}, update() {}, refresh() {}, remove() {}, on: () => false }),
@@ -13940,12 +15538,21 @@ function createWindow(ctx, { css, form, hints }) {
         },
     });
 
+    /** The bot's empty greeting instead of a page of its manual. That page may have been all that says whose bot this is, so it is remembered in the card's place. */
+    async function turnTo(number) {
+        const said = s.card || s.chat[0]?.mes || '';
+        try { await ask('greeting', { page: number }); await load(); } catch (error) { console.warn('[MHA - Helper Bot Extension]', error); }
+        s.card ||= said;
+    }
+
     /** On the settings page: which permission is not granted, and what it would be for. */
     const needs = document.createElement('section');
     needs.className = 'mha-nb-box mha-nb-needs';
     needs.style.marginBottom = '12px';
     function showNeeds() {
         const page = frame?.querySelector('.mha-nb-body'), lines = [
+            s.can.books === false && '"world_books": reads the MHA lorebooks in your library. Without it nothing of them goes to the bot unless they are attached to the chat.',
+            s.can.chats === false && '"chats": tells which chat is open and keeps your facts, pins and era with it.',
             s.can.images === false && '"images": keeps and shows the pictures you add.',
             s.can.messages === false && '"chat_mutation": reads the chat as it is right now, older and hidden messages included, and lets a story go on in a new chat. Without it the notebook goes by what the last reply was sent with.',
         ].filter(Boolean);
@@ -13953,11 +15560,11 @@ function createWindow(ctx, { css, form, hints }) {
         const text = lines.map(line => { const p = document.createElement('p'); p.textContent = line; return p; }), head = document.createElement('h3'), how = document.createElement('p');
         head.textContent = 'Not allowed in Lumiverse yet';
         how.className = 'mha-nb-dim';
-        how.textContent = `${OWNER_ALLOWS} Everything else works without it.`;
+        how.textContent = `${OWNER_ALLOWS}${s.can.books === false || s.can.chats === false ? '' : ' Everything else works without it.'}`;
         const go = document.createElement('button');
         Object.assign(go, { type: 'button', className: 'mha-nb-button mha-nb-on', textContent: 'Allow it now' });
         go.dataset.key = 'allow';
-        go.addEventListener('click', () => { allow([s.can.images === false && 'images', s.can.messages === false && 'chat_mutation'].filter(Boolean), 'For the Hero notebook: to keep and show your pictures, and to read the chat as it is right now.').catch(problem); });
+        go.addEventListener('click', () => { allow([s.can.books === false && 'world_books', s.can.chats === false && 'chats', s.can.images === false && 'images', s.can.messages === false && 'chat_mutation'].filter(Boolean), 'To read the MHA lorebooks and your chat as it is right now, and to keep your facts and pictures.').catch(problem); });
         needs.replaceChildren(head, ...text, ...(ctx.permissions?.request ? [go] : []), how);
         if (needs.parentNode !== page) page.prepend(needs);
     }
@@ -14005,7 +15612,9 @@ function createWindow(ctx, { css, form, hints }) {
 
     // What has been changed here waits a moment, so that everything that changes at once is saved at once.
     const differs = (now, was) => Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== undefined && JSON.stringify(v) !== JSON.stringify(was[k])));
-    const later = { prefs: null, settings: null };
+    // Each save has a number. An answer to something asked before the newest one does not know of it yet, and changes nothing here.
+    const later = { prefs: null, settings: null }, saves = { prefs: 0, settings: 0 }, sending = { prefs: 0, settings: 0 }, failed = { prefs: 0, settings: 0 };
+    const asOf = () => ({ ...saves }), isNewest = (kind, at) => !later[kind] && !sending[kind] && at[kind] === saves[kind];
     const problem = error => { console.error('[MHA - Helper Bot Extension]', error); toast(error?.message ?? error); };
     function wait(kind, ms) { clearTimeout(later[kind]?.timer); later[kind] = { chatId: s.chatId, timer: setTimeout(() => { flush(kind).catch(problem); }, ms) }; }
     async function flush(kind) {
@@ -14015,21 +15624,33 @@ function createWindow(ctx, { css, form, hints }) {
         later[kind] = null;
         const now = kind === 'prefs' ? s.prefs : s.settings, was = kind === 'prefs' ? 'shown' : 'sent', changes = differs(now, s[was]);
         if (!Object.keys(changes).length) return null;
-        s[was] = structuredClone(now);
-        return takeState(await ask(kind, kind === 'prefs' ? { changes, chatId: own.chatId } : { changes }));
+        const before = s[was], sent = s[was] = structuredClone(now), at = { ...asOf(), [kind]: ++saves[kind] };
+        sending[kind]++;
+        try {
+            const state = await ask(kind, kind === 'prefs' ? { changes, chatId: own.chatId } : { changes }).finally(() => { sending[kind]--; });
+            failed[kind] = 0;
+            return takeState(state, at);
+        } catch (error) {
+            // Not saved: it counts as changed again, and goes out once more in a moment.
+            if (kind === 'settings' || own.chatId === s.chatId) {
+                for (const key of Object.keys(changes)) if (JSON.stringify(s[was][key]) === JSON.stringify(sent[key])) s[was][key] = before[key];
+                if (++failed[kind] <= 3 && !later[kind]) wait(kind, 5000);
+            }
+            throw error;
+        }
     }
     const saveSettings = () => wait('settings', 150);
     function savePrefs(prefs) { s.prefs = prefs; wait('prefs', 60); }
 
-    function takeState(state) {
+    function takeState(state, at, moved = false) {
         const other = state.chatId !== s.chatId;
         // An answer about a chat that has been left meanwhile: what is shown is fetched anew.
         if (other && s.chat.length) { load().catch(problem); return null; }
         s.chatId = state.chatId;
         // What has been changed here a moment ago is newer than an answer that was already on its way.
-        if (!later.settings) { s.settings = state.settings; s.sent = structuredClone(state.settings); }
-        if (other || !later.prefs) { s.prefs = state.prefs; s.shown = structuredClone(state.prefs); }
-        Object.assign(s, { persona: state.persona, factsNote: state.factsNote, can: state.can, busy: state.busy, carry: state.carry });
+        if (isNewest('settings', at)) { s.settings = state.settings; s.sent = structuredClone(state.settings); }
+        if (other || moved || isNewest('prefs', at)) { s.prefs = state.prefs; s.shown = structuredClone(state.prefs); }
+        Object.assign(s, { persona: state.persona, factsNote: state.factsNote, can: state.can, busy: state.busy, carry: state.carry, problem: state.problem, missing: state.missing, advice: state.advice });
         status.replaceChildren(...new DOMParser().parseFromString(state.statusHtml, 'text/html').body.childNodes);
         fillPanel();
         desk.dossiers(state.dossiers);
@@ -14057,7 +15678,7 @@ function createWindow(ctx, { css, form, hints }) {
         s.booksMark = mark;
     }
     /** Everything anew, one after the other: whatever happens while it is read is read once more. */
-    let loading = null, again = false, anew = false;
+    let loading = null, again = false, anew = false, ready = false;
     function load() {
         if (loading) { again = true; return loading; }
         return loading = (async () => {
@@ -14066,10 +15687,11 @@ function createWindow(ctx, { css, form, hints }) {
                 await flush('prefs');
                 const ended = anew && desk.notebook.isOpen();
                 anew = false;
-                const state = await ask('open', { anew: ended });
-                if (state.chatId !== s.chatId) { s.chat.length = 0; s.chatId = state.chatId; later.prefs = null; }
+                const at = asOf(), state = await ask('open', { anew: ended }), moved = state.chatId !== s.chatId;
+                if (moved) { s.chat.length = 0; s.chatId = state.chatId; clearTimeout(later.prefs?.timer); later.prefs = null; s.prefs = state.prefs; s.shown = structuredClone(state.prefs); }
                 await Promise.all([takeChat(), takeBooks(state.books)]);
-                takeState(state);
+                takeState(state, at, moved && !later.prefs);
+                ready = true;
                 // The facts a first message has brought along come and go with it.
                 desk.start.recheck();
                 desk.start.sent();
@@ -14081,7 +15703,7 @@ function createWindow(ctx, { css, form, hints }) {
             const waits = later.prefs, dossiers = desk.asked();
             await flush('settings');
             if (waits) await flush('prefs');
-            else takeState(await ask('rescan', { dossiers }));
+            else { const at = asOf(); takeState(await ask('rescan', { dossiers }), at); }
         } catch (error) { problem(error); }
     }
 
@@ -14094,23 +15716,29 @@ function createWindow(ctx, { css, form, hints }) {
         for (const [family, name, weight] of [['MHA Bangers', 'Bangers-Regular.ttf', '400'], ['MHA Icons', 'fa-solid-900.woff2', '900']]) asset(name).done.then(blob => blob.arrayBuffer()).then(data => new FontFace(family, data, { weight }).load()).then(font => document.fonts.add(font)).catch(() => {});
     }
     return {
-        async open(id) {
+        /** `tell`: opened from where nothing shows that it takes a moment the first time. */
+        async open(id, tell = false) {
             loadFonts();
+            if (tell && !ready) toast('Opening the notebook. The first time takes a moment.');
             try { await load(); desk.notebook.open(id); showOffer(); showNeeds(); } catch (error) { problem(error); }
         },
         isOpen: () => desk.notebook.isOpen(),
         /** Messages from the backend that belong to the window. */
         take(payload) {
             if (payload?.type === 'desk-answer') { answered(payload); return true; }
+            if (payload?.type === 'desk-got') { const entry = open.get(payload.id); if (entry && !entry.got) { entry.got = true; entry.wait(); } return true; }
             if (payload?.type === 'desk-changed') {
-                s.busy = !!payload.busy;
-                anew ||= !!payload.ended;
-                if (desk.notebook.isOpen() || desk.start.put || s.prefs.opener?.length) load().catch(problem);
+                // Something in another chat, on another device or in another window.
+                const here = chatHere(), other = !!here && !!payload.chatId && payload.chatId !== here;
+                if (!other) { s.busy = !!payload.busy; anew ||= !!payload.ended; }
+                // Closed, it looks only for what the first message of a quick start brings along: when that has been sent, and when it is changed or taken back.
+                const put = desk.start.put, starts = !!put && put.id === payload.chatId && (!put.noted || payload.edited), opened = !!payload.edited && payload.chatId === s.chatId && !!s.prefs.opener?.length;
+                if (other ? desk.notebook.isOpen() && s.chatId !== here : desk.notebook.isOpen() || starts || opened) load().catch(problem);
                 return true;
             }
             return false;
         },
-        destroy() { desk.notebook.close(); removeStyle(); for (const a of assets.values()) if (a.url) URL.revokeObjectURL(a.url); if (frame) ctx.dom.uninject(frame); for (const e of open.values()) clearTimeout(e.timer); for (const x of Object.values(later)) clearTimeout(x?.timer); },
+        destroy() { desk.notebook.close(); removeStyle(); for (const a of assets.values()) if (a.url) URL.revokeObjectURL(a.url); if (frame) ctx.dom.uninject(frame); for (const e of open.values()) { clearTimeout(e.timer); clearTimeout(e.knock); } for (const x of Object.values(later)) clearTimeout(x?.timer); },
         desk,
     };
 }
@@ -14120,7 +15748,7 @@ return { createWindow };
 
 // ---- src/frontend.js ----
 const { createWindow } = __mha_window;
-const NOTEBOOK_CSS = "\n#mha_nb {\n    --nb-page: #fff3d1; --nb-card: #ffffff; --nb-ink: #16213e; --nb-text: #16213e; --nb-soft: #4a5473;\n    --nb-main: #ffc93c; --nb-on-main: #16213e; --nb-pop: #c8283f; --nb-on-pop: #ffffff; --nb-dots: rgba(22, 33, 62, 0.12); --nb-wrong: #b01e34;\n    --nb-loud: 'MHA Bangers', Impact, Haettenschweiler, 'Arial Narrow Bold', 'Anton', 'Oswald', sans-serif;\n    box-sizing: border-box; width: min(860px, calc(100vw - 24px)); max-width: none; height: min(820px, calc(100vh - 24px)); height: min(820px, calc(100dvh - 24px)); max-height: none;\n    margin: auto; padding: 0; overflow: hidden; border: 4px solid var(--nb-ink); border-radius: 14px;\n    background: var(--nb-page); color: var(--nb-text); color-scheme: light; text-shadow: none; text-align: left;\n    font-family: var(--mainFontFamily, sans-serif); font-size: max(14px, var(--mainFontSize, 15px)); line-height: 1.45;\n}\n#mha_nb[data-look=night] {\n    --nb-page: #17203a; --nb-card: #243259; --nb-ink: #070b18; --nb-text: #f4f1e4; --nb-soft: #b9c3df;\n    --nb-pop: #3db8e8; --nb-on-pop: #07202b; --nb-dots: rgba(7, 11, 24, 0.2); --nb-wrong: #ff9aa8; color-scheme: dark;\n}\n#mha_nb[data-look=villain] {\n    --nb-page: #241429; --nb-card: #3b2244; --nb-ink: #0c060f; --nb-text: #f7ecf6; --nb-soft: #d3bad9;\n    --nb-main: #b98bff; --nb-on-main: #1b0b24; --nb-pop: #d62f4a; --nb-dots: rgba(12, 6, 15, 0.2); --nb-wrong: #ff9aa8; color-scheme: dark;\n}\n#mha_nb[data-look=vigilante] {\n    --nb-page: #11302f; --nb-card: #1c4543; --nb-ink: #051312; --nb-text: #effaf5; --nb-soft: #b0d3cb;\n    --nb-main: #ff9f45; --nb-on-main: #2b1400; --nb-pop: #4de0b0; --nb-on-pop: #04261b; --nb-dots: rgba(5, 19, 18, 0.2); --nb-wrong: #ffb3a8; color-scheme: dark;\n}\n#mha_nb[open] { display: flex; flex-direction: column; animation: mha-nb-in 0.18s ease-out; }\n#mha_nb::backdrop { background: rgba(0, 0, 0, 0.6); }\n@keyframes mha-nb-in { from { transform: scale(0.94) rotate(-1deg); opacity: 0; } }\n#mha_nb *, #mha_nb *::before { box-sizing: border-box; text-shadow: none; }\n#mha_nb [hidden] { display: none !important; }\n\n#mha_nb > header {\n    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; padding: 8px 12px 8px 16px;\n    background-color: var(--nb-main); background-image: radial-gradient(var(--nb-dots) 2px, transparent 2.6px); background-size: 11px 11px; border-bottom: 4px solid var(--nb-ink);\n}\n#mha_nb h2, #mha_nb h3, #mha_nb h4, #mha_nb .mha-nb-h3 { margin: 0; padding: 0; border: 0; color: inherit; font-family: var(--nb-loud); font-weight: 400; letter-spacing: 0.05em; line-height: 1.2; }\n#mha_nb h2 { font-size: 1.9em; color: var(--nb-on-main); transform: rotate(-1.5deg); }\n#mha_nb h3, #mha_nb .mha-nb-h3 { font-size: 1.4em; }\n#mha_nb h4 { font-size: 1.12em; margin-top: 4px; }\n#mha_nb p { margin: 0; overflow-wrap: anywhere; }\n#mha_nb ul { margin: 6px 0; padding-left: 20px; }\n#mha_nb pre { margin: 6px 0; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; background: none; border: 0; color: inherit; font: inherit; font-size: 0.9em; }\n#mha_nb label { color: var(--nb-soft); font-size: 0.92em; margin: 0; }\n#mha_nb small { color: var(--nb-soft); font-size: 0.85em; }\n#mha_nb .mha-nb-dim { color: var(--nb-soft); font-size: 0.92em; }\n#mha_nb .mha-nb-wrong { color: var(--nb-wrong); }\n#mha_nb .mha-nb-wrong:empty, #mha_nb .mha-nb-said:empty { display: none; }\n\n#mha_nb button {\n    font: inherit; color: var(--nb-text); background: var(--nb-card); border: 2px solid var(--nb-ink); border-radius: 8px; padding: 6px 14px; margin: 0; min-height: 38px; cursor: pointer; opacity: 1; filter: none; transition: transform 0.08s;\n}\n#mha_nb button:hover { transform: translateY(-1px); }\n#mha_nb button:active { transform: translateY(1px); }\n#mha_nb button:focus-visible, #mha_nb summary:focus-visible, #mha_nb input:focus-visible, #mha_nb select:focus-visible, #mha_nb textarea:focus-visible { outline: 3px solid var(--nb-pop); outline-offset: 2px; }\n#mha_nb button.mha-nb-small { padding: 2px 10px; min-height: 32px; font-size: 0.92em; }\n#mha_nb button.mha-nb-on { background: var(--nb-main); color: var(--nb-on-main); }\n#mha_nb button.mha-nb-pop { background: var(--nb-pop); color: var(--nb-on-pop); }\n#mha_nb button.mha-nb-switch { min-width: 58px; padding: 2px 8px; min-height: 32px; flex: none; }\n#mha_nb button.mha-nb-close { width: 40px; padding: 0; font-size: 1.2em; }\n#mha_nb input, #mha_nb select, #mha_nb textarea {\n    width: 100%; margin: 2px 0 8px; padding: 7px 10px; font: inherit; color: var(--nb-text); background: var(--nb-card); border: 2px solid var(--nb-ink); border-radius: 8px; opacity: 1;\n}\n#mha_nb textarea { resize: vertical; min-height: 5em; }\n#mha_nb input::placeholder, #mha_nb textarea::placeholder { color: var(--nb-soft); opacity: 0.8; }\n\n#mha_nb .mha-nb-tabs { display: grid; grid-template-columns: repeat(7, auto); gap: 8px; padding: 10px 14px 0; flex: none; }\n#mha_nb .mha-nb-tabs button { padding: 6px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n#mha_nb .mha-nb-tabs span { margin-left: 7px; }\n#mha_nb .mha-nb-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 18px; }\n#mha_nb .mha-nb-page, #mha_nb .mha-nb-page > div { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }\n#mha_nb .mha-nb-page > div:empty { display: none; }\n#mha_nb .mha-nb-box { min-width: 0; padding: 12px 14px; background: var(--nb-card); border: 3px solid var(--nb-ink); border-right-width: 6px; border-bottom-width: 6px; border-radius: 10px; }\n#mha_nb .mha-nb-box > * + * { margin-top: 6px; }\n#mha_nb .mha-nb-page > div.mha-nb-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }\n#mha_nb .mha-nb-row { display: flex; align-items: center; gap: 10px; }\n#mha_nb .mha-nb-row + .mha-nb-row { padding-top: 6px; border-top: 1px solid var(--nb-soft); }\n#mha_nb .mha-nb-row > button, #mha_nb .mha-nb-row > select, #mha_nb .mha-nb-row > input { flex: none; }\n#mha_nb .mha-nb-grow { flex: 1; min-width: 0; }\n#mha_nb .mha-nb-page > div.mha-nb-end { display: flex; justify-content: flex-end; }\n\n#mha_nb .mha-nb-scene { display: flex; gap: 16px; align-items: flex-start; background-image: linear-gradient(90deg, transparent 80px, var(--nb-card) 190px), repeating-conic-gradient(from 0deg at 60px 58px, var(--nb-dots) 0deg 6deg, transparent 6deg 15deg); }\n#mha_nb .mha-nb-scene > * { margin-top: 0; }\n#mha_nb .mha-nb-arc { margin-top: 10px; }\n#mha_nb .mha-nb-burst {\n    flex: none; width: 92px; height: 92px; display: flex; align-items: center; justify-content: center; font-family: var(--nb-loud); font-size: 2.4em; color: var(--nb-on-pop); background: var(--nb-pop);\n    clip-path: polygon(50% 0, 59% 17%, 75% 7%, 77% 25%, 96% 24%, 87% 41%, 100% 52%, 85% 61%, 92% 79%, 74% 77%, 68% 96%, 54% 83%, 40% 100%, 34% 81%, 15% 88%, 18% 70%, 0 65%, 14% 50%, 2% 35%, 20% 31%, 17% 12%, 36% 18%);\n}\n#mha_nb .mha-nb-place { position: relative; margin: 0; }\n#mha_nb .mha-nb-place button { display: block; width: 100%; aspect-ratio: 4 / 1; min-height: 150px; margin: 0; padding: 0; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 12px; background: var(--nb-main); cursor: zoom-in; }\n#mha_nb .mha-nb-place button[aria-expanded=true] { aspect-ratio: 16 / 9; cursor: zoom-out; }\n#mha_nb .mha-nb-place img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }\n/* A still of the story has its faces in the upper half: a taller strip, set higher. */\n#mha_nb .mha-nb-episode button[aria-expanded=false] { aspect-ratio: 3 / 1; }\n#mha_nb .mha-nb-episode button[aria-expanded=false] img { object-position: 50% 28%; }\n#mha_nb .mha-nb-place figcaption { position: absolute; left: 12px; bottom: 10px; max-width: calc(100% - 24px); padding: 2px 12px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-card); color: inherit; font-family: var(--nb-loud); font-size: 1.15em; pointer-events: none; }\n#mha_nb .mha-nb-canon { margin-top: 4px; }\n#mha_nb .mha-nb-person { display: flex; gap: 12px; align-items: flex-start; }\n#mha_nb .mha-nb-person > * { margin-top: 0; }\n#mha_nb .mha-nb-person button { margin-top: 6px; }\n#mha_nb .mha-nb-person { flex-wrap: wrap; }\n#mha_nb button.mha-nb-face { position: relative; flex: none; width: 84px; height: 108px; margin: 0; padding: 0; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 10px; background-color: var(--nb-main); background-image: radial-gradient(var(--nb-dots) 2px, transparent 2.6px); background-size: 9px 9px; }\n#mha_nb .mha-nb-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }\n#mha_nb .mha-nb-blank { position: absolute; inset: 0; display: block; }\n#mha_nb .mha-nb-blank::before { content: ''; position: absolute; inset: 0; background: var(--nb-ink); opacity: 0.75; -webkit-mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 108'%3E%3Cpath d='M42 14c-13 0-21 9-21 23 0 7 2 13 6 18l-2 9C13 68 5 76 3 90v18h78V90c-2-14-10-22-22-26l-2-9c4-5 6-11 6-18 0-14-8-23-21-23z'/%3E%3C/svg%3E\") center bottom / contain no-repeat; mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 108'%3E%3Cpath d='M42 14c-13 0-21 9-21 23 0 7 2 13 6 18l-2 9C13 68 5 76 3 90v18h78V90c-2-14-10-22-22-26l-2-9c4-5 6-11 6-18 0-14-8-23-21-23z'/%3E%3C/svg%3E\") center bottom / contain no-repeat; }\n#mha_nb .mha-nb-blank span { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; font-family: var(--nb-loud); font-size: 1.5em; line-height: 1; color: var(--nb-main); }\n#mha_nb .mha-nb-frame { flex-basis: 100%; min-width: 0; }\n#mha_nb .mha-nb-bar { height: 16px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-page); overflow: hidden; }\n#mha_nb .mha-nb-bar span { display: block; height: 100%; background: var(--nb-pop); }\n#mha_nb .mha-nb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }\n#mha_nb .mha-nb-chips span { padding: 2px 10px; border: 2px solid var(--nb-ink); border-radius: 14px; background: var(--nb-card); font-size: 0.92em; }\n#mha_nb .mha-nb-tag { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--nb-pop); color: var(--nb-on-pop); }\n\n#mha_nb .mha-nb-number { display: inline-block; min-width: 1.9em; margin-right: 8px; padding: 0 6px; text-align: center; border-radius: 8px; background: var(--nb-pop); color: var(--nb-on-pop); }\n#mha_nb .mha-nb-chapters { display: grid; gap: 12px; padding: 6px 0 10px; }\n#mha_nb .mha-nb-chapter { display: flex; gap: 14px; align-items: flex-start; }\n#mha_nb .mha-nb-chapter > * { margin-top: 0; }\n#mha_nb .mha-nb-chapter .mha-nb-grow > * + * { margin-top: 6px; }\n#mha_nb .mha-nb-strip { flex: 0 0 min(34%, 260px); aspect-ratio: 16 / 10; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 8px; background: var(--nb-main); transform: rotate(-1deg); }\n#mha_nb .mha-nb-strip img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }\n#mha_nb .mha-nb-crowd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\n#mha_nb .mha-nb-small-face { flex: none; width: 40px; height: 40px; overflow: hidden; border: 2px solid var(--nb-ink); border-radius: 50%; background: var(--nb-main); color: var(--nb-on-main); }\n#mha_nb .mha-nb-small-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }\n#mha_nb .mha-nb-initials { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; font-family: var(--nb-loud); }\n#mha_nb .mha-nb-turns { padding: 4px 10px 4px 26px; border-left: 5px solid var(--nb-pop); background: var(--nb-page); border-radius: 0 8px 8px 0; }\n#mha_nb .mha-nb-moments { margin: 0; padding: 0; list-style: none; }\n#mha_nb .mha-nb-moments li + li { border-top: 1px solid var(--nb-soft); }\n#mha_nb button.mha-nb-moment { display: grid; gap: 1px; width: 100%; min-height: 0; margin: 0; padding: 6px 4px; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; white-space: normal; }\n#mha_nb button.mha-nb-moment:hover { background: var(--nb-page); }\n#mha_nb .mha-nb-page > div.mha-nb-two { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); }\n#mha_nb .mha-nb-page > div.mha-nb-two > div { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }\n#mha_nb .mha-nb-start-strip { position: relative; margin: 4px 0 0; height: 190px; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 10px; background: var(--nb-main); }\n#mha_nb .mha-nb-start-strip img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }\n#mha_nb .mha-nb-start-strip figcaption { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 1px 10px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-card); font-family: var(--nb-loud); }\n#mha_nb .mha-nb-start-portrait { flex: none; width: 72px; height: 92px; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 10px; background: var(--nb-main); }\n#mha_nb .mha-nb-start-portrait img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }\n.mha-start-hint { display: flex; justify-content: center; gap: 6px; padding: 4px 0; }\n.mha-start-hint button { padding: 5px 14px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; color: var(--SmartThemeBodyColor); background: var(--SmartThemeBlurTintColor); font: inherit; cursor: pointer; }\n.mha-start-hint .mha-start-off { padding: 5px 10px; opacity: 0.7; }\n.mha-start-hint button:hover, .mha-start-hint button:focus-visible { border-color: var(--SmartThemeQuoteColor); opacity: 1; }\n#mha_nb .mha-nb-last { font-size: 0.92em; overflow-wrap: anywhere; }\n#mha_nb .mha-nb-last .mha-router-tag { border-color: var(--nb-soft); }\n#mha_nb .mha-nb-last .mha-router-dim, #mha_nb .mha-nb-last .mha-router-menu { opacity: 1; color: var(--nb-soft); }\n#mha_nb .mha-nb-last .mha-router-warn { color: var(--nb-wrong); }\n#mha_nb details { margin: 0; }\n#mha_nb summary { padding: 5px 0; cursor: pointer; color: inherit; }\n#mha_nb .mha-nb-page > details { padding: 4px 14px; border: 2px solid var(--nb-ink); border-radius: 10px; background: var(--nb-card); }\n#mha_nb .mha-nb-line { display: grid; gap: 6px; }\n#mha_nb .mha-nb-stops { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); }\n#mha_nb button.mha-nb-stop { padding: 4px 0; font-family: var(--nb-loud); font-size: 1.1em; }\n#mha_nb button.mha-nb-past { background: var(--nb-main); color: var(--nb-on-main); }\n#mha_nb button.mha-nb-stop.mha-nb-pop { background: var(--nb-pop); color: var(--nb-on-pop); }\n#mha_nb button.mha-nb-shown { outline: 3px solid var(--nb-pop); outline-offset: 2px; }\n#mha_nb .mha-nb-short { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }\n#mha_nb .mha-nb-two { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); align-items: start; }\n#mha_nb .mha-nb-looks { display: flex; flex-wrap: wrap; gap: 8px; }\n#mha_nb .mha-nb-setting { padding: 6px 0; }\n#mha_nb .mha-nb-setting + .mha-nb-setting { border-top: 1px solid var(--nb-soft); }\n#mha_nb .mha-nb-setting input { width: 84px; margin: 0; }\n#mha_nb .mha-nb-setting select { width: min(240px, 50%); margin: 0; }\n#mha_nb .mha-nb-setting label { color: inherit; font-size: 1em; }\n#mha_nb .mha-nb-setting summary { padding: 0; color: var(--nb-soft); font-size: 0.88em; }\n\n/* The newspaper: ink on paper in every look. */\n#mha_nb .mha-nb-paper { --nb-text: #1d1a16; --nb-soft: #5b5348; --nb-card: #f6efdf; background: #f6efdf; color: #1d1a16; color-scheme: light; }\n#mha_nb h3.mha-nb-masthead { text-align: center; font-size: 2em; line-height: 1.1; border-bottom: 4px double #1d1a16; padding-bottom: 6px; }\n#mha_nb .mha-nb-dateline { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: center; font-size: 0.92em; border-bottom: 1px solid #1d1a16; padding-bottom: 6px; }\n#mha_nb .mha-nb-columns { display: grid; gap: 14px 18px; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); margin-top: 12px; }\n#mha_nb .mha-nb-article { min-width: 0; padding-top: 8px; border-top: 2px solid #1d1a16; }\n#mha_nb .mha-nb-article > * + * { margin-top: 5px; }\n#mha_nb .mha-nb-article h4 { font-size: 1.15em; letter-spacing: 0.03em; overflow-wrap: anywhere; }\n#mha_nb .mha-nb-article p { font-family: Georgia, 'Times New Roman', serif; line-height: 1.5; overflow-wrap: anywhere; }\n#mha_nb .mha-nb-article small { color: #5b5348; opacity: 1; font-weight: 600; }\n#mha_nb .mha-nb-article .mha-nb-chips { gap: 2px 12px; }\n#mha_nb .mha-nb-article .mha-nb-chips button { min-height: 30px; padding: 2px 0; border: 0; background: none; color: #5b5348; font-size: 0.85em; text-decoration: underline; text-underline-offset: 3px; box-shadow: none; }\n#mha_nb .mha-nb-article .mha-nb-chips button:hover { color: #1d1a16; background: none; }\n#mha_nb .mha-nb-article.mha-nb-lead { border-top: 0; }\n#mha_nb .mha-nb-lead h4 { font-size: 1.75em; }\n#mha_nb .mha-nb-lead p { font-size: 1.06em; }\n#mha_nb .mha-nb-article.mha-nb-you { padding: 10px; border: 3px solid #1d1a16; background: #fffaf0; }\n#mha_nb .mha-nb-two { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }\n#mha_nb button:disabled { opacity: 0.35; cursor: default; }\n\n#mha_nb .mha-nb-check { display: flex; align-items: center; gap: 8px; color: inherit; font-size: 1em; }\n#mha_nb .mha-nb-check input { flex: none; width: 20px; height: 20px; margin: 0; padding: 0; }\n#mha_nb .mha-nb-check input::before { box-shadow: inset 1em 1em var(--nb-text); }\n#mha_nb:focus { outline: none; }\n#mha_nb button[aria-disabled=\"true\"] { opacity: 0.6; cursor: default; }\n#mha_nb .mha-nb-panels { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }\n#mha_nb .mha-nb-panels img { display: block; width: 100%; height: 110px; object-fit: cover; object-position: 50% 28%; border: 3px solid var(--nb-ink); border-radius: 6px; }\n#mha_nb .mha-nb-told { display: flex; align-items: flex-start; gap: 6px; }\n#mha_nb .mha-nb-told p { flex: 1; min-width: 0; }\n#mha_nb button.mha-nb-star { flex: none; width: 34px; min-height: 34px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--nb-soft); font-size: 1.05em; }\n#mha_nb button.mha-nb-star.mha-nb-on { background: none; color: #c8860d; }\n#mha_nb[data-look=night] button.mha-nb-star.mha-nb-on, #mha_nb[data-look=villain] button.mha-nb-star.mha-nb-on, #mha_nb[data-look=vigilante] button.mha-nb-star.mha-nb-on { color: #ffd34d; }\n#mha_nb button.mha-nb-star:not(.mha-nb-on) i { color: transparent; -webkit-text-stroke: 1.5px var(--nb-soft); }\n#mha_nb .mha-nb-moments li { display: flex; align-items: center; gap: 4px; }\n#mha_nb button.mha-nb-small-face { min-height: 0; margin: 0; padding: 0; }\n#mha_nb .mha-nb-meet { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }\n#mha_nb button.mha-nb-met { display: grid; justify-items: center; align-content: start; gap: 2px; margin: 0; padding: 10px 6px; text-align: center; font: inherit; line-height: 1.25; overflow-wrap: anywhere; }\n#mha_nb span.mha-nb-face { position: relative; display: block; flex: none; width: 84px; height: 108px; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 10px; background: var(--nb-page); }\n#mha_nb .mha-nb-life { display: flex; gap: 10px; overflow-x: auto; padding: 4px 0 8px; }\n#mha_nb .mha-nb-life figure { flex: none; width: 104px; margin: 0; display: grid; justify-items: center; }\n#mha_nb .mha-nb-life figcaption { display: grid; text-align: center; font-size: 0.88em; line-height: 1.25; margin-top: 4px; }\n#mha_nb .mha-nb-tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }\n#mha_nb .mha-nb-tile { display: grid; justify-items: center; padding: 10px 8px; text-align: center; background: var(--nb-card); border: 3px solid var(--nb-ink); border-radius: 10px; }\n#mha_nb .mha-nb-tile b { font-family: var(--nb-loud); font-weight: 400; font-size: 2em; line-height: 1.1; }\n#mha_nb ul.mha-nb-bars { display: grid; gap: 7px; padding: 0; list-style: none; }\n#mha_nb .mha-nb-bars li { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr) auto; align-items: center; gap: 10px; }\n#mha_nb .mha-nb-track { height: 12px; border-radius: 6px; background: var(--nb-page); overflow: hidden; }\n#mha_nb .mha-nb-track span { display: block; height: 100%; border-radius: 6px; background: var(--nb-pop); }\n#mha_nb button.mha-nb-plain { min-height: 0; margin: 0; padding: 2px 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }\n#mha_nb .mha-nb-card { display: block; width: 100%; max-width: 640px; height: auto; border: 3px solid var(--nb-ink); border-radius: 14px; }\n.mha-scene-bar { position: relative; z-index: 31; display: flex; flex: none; height: 54px; overflow: hidden; background: #14161c; border-bottom: 1px solid var(--SmartThemeBorderColor); }\n.mha-scene-bar button { margin: 0; border: 0; background: none; color: #fff; font: inherit; cursor: pointer; }\n.mha-scene-bar .mha-bar-go { position: relative; display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 0 4px 0 14px; text-align: left; }\n.mha-bar-pic { position: absolute; inset: 0; }\n.mha-bar-pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }\n.mha-bar-pic::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10, 11, 15, 0.82), rgba(10, 11, 15, 0.62)); }\n.mha-bar-words { position: relative; display: grid; flex: 1; min-width: 0; line-height: 1.3; text-shadow: 0 1px 3px #000; }\n.mha-bar-words > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.mha-bar-words > span { font-size: 0.86em; color: #dfe3ec; }\n.mha-bar-faces { position: relative; display: flex; flex: none; align-items: center; gap: 5px; }\n.mha-bar-face { display: flex; flex: none; width: 40px; height: 40px; align-items: center; justify-content: center; overflow: hidden; border: 2px solid #fff; border-radius: 50%; background: #39404f; font-weight: 700; font-size: 0.86em; }\n.mha-bar-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }\n.mha-bar-more, .mha-bar-few { padding: 0 4px; font-weight: 700; }\n.mha-bar-few { display: none; }\n.mha-scene-bar .mha-bar-off { flex: none; width: 38px; opacity: 0.75; }\n.mha-scene-bar button:hover, .mha-scene-bar button:focus-visible { opacity: 1; }\n.mha-scene-bar button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }\n/* The map of Japan */\n@media (min-width: 601px) {\n    #mha_nb[data-page=map] { width: min(1180px, calc(100vw - 24px)); height: min(960px, calc(100vh - 24px)); height: min(960px, calc(100dvh - 24px)); }\n}\n#mha_nb .mha-nb-page > div.mha-nb-atlas { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }\n#mha_nb .mha-nb-side { display: grid; gap: 12px; min-width: 0; }\n/* On a phone the land is wider than its sheet and is swiped sideways. */\n#mha_nb .mha-nb-sheet { overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; border: 3px solid var(--nb-ink); border-radius: 12px; background: #2f8fb5; }\n#mha_nb .mha-nb-land { position: relative; overflow: hidden; width: max(100%, 560px); }\n#mha_nb .mha-nb-japan .mha-nb-land { aspect-ratio: 1500 / 1658; }\n#mha_nb .mha-nb-tokyo .mha-nb-land { width: max(100%, 640px); aspect-ratio: 1700 / 852; }\n#mha_nb .mha-nb-land > img { display: block; width: 100%; height: 100%; max-width: none; }\n#mha_nb .mha-nb-pins { position: absolute; inset: 0; }\n#mha_nb [data-state] { --st: #2f9e58; --on-st: #fff; }\n#mha_nb [data-state=uneasy] { --st: #d8c22a; --on-st: #231d00; }\n#mha_nb [data-state=fight] { --st: #d3202f; }\n#mha_nb [data-state=ruins] { --st: #5c5a66; }\n#mha_nb [data-state=hold] { --st: #2467c4; }\n#mha_nb [data-state=build] { --st: #e08a00; --on-st: #231400; }\n#mha_nb button.mha-nb-pin { position: absolute; width: 28px; height: 28px; min-height: 0; margin: -14px 0 0 -14px; padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; transform: none; }\n#mha_nb button.mha-nb-pin:hover { transform: none; z-index: 5; }\n#mha_nb button.mha-nb-pin:focus-visible { z-index: 6; border-radius: 50%; }\n#mha_nb .mha-nb-sign { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 2px; border: 3px solid #fff; border-radius: 50%; background: var(--st); color: var(--on-st); font-size: 11px; box-shadow: 0 0 0 2px #10131f; }\n#mha_nb .mha-nb-pin[data-state=quiet] .mha-nb-sign, #mha_nb .mha-nb-pin[data-state=uneasy] .mha-nb-sign { width: 16px; height: 16px; margin: 6px; }\n#mha_nb .mha-nb-tag { position: absolute; top: 50%; left: calc(100% + 3px); transform: translateY(-50%); padding: 0 6px; border: 2px solid #10131f; border-radius: 6px; background: #fff; color: #10131f; font-family: var(--nb-loud); font-size: 0.88em; line-height: 1.35; letter-spacing: 0.03em; white-space: nowrap; }\n#mha_nb .mha-nb-left .mha-nb-tag { left: auto; right: calc(100% + 3px); }\n#mha_nb .mha-nb-up .mha-nb-tag, #mha_nb .mha-nb-down .mha-nb-tag { top: auto; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); }\n#mha_nb .mha-nb-down .mha-nb-tag { bottom: auto; top: calc(100% + 2px); }\n#mha_nb .mha-nb-frame .mha-nb-tag { top: auto; bottom: 100%; left: auto; right: -3px; transform: none; border-radius: 6px 6px 0 0; background: #10131f; color: #fff; font-size: 0.78em; }\n#mha_nb .mha-nb-chosen .mha-nb-tag, #mha_nb .mha-nb-pin:hover .mha-nb-tag { background: #ffc93c; }\n#mha_nb .mha-nb-pin[data-state=fight] .mha-nb-sign { animation: mha-nb-beat 1.1s ease-in-out infinite; }\n@keyframes mha-nb-beat { 50% { transform: scale(1.18); } }\n#mha_nb .mha-nb-dot { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border: 2px solid #fff; border-radius: 50%; background: var(--st); box-shadow: 0 0 0 1.5px #10131f; pointer-events: none; }\n#mha_nb .mha-nb-here::after { content: ''; position: absolute; inset: -7px; border: 3px solid #ffd21f; border-radius: 50%; box-shadow: 0 0 0 2px #10131f, inset 0 0 0 2px #10131f; pointer-events: none; }\n#mha_nb button.mha-nb-frame { position: absolute; min-height: 0; margin: 0; padding: 0; border: 3px dashed #fff; border-radius: 6px; background: rgba(16, 19, 31, 0.12); box-shadow: 0 0 0 1.5px #10131f; transform: none; }\n#mha_nb .mha-nb-city { position: absolute; transform: translate(-50%, -50%); padding: 0 4px; border-radius: 4px; background: rgba(16, 19, 31, 0.55); color: #fff; font-size: 0.74em; line-height: 1.4; pointer-events: none; }\n#mha_nb .mha-nb-state { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 10px; border: 2px solid var(--nb-ink); border-radius: 999px; background: var(--st); color: var(--on-st); font-size: 0.88em; font-weight: 700; }\n#mha_nb .mha-nb-youhere { font-weight: 700; }\n#mha_nb .mha-nb-view { margin: 0; }\n#mha_nb .mha-nb-view img { display: block; width: 100%; aspect-ratio: 5 / 2; object-fit: cover; object-position: 50% 45%; border: 3px solid var(--nb-ink); border-radius: 8px; }\n#mha_nb .mha-nb-time { margin-top: 6px; }\n#mha_nb .mha-nb-time input[type=range] { flex: 1; min-width: 0; height: 26px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; filter: none; appearance: none; -webkit-appearance: none; cursor: pointer; }\n#mha_nb .mha-nb-time input::-webkit-slider-runnable-track { height: 12px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-main); }\n#mha_nb .mha-nb-time input::-moz-range-track { height: 8px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-main); }\n#mha_nb .mha-nb-time input::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 24px; height: 24px; margin: -8px 0 0; border: 3px solid var(--nb-ink); border-radius: 50%; background: var(--nb-pop); box-shadow: 0 0 0 2px var(--nb-card); }\n#mha_nb .mha-nb-time input::-moz-range-thumb { width: 18px; height: 18px; border: 3px solid var(--nb-ink); border-radius: 50%; background: var(--nb-pop); }\n#mha_nb button:disabled { opacity: 0.45; cursor: default; }\n#mha_nb .mha-nb-wrap { flex-wrap: wrap; margin-top: 6px; }\n#mha_nb .mha-nb-own { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n#mha_nb .mha-nb-own select { width: auto; margin: 0; }\n#mha_nb .mha-nb-legend, #mha_nb .mha-nb-chips { display: flex; flex-wrap: wrap; gap: 6px; }\n#mha_nb button.mha-nb-chip { display: inline-flex; align-items: center; gap: 6px; }\n#mha_nb .mha-nb-chip .mha-nb-sign { flex: none; width: 14px; height: 14px; margin: 0; border-width: 2px; box-shadow: 0 0 0 1px #10131f; }\n@media (max-width: 860px) {\n    #mha_nb .mha-nb-page > div.mha-nb-atlas { grid-template-columns: minmax(0, 1fr); }\n    #mha_nb .mha-nb-side { display: contents; }\n    #mha_nb .mha-nb-side:first-child > .mha-nb-box { order: 1; }\n}\n@media (max-width: 600px) {\n    #mha_nb .mha-nb-tag { font-size: 0.8em; padding: 0 4px; }\n    #mha_nb .mha-nb-city { font-size: 0.68em; }\n}\n@media (prefers-reduced-motion: reduce) {\n    #mha_nb .mha-nb-pin[data-state=fight] .mha-nb-sign { animation: none; }\n}\n\n@media (max-width: 600px) {\n    .mha-scene-bar { height: 48px; }\n    .mha-bar-face { width: 34px; height: 34px; }\n    .mha-bar-face:nth-child(n+4) { display: none; }\n    .mha-bar-outer, .mha-bar-more { display: none; }\n    .mha-bar-few { display: inline; }\n    .mha-start-hint button span { display: none; }\n    #mha_nb { width: 100vw; height: 100vh; height: 100dvh; border-width: 0; border-radius: 0; }\n    #mha_nb h2 { font-size: 1.6em; }\n    #mha_nb .mha-nb-tabs { padding: 8px 10px 0; gap: 6px; }\n    #mha_nb .mha-nb-tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.82em; min-height: 46px; }\n    #mha_nb .mha-nb-tabs span { margin: 0; }\n    #mha_nb .mha-nb-tabs { grid-template-columns: repeat(7, minmax(0, auto)); gap: 4px; }\n    #mha_nb .mha-nb-tabs button { padding: 4px 1px; font-size: 0.74em; }\n    #mha_nb .mha-nb-body { padding: 10px 10px 24px; }\n    #mha_nb .mha-nb-burst { width: 68px; height: 68px; font-size: 1.8em; }\n    #mha_nb .mha-nb-scene { gap: 10px; }\n    #mha_nb .mha-nb-chapter { flex-direction: column; }\n    #mha_nb .mha-nb-chapter > .mha-nb-grow { width: 100%; }\n    #mha_nb .mha-nb-strip { flex: none; width: 100%; aspect-ratio: 5 / 2; transform: none; }\n    /* Below 16px a phone zooms in on a field that is tapped. */\n    #mha_nb input, #mha_nb select, #mha_nb textarea { font-size: 16px; }\n}\n@media (prefers-reduced-motion: reduce) {\n    #mha_nb[open] { animation: none; }\n    #mha_nb button { transition: none; }\n}\n";
+const NOTEBOOK_CSS = "\n#mha_nb {\n    --nb-page: #fff3d1; --nb-card: #ffffff; --nb-ink: #16213e; --nb-text: #16213e; --nb-soft: #4a5473;\n    --nb-main: #ffc93c; --nb-on-main: #16213e; --nb-pop: #c8283f; --nb-on-pop: #ffffff; --nb-dots: rgba(22, 33, 62, 0.12); --nb-wrong: #b01e34;\n    --nb-loud: 'MHA Bangers', Impact, Haettenschweiler, 'Arial Narrow Bold', 'Anton', 'Oswald', sans-serif;\n    box-sizing: border-box; width: min(860px, calc(100vw - 24px)); max-width: none; height: min(820px, calc(100vh - 24px)); height: min(820px, calc(100dvh - 24px)); max-height: none;\n    margin: auto; padding: 0; overflow: hidden; border: 4px solid var(--nb-ink); border-radius: 14px;\n    background: var(--nb-page); color: var(--nb-text); color-scheme: light; text-shadow: none; text-align: left;\n    font-family: var(--mainFontFamily, sans-serif); font-size: max(14px, var(--mainFontSize, 15px)); line-height: 1.45;\n}\n#mha_nb[data-look=night] {\n    --nb-page: #17203a; --nb-card: #243259; --nb-ink: #070b18; --nb-text: #f4f1e4; --nb-soft: #b9c3df;\n    --nb-pop: #3db8e8; --nb-on-pop: #07202b; --nb-dots: rgba(7, 11, 24, 0.2); --nb-wrong: #ff9aa8; color-scheme: dark;\n}\n#mha_nb[data-look=villain] {\n    --nb-page: #241429; --nb-card: #3b2244; --nb-ink: #0c060f; --nb-text: #f7ecf6; --nb-soft: #d3bad9;\n    --nb-main: #b98bff; --nb-on-main: #1b0b24; --nb-pop: #d62f4a; --nb-dots: rgba(12, 6, 15, 0.2); --nb-wrong: #ff9aa8; color-scheme: dark;\n}\n#mha_nb[data-look=vigilante] {\n    --nb-page: #11302f; --nb-card: #1c4543; --nb-ink: #051312; --nb-text: #effaf5; --nb-soft: #b0d3cb;\n    --nb-main: #ff9f45; --nb-on-main: #2b1400; --nb-pop: #4de0b0; --nb-on-pop: #04261b; --nb-dots: rgba(5, 19, 18, 0.2); --nb-wrong: #ffb3a8; color-scheme: dark;\n}\n#mha_nb[open] { display: flex; flex-direction: column; animation: mha-nb-in 0.18s ease-out; }\n#mha_nb::backdrop { background: rgba(0, 0, 0, 0.6); }\n@keyframes mha-nb-in { from { transform: scale(0.94) rotate(-1deg); opacity: 0; } }\n#mha_nb *, #mha_nb *::before { box-sizing: border-box; text-shadow: none; }\n#mha_nb [hidden] { display: none !important; }\n\n#mha_nb > header {\n    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; padding: 8px 12px 8px 16px;\n    background-color: var(--nb-main); background-image: radial-gradient(var(--nb-dots) 2px, transparent 2.6px); background-size: 11px 11px; border-bottom: 4px solid var(--nb-ink);\n}\n#mha_nb h2, #mha_nb h3, #mha_nb h4, #mha_nb .mha-nb-h3 { margin: 0; padding: 0; border: 0; color: inherit; font-family: var(--nb-loud); font-weight: 400; letter-spacing: 0.05em; line-height: 1.2; }\n#mha_nb h2 { font-size: 1.9em; color: var(--nb-on-main); transform: rotate(-1.5deg); }\n#mha_nb h3, #mha_nb .mha-nb-h3 { font-size: 1.4em; }\n#mha_nb h4 { font-size: 1.12em; margin-top: 4px; }\n#mha_nb p { margin: 0; overflow-wrap: anywhere; }\n#mha_nb ul { margin: 6px 0; padding-left: 20px; }\n#mha_nb pre { margin: 6px 0; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; background: none; border: 0; color: inherit; font: inherit; font-size: 0.9em; }\n#mha_nb label { color: var(--nb-soft); font-size: 0.92em; margin: 0; }\n#mha_nb small { color: var(--nb-soft); font-size: 0.85em; }\n#mha_nb .mha-nb-dim { color: var(--nb-soft); font-size: 0.92em; }\n#mha_nb .mha-nb-wrong { color: var(--nb-wrong); }\n#mha_nb .mha-nb-wrong:empty, #mha_nb .mha-nb-said:empty { display: none; }\n\n#mha_nb button {\n    font: inherit; color: var(--nb-text); background: var(--nb-card); border: 2px solid var(--nb-ink); border-radius: 8px; padding: 6px 14px; margin: 0; min-height: 38px; cursor: pointer; opacity: 1; filter: none; transition: transform 0.08s;\n}\n#mha_nb button:hover { transform: translateY(-1px); }\n#mha_nb button:active { transform: translateY(1px); }\n#mha_nb button:focus-visible, #mha_nb summary:focus-visible, #mha_nb input:focus-visible, #mha_nb select:focus-visible, #mha_nb textarea:focus-visible { outline: 3px solid var(--nb-pop); outline-offset: 2px; }\n#mha_nb button.mha-nb-small { padding: 2px 10px; min-height: 32px; font-size: 0.92em; }\n#mha_nb button.mha-nb-on { background: var(--nb-main); color: var(--nb-on-main); }\n#mha_nb button.mha-nb-pop { background: var(--nb-pop); color: var(--nb-on-pop); }\n#mha_nb button.mha-nb-switch { min-width: 58px; padding: 2px 8px; min-height: 32px; flex: none; }\n#mha_nb button.mha-nb-close { width: 40px; padding: 0; font-size: 1.2em; }\n#mha_nb input, #mha_nb select, #mha_nb textarea {\n    width: 100%; margin: 2px 0 8px; padding: 7px 10px; font: inherit; color: var(--nb-text); background: var(--nb-card); border: 2px solid var(--nb-ink); border-radius: 8px; opacity: 1;\n}\n/* The arrow of a list: SillyTavern draws one as a background picture, which the card's own background would wipe out. */\n#mha_nb select { appearance: none; -webkit-appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: right 16px center, right 10px center; background-size: 6px 6px; background-repeat: no-repeat; text-overflow: ellipsis; cursor: pointer; }\n#mha_nb select option, #mha_nb select optgroup { color: var(--nb-text); background-color: var(--nb-card); }\n#mha_nb textarea { resize: vertical; min-height: 5em; }\n#mha_nb input::placeholder, #mha_nb textarea::placeholder { color: var(--nb-soft); opacity: 0.8; }\n\n#mha_nb .mha-nb-tabs { display: grid; grid-template-columns: repeat(7, auto); gap: 8px; padding: 10px 14px 0; flex: none; }\n#mha_nb .mha-nb-tabs button { padding: 6px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n#mha_nb .mha-nb-tabs span { margin-left: 7px; }\n#mha_nb .mha-nb-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 18px; }\n#mha_nb .mha-nb-page, #mha_nb .mha-nb-page > div { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }\n#mha_nb .mha-nb-page > div:empty { display: none; }\n#mha_nb .mha-nb-box { min-width: 0; padding: 12px 14px; background: var(--nb-card); border: 3px solid var(--nb-ink); border-right-width: 6px; border-bottom-width: 6px; border-radius: 10px; }\n#mha_nb .mha-nb-box > * + * { margin-top: 6px; }\n#mha_nb .mha-nb-page > div.mha-nb-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }\n#mha_nb .mha-nb-row { display: flex; align-items: center; gap: 10px; }\n#mha_nb .mha-nb-row + .mha-nb-row { padding-top: 6px; border-top: 1px solid var(--nb-soft); }\n#mha_nb .mha-nb-row > button, #mha_nb .mha-nb-row > select, #mha_nb .mha-nb-row > input { flex: none; }\n#mha_nb .mha-nb-grow { flex: 1; min-width: 0; }\n#mha_nb .mha-nb-page > div.mha-nb-end { display: flex; justify-content: flex-end; }\n\n#mha_nb .mha-nb-scene { display: flex; gap: 16px; align-items: flex-start; background-image: linear-gradient(90deg, transparent 80px, var(--nb-card) 190px), repeating-conic-gradient(from 0deg at 60px 58px, var(--nb-dots) 0deg 6deg, transparent 6deg 15deg); }\n#mha_nb .mha-nb-scene > * { margin-top: 0; }\n#mha_nb .mha-nb-arc { margin-top: 10px; }\n#mha_nb .mha-nb-burst {\n    flex: none; width: 92px; height: 92px; display: flex; align-items: center; justify-content: center; font-family: var(--nb-loud); font-size: 2.4em; color: var(--nb-on-pop); background: var(--nb-pop);\n    clip-path: polygon(50% 0, 59% 17%, 75% 7%, 77% 25%, 96% 24%, 87% 41%, 100% 52%, 85% 61%, 92% 79%, 74% 77%, 68% 96%, 54% 83%, 40% 100%, 34% 81%, 15% 88%, 18% 70%, 0 65%, 14% 50%, 2% 35%, 20% 31%, 17% 12%, 36% 18%);\n}\n#mha_nb .mha-nb-place { position: relative; margin: 0; }\n#mha_nb .mha-nb-place button { display: block; width: 100%; aspect-ratio: 4 / 1; min-height: 150px; margin: 0; padding: 0; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 12px; background: var(--nb-main); cursor: zoom-in; }\n#mha_nb .mha-nb-place button[aria-expanded=true] { aspect-ratio: 16 / 9; cursor: zoom-out; }\n#mha_nb .mha-nb-place img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }\n/* A still of the story has its faces in the upper half: a taller strip, set higher. */\n#mha_nb .mha-nb-episode button[aria-expanded=false] { aspect-ratio: 3 / 1; }\n#mha_nb .mha-nb-episode button[aria-expanded=false] img { object-position: 50% 28%; }\n#mha_nb .mha-nb-place figcaption { position: absolute; left: 12px; bottom: 10px; max-width: calc(100% - 24px); padding: 2px 12px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-card); color: inherit; font-family: var(--nb-loud); font-size: 1.15em; pointer-events: none; }\n#mha_nb .mha-nb-canon { margin-top: 4px; }\n#mha_nb .mha-nb-person { display: flex; gap: 12px; align-items: flex-start; }\n#mha_nb .mha-nb-person > * { margin-top: 0; }\n#mha_nb .mha-nb-person button { margin-top: 6px; }\n#mha_nb .mha-nb-person { flex-wrap: wrap; }\n#mha_nb button.mha-nb-face { position: relative; flex: none; width: 84px; height: 108px; margin: 0; padding: 0; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 10px; background-color: var(--nb-main); background-image: radial-gradient(var(--nb-dots) 2px, transparent 2.6px); background-size: 9px 9px; }\n#mha_nb .mha-nb-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }\n#mha_nb .mha-nb-blank { position: absolute; inset: 0; display: block; }\n#mha_nb .mha-nb-blank::before { content: ''; position: absolute; inset: 0; background: var(--nb-ink); opacity: 0.75; -webkit-mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 108'%3E%3Cpath d='M42 14c-13 0-21 9-21 23 0 7 2 13 6 18l-2 9C13 68 5 76 3 90v18h78V90c-2-14-10-22-22-26l-2-9c4-5 6-11 6-18 0-14-8-23-21-23z'/%3E%3C/svg%3E\") center bottom / contain no-repeat; mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 108'%3E%3Cpath d='M42 14c-13 0-21 9-21 23 0 7 2 13 6 18l-2 9C13 68 5 76 3 90v18h78V90c-2-14-10-22-22-26l-2-9c4-5 6-11 6-18 0-14-8-23-21-23z'/%3E%3C/svg%3E\") center bottom / contain no-repeat; }\n#mha_nb .mha-nb-blank span { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; font-family: var(--nb-loud); font-size: 1.5em; line-height: 1; color: var(--nb-main); }\n#mha_nb .mha-nb-frame { flex-basis: 100%; min-width: 0; }\n#mha_nb .mha-nb-bar { height: 16px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-page); overflow: hidden; }\n#mha_nb .mha-nb-bar span { display: block; height: 100%; background: var(--nb-pop); }\n#mha_nb .mha-nb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }\n#mha_nb .mha-nb-chips span { padding: 2px 10px; border: 2px solid var(--nb-ink); border-radius: 14px; background: var(--nb-card); font-size: 0.92em; }\n#mha_nb .mha-nb-tag { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--nb-pop); color: var(--nb-on-pop); }\n\n#mha_nb .mha-nb-number { display: inline-block; min-width: 1.9em; margin-right: 8px; padding: 0 6px; text-align: center; border-radius: 8px; background: var(--nb-pop); color: var(--nb-on-pop); }\n#mha_nb .mha-nb-chapters { display: grid; gap: 12px; padding: 6px 0 10px; }\n#mha_nb .mha-nb-chapter { display: flex; gap: 14px; align-items: flex-start; }\n#mha_nb .mha-nb-chapter > * { margin-top: 0; }\n#mha_nb .mha-nb-chapter .mha-nb-grow > * + * { margin-top: 6px; }\n#mha_nb .mha-nb-strip { flex: 0 0 min(34%, 260px); aspect-ratio: 16 / 10; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 8px; background: var(--nb-main); transform: rotate(-1deg); }\n#mha_nb .mha-nb-strip img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }\n#mha_nb .mha-nb-crowd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\n#mha_nb .mha-nb-small-face { flex: none; width: 40px; height: 40px; overflow: hidden; border: 2px solid var(--nb-ink); border-radius: 50%; background: var(--nb-main); color: var(--nb-on-main); }\n#mha_nb .mha-nb-small-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }\n#mha_nb .mha-nb-initials { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; font-family: var(--nb-loud); }\n#mha_nb .mha-nb-turns { padding: 4px 10px 4px 26px; border-left: 5px solid var(--nb-pop); background: var(--nb-page); border-radius: 0 8px 8px 0; }\n#mha_nb .mha-nb-moments { margin: 0; padding: 0; list-style: none; }\n#mha_nb .mha-nb-moments li + li { border-top: 1px solid var(--nb-soft); }\n#mha_nb button.mha-nb-moment { display: grid; gap: 1px; width: 100%; min-height: 0; margin: 0; padding: 6px 4px; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; white-space: normal; }\n#mha_nb button.mha-nb-moment:hover { background: var(--nb-page); }\n#mha_nb .mha-nb-page > div.mha-nb-two { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); }\n#mha_nb .mha-nb-page > div.mha-nb-two > div { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }\n#mha_nb .mha-nb-start-strip { position: relative; margin: 4px 0 0; height: 190px; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 10px; background: var(--nb-main); }\n#mha_nb .mha-nb-start-strip img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }\n#mha_nb .mha-nb-start-strip figcaption { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 1px 10px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-card); font-family: var(--nb-loud); }\n#mha_nb .mha-nb-start-portrait { flex: none; width: 72px; height: 92px; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 10px; background: var(--nb-main); }\n#mha_nb .mha-nb-start-portrait img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }\n.mha-start-hint { display: flex; justify-content: center; gap: 6px; padding: 4px 0; }\n.mha-start-hint button { padding: 5px 14px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; color: var(--SmartThemeBodyColor); background: var(--SmartThemeBlurTintColor); font: inherit; cursor: pointer; }\n.mha-start-hint .mha-start-off { padding: 5px 10px; opacity: 0.7; }\n.mha-start-hint button:hover, .mha-start-hint button:focus-visible { border-color: var(--SmartThemeQuoteColor); opacity: 1; }\n#mha_nb .mha-nb-last { font-size: 0.92em; overflow-wrap: anywhere; }\n#mha_nb .mha-nb-last .mha-router-tag { border-color: var(--nb-soft); }\n#mha_nb .mha-nb-last .mha-router-dim, #mha_nb .mha-nb-last .mha-router-menu { opacity: 1; color: var(--nb-soft); }\n#mha_nb .mha-nb-last .mha-router-warn { color: var(--nb-wrong); }\n#mha_nb details { margin: 0; }\n#mha_nb summary { padding: 5px 0; cursor: pointer; color: inherit; }\n#mha_nb .mha-nb-page > details { padding: 4px 14px; border: 2px solid var(--nb-ink); border-radius: 10px; background: var(--nb-card); }\n#mha_nb .mha-nb-line { display: grid; gap: 6px; }\n#mha_nb .mha-nb-stops { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); }\n#mha_nb button.mha-nb-stop { padding: 4px 0; font-family: var(--nb-loud); font-size: 1.1em; }\n#mha_nb button.mha-nb-past { background: var(--nb-main); color: var(--nb-on-main); }\n#mha_nb button.mha-nb-stop.mha-nb-pop { background: var(--nb-pop); color: var(--nb-on-pop); }\n#mha_nb button.mha-nb-shown { outline: 3px solid var(--nb-pop); outline-offset: 2px; }\n#mha_nb .mha-nb-short { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }\n#mha_nb .mha-nb-two { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); align-items: start; }\n#mha_nb .mha-nb-looks { display: flex; flex-wrap: wrap; gap: 8px; }\n#mha_nb .mha-nb-setting { padding: 6px 0; }\n#mha_nb .mha-nb-setting + .mha-nb-setting { border-top: 1px solid var(--nb-soft); }\n#mha_nb .mha-nb-setting input { width: 84px; margin: 0; }\n#mha_nb .mha-nb-setting select { width: min(240px, 50%); margin: 0; }\n#mha_nb .mha-nb-setting label { color: inherit; font-size: 1em; }\n#mha_nb .mha-nb-setting summary { padding: 5px 0; color: var(--nb-soft); font-size: 0.88em; }\n\n/* The newspaper: ink on paper in every look. */\n#mha_nb .mha-nb-paper { --nb-text: #1d1a16; --nb-soft: #5b5348; --nb-card: #f6efdf; background: #f6efdf; color: #1d1a16; color-scheme: light; }\n#mha_nb h3.mha-nb-masthead { text-align: center; font-size: 2em; line-height: 1.1; border-bottom: 4px double #1d1a16; padding-bottom: 6px; }\n#mha_nb .mha-nb-dateline { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: center; font-size: 0.92em; border-bottom: 1px solid #1d1a16; padding-bottom: 6px; }\n#mha_nb .mha-nb-columns { display: grid; gap: 14px 18px; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); margin-top: 12px; }\n#mha_nb .mha-nb-article { min-width: 0; padding-top: 8px; border-top: 2px solid #1d1a16; }\n#mha_nb .mha-nb-article > * + * { margin-top: 5px; }\n#mha_nb .mha-nb-article h4 { font-size: 1.15em; letter-spacing: 0.03em; overflow-wrap: anywhere; }\n#mha_nb .mha-nb-article p { font-family: Georgia, 'Times New Roman', serif; line-height: 1.5; overflow-wrap: anywhere; }\n#mha_nb .mha-nb-article small { color: #5b5348; opacity: 1; font-weight: 600; }\n#mha_nb .mha-nb-article .mha-nb-chips { gap: 2px 12px; }\n#mha_nb .mha-nb-article .mha-nb-chips button { min-height: 30px; padding: 2px 0; border: 0; background: none; color: #5b5348; font-size: 0.85em; text-decoration: underline; text-underline-offset: 3px; box-shadow: none; }\n#mha_nb .mha-nb-article .mha-nb-chips button:hover { color: #1d1a16; background: none; }\n#mha_nb .mha-nb-article.mha-nb-lead { border-top: 0; }\n#mha_nb .mha-nb-lead h4 { font-size: 1.75em; }\n#mha_nb .mha-nb-lead p { font-size: 1.06em; }\n#mha_nb .mha-nb-article.mha-nb-you { padding: 10px; border: 3px solid #1d1a16; background: #fffaf0; }\n#mha_nb .mha-nb-two { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }\n#mha_nb button:disabled { opacity: 0.35; cursor: default; }\n\n#mha_nb .mha-nb-check { display: flex; align-items: center; gap: 8px; color: inherit; font-size: 1em; }\n#mha_nb .mha-nb-check input { flex: none; width: 20px; height: 20px; margin: 0; padding: 0; }\n#mha_nb .mha-nb-check input::before { box-shadow: inset 1em 1em var(--nb-text); }\n#mha_nb:focus { outline: none; }\n#mha_nb button[aria-disabled=\"true\"] { opacity: 0.6; cursor: default; }\n#mha_nb .mha-nb-panels { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }\n#mha_nb .mha-nb-panels img { display: block; width: 100%; height: 110px; object-fit: cover; object-position: 50% 28%; border: 3px solid var(--nb-ink); border-radius: 6px; }\n#mha_nb .mha-nb-told { display: flex; align-items: flex-start; gap: 6px; }\n#mha_nb .mha-nb-told p { flex: 1; min-width: 0; }\n#mha_nb button.mha-nb-star { flex: none; width: 34px; min-height: 34px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--nb-soft); font-size: 1.05em; }\n#mha_nb button.mha-nb-star.mha-nb-on { background: none; color: #c8860d; }\n#mha_nb[data-look=night] button.mha-nb-star.mha-nb-on, #mha_nb[data-look=villain] button.mha-nb-star.mha-nb-on, #mha_nb[data-look=vigilante] button.mha-nb-star.mha-nb-on { color: #ffd34d; }\n#mha_nb button.mha-nb-star:not(.mha-nb-on) i { color: transparent; -webkit-text-stroke: 1.5px var(--nb-soft); }\n#mha_nb .mha-nb-moments li { display: flex; align-items: center; gap: 4px; }\n#mha_nb button.mha-nb-small-face { min-height: 0; margin: 0; padding: 0; }\n#mha_nb .mha-nb-meet { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }\n#mha_nb button.mha-nb-met { display: grid; justify-items: center; align-content: start; gap: 2px; margin: 0; padding: 10px 6px; text-align: center; font: inherit; line-height: 1.25; overflow-wrap: anywhere; }\n#mha_nb span.mha-nb-face { position: relative; display: block; flex: none; width: 84px; height: 108px; overflow: hidden; border: 3px solid var(--nb-ink); border-radius: 10px; background: var(--nb-page); }\n#mha_nb .mha-nb-life { display: flex; gap: 10px; overflow-x: auto; padding: 4px 0 8px; }\n#mha_nb .mha-nb-life figure { flex: none; width: 104px; margin: 0; display: grid; justify-items: center; }\n#mha_nb .mha-nb-life figcaption { display: grid; text-align: center; font-size: 0.88em; line-height: 1.25; margin-top: 4px; }\n#mha_nb .mha-nb-tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }\n#mha_nb .mha-nb-tile { display: grid; justify-items: center; padding: 10px 8px; text-align: center; background: var(--nb-card); border: 3px solid var(--nb-ink); border-radius: 10px; }\n#mha_nb .mha-nb-tile b { font-family: var(--nb-loud); font-weight: 400; font-size: 2em; line-height: 1.1; }\n#mha_nb ul.mha-nb-bars { display: grid; gap: 7px; padding: 0; list-style: none; }\n#mha_nb .mha-nb-bars li { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr) auto; align-items: center; gap: 10px; }\n#mha_nb .mha-nb-track { height: 12px; border-radius: 6px; background: var(--nb-page); overflow: hidden; }\n#mha_nb .mha-nb-track span { display: block; height: 100%; border-radius: 6px; background: var(--nb-pop); }\n#mha_nb button.mha-nb-plain { min-height: 0; margin: 0; padding: 2px 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }\n#mha_nb .mha-nb-card { display: block; width: 100%; max-width: 640px; height: auto; border: 3px solid var(--nb-ink); border-radius: 14px; }\n.mha-scene-bar { position: relative; z-index: 31; display: flex; flex: none; height: 54px; overflow: hidden; background: #14161c; border-bottom: 1px solid var(--SmartThemeBorderColor); }\n.mha-scene-bar button { margin: 0; border: 0; background: none; color: #fff; font: inherit; cursor: pointer; }\n.mha-scene-bar .mha-bar-go { position: relative; display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 0 4px 0 14px; text-align: left; }\n.mha-bar-pic { position: absolute; inset: 0; }\n.mha-bar-pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }\n.mha-bar-pic::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10, 11, 15, 0.82), rgba(10, 11, 15, 0.62)); }\n.mha-bar-words { position: relative; display: grid; flex: 1; min-width: 0; line-height: 1.3; text-shadow: 0 1px 3px #000; }\n.mha-bar-words > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.mha-bar-words > span { font-size: 0.86em; color: #dfe3ec; }\n.mha-bar-faces { position: relative; display: flex; flex: none; align-items: center; gap: 5px; }\n.mha-bar-face { display: flex; flex: none; width: 40px; height: 40px; align-items: center; justify-content: center; overflow: hidden; border: 2px solid #fff; border-radius: 50%; background: #39404f; font-weight: 700; font-size: 0.86em; }\n.mha-bar-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }\n.mha-bar-more, .mha-bar-few { padding: 0 4px; font-weight: 700; }\n.mha-bar-few { display: none; }\n.mha-scene-bar .mha-bar-off { flex: none; width: 38px; opacity: 0.75; }\n.mha-scene-bar button:hover, .mha-scene-bar button:focus-visible { opacity: 1; }\n.mha-scene-bar button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }\n/* The map of Japan */\n@media (min-width: 601px) {\n    #mha_nb[data-page=map] { width: min(1180px, calc(100vw - 24px)); height: min(960px, calc(100vh - 24px)); height: min(960px, calc(100dvh - 24px)); }\n}\n#mha_nb .mha-nb-page > div.mha-nb-atlas { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }\n#mha_nb .mha-nb-side { display: grid; gap: 12px; min-width: 0; }\n#mha_nb .mha-nb-sheet { overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; border: 3px solid var(--nb-ink); border-radius: 12px; background: #2f8fb5; }\n#mha_nb .mha-nb-land { position: relative; overflow: hidden; width: 100%; }\n#mha_nb .mha-nb-japan .mha-nb-land { aspect-ratio: 1500 / 1658; }\n#mha_nb .mha-nb-tokyo .mha-nb-land { aspect-ratio: 1700 / 852; }\n#mha_nb .mha-nb-land > img { display: block; width: 100%; height: 100%; max-width: none; }\n#mha_nb .mha-nb-pins { position: absolute; inset: 0; }\n#mha_nb [data-state] { --st: #2f9e58; --on-st: #fff; }\n#mha_nb [data-state=uneasy] { --st: #d8c22a; --on-st: #231d00; }\n#mha_nb [data-state=fight] { --st: #d3202f; }\n#mha_nb [data-state=ruins] { --st: #5c5a66; }\n#mha_nb [data-state=hold] { --st: #2467c4; }\n#mha_nb [data-state=build] { --st: #e08a00; --on-st: #231400; }\n#mha_nb button.mha-nb-pin { position: absolute; width: 28px; height: 28px; min-height: 0; margin: -14px 0 0 -14px; padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; transform: none; }\n#mha_nb button.mha-nb-pin:hover { transform: none; z-index: 5; }\n#mha_nb button.mha-nb-pin:focus-visible { z-index: 6; border-radius: 50%; }\n#mha_nb .mha-nb-sign { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 2px; border: 3px solid #fff; border-radius: 50%; background: var(--st); color: var(--on-st); font-size: 11px; box-shadow: 0 0 0 2px #10131f; }\n#mha_nb .mha-nb-pin[data-state=quiet] .mha-nb-sign, #mha_nb .mha-nb-pin[data-state=uneasy] .mha-nb-sign { width: 16px; height: 16px; margin: 6px; }\n#mha_nb .mha-nb-pins .mha-nb-tag { position: absolute; top: 50%; left: calc(100% + 3px); transform: translateY(-50%); padding: 0 6px; border: 2px solid #10131f; border-radius: 6px; background: #fff; color: #10131f; font-family: var(--nb-loud); font-size: 0.88em; line-height: 1.35; letter-spacing: 0.03em; white-space: nowrap; }\n#mha_nb .mha-nb-pins .mha-nb-left .mha-nb-tag { left: auto; right: calc(100% + 3px); }\n#mha_nb .mha-nb-pins .mha-nb-up .mha-nb-tag, #mha_nb .mha-nb-pins .mha-nb-down .mha-nb-tag { top: auto; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); }\n#mha_nb .mha-nb-pins .mha-nb-down .mha-nb-tag { bottom: auto; top: calc(100% + 2px); }\n#mha_nb .mha-nb-pins .mha-nb-frame .mha-nb-tag { top: auto; bottom: 100%; left: auto; right: -3px; transform: none; border-radius: 6px 6px 0 0; background: #10131f; color: #fff; font-size: 0.78em; }\n#mha_nb .mha-nb-pins .mha-nb-chosen .mha-nb-tag, #mha_nb .mha-nb-pins .mha-nb-pin:hover .mha-nb-tag { background: #ffc93c; }\n#mha_nb .mha-nb-pin[data-state=fight] .mha-nb-sign { animation: mha-nb-beat 1.1s ease-in-out infinite; }\n@keyframes mha-nb-beat { 50% { transform: scale(1.18); } }\n#mha_nb .mha-nb-dot { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border: 2px solid #fff; border-radius: 50%; background: var(--st); box-shadow: 0 0 0 1.5px #10131f; pointer-events: none; }\n#mha_nb .mha-nb-here::after { content: ''; position: absolute; inset: -7px; border: 3px solid #ffd21f; border-radius: 50%; box-shadow: 0 0 0 2px #10131f, inset 0 0 0 2px #10131f; pointer-events: none; }\n#mha_nb button.mha-nb-frame { position: absolute; min-height: 0; margin: 0; padding: 0; border: 3px dashed #fff; border-radius: 6px; background: rgba(16, 19, 31, 0.12); box-shadow: 0 0 0 1.5px #10131f; transform: none; }\n#mha_nb .mha-nb-city { position: absolute; transform: translate(-50%, -50%); padding: 0 4px; border-radius: 4px; background: rgba(16, 19, 31, 0.55); color: #fff; font-size: 0.74em; line-height: 1.4; pointer-events: none; }\n#mha_nb .mha-nb-state { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 10px; border: 2px solid var(--nb-ink); border-radius: 999px; background: var(--st); color: var(--on-st); font-size: 0.88em; font-weight: 700; }\n#mha_nb .mha-nb-youhere { font-weight: 700; }\n#mha_nb .mha-nb-view { margin: 0; }\n#mha_nb .mha-nb-view img { display: block; width: 100%; aspect-ratio: 5 / 2; object-fit: cover; object-position: 50% 45%; border: 3px solid var(--nb-ink); border-radius: 8px; }\n#mha_nb .mha-nb-time { margin-top: 6px; }\n#mha_nb .mha-nb-time input[type=range] { flex: 1; min-width: 0; height: 26px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; filter: none; appearance: none; -webkit-appearance: none; cursor: pointer; }\n#mha_nb .mha-nb-time input::-webkit-slider-runnable-track { height: 12px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-main); }\n#mha_nb .mha-nb-time input::-moz-range-track { height: 8px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-main); }\n#mha_nb .mha-nb-time input::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 24px; height: 24px; margin: -8px 0 0; border: 3px solid var(--nb-ink); border-radius: 50%; background: var(--nb-pop); box-shadow: 0 0 0 2px var(--nb-card); }\n#mha_nb .mha-nb-time input::-moz-range-thumb { width: 18px; height: 18px; border: 3px solid var(--nb-ink); border-radius: 50%; background: var(--nb-pop); }\n#mha_nb button:disabled { opacity: 0.45; cursor: default; }\n#mha_nb .mha-nb-wrap { flex-wrap: wrap; margin-top: 6px; }\n#mha_nb .mha-nb-own { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n#mha_nb .mha-nb-own select { width: auto; margin: 0; }\n#mha_nb .mha-nb-legend, #mha_nb .mha-nb-chips { display: flex; flex-wrap: wrap; gap: 6px; }\n#mha_nb button.mha-nb-chip { display: inline-flex; align-items: center; gap: 6px; }\n#mha_nb .mha-nb-chips .mha-nb-chip .mha-nb-sign { flex: none; width: 14px; height: 14px; margin: 0; padding: 0; border: 2px solid #fff; border-radius: 50%; background: var(--st); box-shadow: 0 0 0 1px #10131f; }\n@media (max-width: 860px) {\n    #mha_nb .mha-nb-page > div.mha-nb-atlas { grid-template-columns: minmax(0, 1fr); }\n    #mha_nb .mha-nb-side { display: contents; }\n    #mha_nb .mha-nb-side:first-child > .mha-nb-box { order: 1; }\n    /* In a narrow window the land is wider than its sheet and is swiped sideways. */\n    #mha_nb .mha-nb-land { width: max(100%, 560px); }\n    #mha_nb .mha-nb-tokyo .mha-nb-land { width: max(100%, 640px); }\n}\n@media (max-width: 600px) {\n    #mha_nb .mha-nb-pins .mha-nb-tag { font-size: 0.8em; padding: 0 4px; }\n    #mha_nb .mha-nb-city { font-size: 0.68em; }\n}\n@media (prefers-reduced-motion: reduce) {\n    #mha_nb .mha-nb-pin[data-state=fight] .mha-nb-sign { animation: none; }\n}\n\n@media (max-width: 600px) {\n    .mha-scene-bar { height: 48px; }\n    .mha-bar-face { width: 34px; height: 34px; }\n    .mha-bar-face:nth-child(n+4) { display: none; }\n    .mha-bar-outer, .mha-bar-more { display: none; }\n    .mha-bar-few { display: inline; }\n    .mha-start-hint button span { display: none; }\n    #mha_nb { width: 100vw; height: 100vh; height: 100dvh; border-width: 0; border-radius: 0; }\n    #mha_nb h2 { font-size: 1.6em; }\n    #mha_nb .mha-nb-tabs { padding: 8px 10px 0; gap: 6px; }\n    #mha_nb .mha-nb-tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.82em; min-height: 46px; }\n    #mha_nb .mha-nb-tabs span { margin: 0; }\n    #mha_nb .mha-nb-tabs { grid-template-columns: repeat(7, minmax(0, auto)); gap: 4px; }\n    #mha_nb .mha-nb-tabs button { padding: 4px 1px; font-size: 0.74em; }\n    #mha_nb .mha-nb-body { padding: 10px 10px 24px; }\n    #mha_nb .mha-nb-burst { width: 68px; height: 68px; font-size: 1.8em; }\n    #mha_nb .mha-nb-scene { gap: 10px; }\n    #mha_nb .mha-nb-chapter { flex-direction: column; }\n    #mha_nb .mha-nb-chapter > .mha-nb-grow { width: 100%; }\n    #mha_nb .mha-nb-strip { flex: none; width: 100%; aspect-ratio: 5 / 2; transform: none; }\n    /* Below 16px a phone zooms in on a field that is tapped. */\n    #mha_nb input, #mha_nb select, #mha_nb textarea { font-size: 16px; }\n}\n@media (prefers-reduced-motion: reduce) {\n    #mha_nb[open] { animation: none; }\n    #mha_nb button { transition: none; }\n}\n";
 /**
  * MHA - Helper Bot Extension — Lumiverse (Spindle) frontend: one drawer tab with the settings, this chat's era,
  * pins, facts, gender swaps, what-ifs and dossier requests, and what the router picked for the last reply.
@@ -14135,7 +15763,7 @@ const HINTS = {
     skipHint: 'When your message asks for a time skip of a week or more ("2 months later", "Timeskip three weeks."), or the last reply jumped the clock and kept the era, the scene menu lists the periods that follow with roughly when each falls, and asks the bot to set the period that fits where the story stands. About 250 tokens on those turns only.',
     leadWhenOver: 'A story of its own seldom plays an arc\'s last scenes, so the bot used to stay in a finished arc until you wrote "Set stage". With this on, once the arc\'s main event is over in your story, the bot is told so, and that the next arc begins with the next new day or time jump, also in a scene that is not from canon. Between arcs that lie weeks apart it goes by the story\'s date. When a new day begins and no scene of the arc has come up for a while, the bot is asked where the story stands. About 250 to 400 tokens on those turns only.',
     leadOnMatch: 'A story of its own does not pass through a period\'s last scenes, so the usual lead into the next period never comes up. With this on, once the bot has named no scene two replies in a row, whenever a scene of the following period matches the moment well enough to be loaded, or your newest message points at one, the menu also lists that period\'s matching scenes and tells the bot to switch the period code if its reply plays one.',
-    markElsewhere: 'About a third of the canon scenes that load are about other people somewhere else. With this on, such a scene is sent with one line saying that nobody in the current scene sees it or knows of it. The lorebook is not changed.',
+    markElsewhere: 'Some canon scenes that load are about other people somewhere else. With this on, such a scene is sent with one line saying that nobody in the current scene sees it or knows of it. The lorebook is not changed.',
     otherFronts: 'When an event is fought on several fronts at once (U.S.J., Kamino, Deika, the war at Gunga and Jaku, the final war, the films\' climaxes), the story book has a timetable that lines the fronts up. With this on, every reply the bot is sent what is happening at this moment on the fronts the player is not on, so the rest of the battle goes on: one line per front, about 150 to 400 tokens. A front whose people are in the scene is left out, because the role-play decides what happens there.',
     frontsEvery: 'The event moves to its next step when the bot names a scene of that step. In a battle it also moves one step on by itself after this many replies in a row in which it did not, so the other fronts go on while the player stays in one place or leaves the book\'s scenes. When time passes in the story (its clock jumps, or you write "3 hours later"), the battle goes on by that much, whatever is set here. 0: no steps by itself.',
     frontsAhead: 'A battle that moves on by itself goes at most this many steps past the furthest step whose scenes the bot has named, then waits for the story, so a long talk in the middle of a battle cannot run it to its end. Naming a later scene still brings every front up to it. 0: it never moves by itself.',
@@ -14157,11 +15785,35 @@ const HINTS = {
     playerCharacter: 'The bot says once whom you play and what is different about them, from your persona, your messages or your facts, whatever form they are in. Your version of a canon character then takes the place of canon\'s: none of their canon states load, and their Quirk page follows the powers you have. For a character of your own nothing changes. About 300 tokens until it has answered, about 200 after that for a changed canon character, none otherwise.',
     bookStarts: 'Someone the bot has given no code gets the state the book lists for them at the start of the period.',
     standInStates: 'People with a portrait and no state get the state they were in when the period opened (about 400 tokens), marked (now) in the menu so the bot keeps or replaces it.',
-    dossiers: 'A dossier is a side character\'s page plus their whole history, later events included. On request: sent for one reply when your message asks for it ("Show me the full dossier on Mirko") or when you ask below, and for people in the scene once the story is over (MHA-23 and MHA-24). Always: sent for everyone in the scene who has one.',
+    dossiers: 'A dossier is a side character\'s page plus their whole history, later events included (about 5,000 tokens more than the page, for some heroes over 10,000). On request: sent for one reply when your message asks for it ("Show me the full dossier on Mirko") or when you ask below, and for people in the scene once the story is over (MHA-23 and MHA-24). Always: sent for everyone in the scene who has one.',
     routeWorld: 'Loads the place the HUD names, the Quirks of the people in the scene, and whatever else is named, for the current era. Situation entries are matched by wording. Rule cards and Quirk theory cards load when the scene shows several signs of one.',
     ownOrganisation: 'The page of the organisation in your HUD Affiliation line is loaded every turn, on top of the limit on named entries (about 300 to 500 tokens).',
     hideLater: 'Lines marked with a later period code, such as (MHA-22), are left out until the story reaches that period. The lorebook itself is not changed.',
     notify: 'Shows a short notice of the scenes, people and world entries picked, on each reply.',
+};
+
+/** Shorter ones for the plain fields: shown when the pointer rests on them, and in the notebook. */
+const TIPS = {
+    sensitivity: 'How clear the match between a scene and the moment has to be before the scene is loaded. High success finds the scene most often and now and then brings one that does not belong; Strict only takes what is beyond doubt.',
+    maxScenes: 'Upper limit on scenes of the story book per reply. With the scene menu on, most of them come from the bot\'s own choice.',
+    readDepth: 'How many of the latest messages are compared with the scenes. Fewer: only what is going on right now counts. More: a scene can still be found after a talk about something else.',
+    lookahead: 'Also adds this many scenes that follow the best match in its chapter, so the bot knows what comes next. The scene menu has a number of its own for this, further down.',
+    neighbourEras: 'Covers a HUD whose period lags behind the story or runs ahead of it by one. It is also needed for the lead into the next period.',
+    menuNext: 'How many scenes after the present one the menu offers as next.',
+    menuOthers: 'How many further scenes the menu offers because their wording fits the moment.',
+    chosenLookahead: 'How many scenes after the one the bot has named are loaded with it, so it knows where the scene is heading.',
+    menuDepth: 'How many messages from the end of the chat the note with the menu stands. 1 puts it just before your newest message. 0 puts it after that, where the bot heeds it most, but it then stands between your message and the reply.',
+    aheadChapters: 'How many chapters past the furthest one the bot has named may still load because their wording fits.',
+    maxPeople: 'Upper limit on people who get full pages. 0 means everyone in the scene. With a limit, the order of the Cast line decides who comes first.',
+    namedCountsAsPresent: 'Whoever you name gets their full pages at once, also when the bot has not put them into the Cast line yet. Off: they get the short entry until it does.',
+    mentionEntries: 'Somebody who is talked about but not there gets a few lines instead of the full pages. Off: nothing is loaded for them.',
+    maxMentions: 'Upper limit on short entries for people who are only talked about. 0 means everyone mentioned.',
+    maxWorld: 'Upper limit on places, organisations, Quirks and the like that load because somebody has named them.',
+    maxQuirks: 'Upper limit on the Quirk pages the people in the scene bring with them. 0 means one for everyone. They do not count towards the limit above.',
+    maxSituations: 'Upper limit on pages that describe one particular moment and are found by wording. 0 switches them off.',
+    maxRules: 'Upper limit on cards that say how fights, injuries, arrests and the like work. One loads when the scene shows several signs of it.',
+    maxTheory: 'Upper limit on cards about Quirks in general: types, limits, awakening and so on. They are counted apart from the rule cards.',
+    maxEveryday: 'Upper limit on pages about homes, work, shops, clinics and the like that load by signs in the scene. 0 switches them off; what is named still loads.',
 };
 
 /** The settings, in the order of the SillyTavern panel. */
@@ -14286,7 +15938,9 @@ export function setup(ctx) {
     // What is pressed here is meant for the chat the tab is showing, which is not always the one just opened.
     let shownChat = null;
     const OF_THE_CHAT = new Set(['era', 'facts', 'pin', 'unpin', 'whatif', 'swaps', 'swap', 'strike', 'restore', 'dossier']);
-    const send = payload => ctx.sendToBackend(shownChat && OF_THE_CHAT.has(payload.type) ? { ...payload, chatId: shownChat } : payload);
+    /** The chat this window shows, when Lumiverse says so: another device can have another one open. */
+    const chatHere = () => { try { return ctx.getActiveChat?.()?.chatId || undefined; } catch { return undefined; } };
+    const send = payload => ctx.sendToBackend({ ...payload, ...(chatHere() ? { here: chatHere() } : {}), ...(shownChat && OF_THE_CHAT.has(payload.type) ? { chatId: shownChat } : {}) });
 
     const root = el('div', { class: 'mha-root' });
     tab.root.appendChild(root);
@@ -14394,7 +16048,7 @@ export function setup(ctx) {
         }
         if (item.type === 'check') {
             grid = null;
-            const label = el('label', { class: 'mha-check', title: HINTS[item.key] ?? '' });
+            const label = el('label', { class: 'mha-check', title: HINTS[item.key] ?? TIPS[item.key] ?? '' });
             const box = el('input', { type: 'checkbox' });
             box.addEventListener('change', () => send({ type: 'set', key: item.key, value: box.checked }));
             label.append(box, el('span', {}, item.label));
@@ -14408,7 +16062,7 @@ export function setup(ctx) {
             settingsBox.appendChild(grid);
         }
         const id = `mha-set-${item.key}`;
-        grid.appendChild(el('label', { for: id, title: HINTS[item.key] ?? '' }, item.label));
+        grid.appendChild(el('label', { for: id, title: HINTS[item.key] ?? TIPS[item.key] ?? '' }, item.label));
         let node;
         if (item.type === 'select') {
             node = el('select', { id });
@@ -14439,6 +16093,7 @@ export function setup(ctx) {
         setTimeout(() => { if (box.parentNode === noticeBox) noticeBox.removeChild(box); }, 12000);
     };
 
+    let swapsFor;
     const render = s => {
         shownChat = s.chatId ?? null;
         for (const [key, { item, node }] of controls) {
@@ -14475,7 +16130,9 @@ export function setup(ctx) {
         };
 
         if (document.activeElement !== swaps) swaps.value = (s.swaps?.lines ?? []).join('\n');
-        swapsAll.checked = !!s.swaps?.everywhere;
+        // Ticked before the first line is written, it stays ticked.
+        if (s.swaps?.lines?.length || swapsFor !== shownChat) swapsAll.checked = !!s.swaps?.everywhere;
+        swapsFor = shownChat;
         swapList.textContent = '';
         for (const x of s.swaps?.found ?? []) listRow(swapList, x.label, 'Remove', { type: 'swap', id: x.id, do: 'remove' });
         for (const text of s.swaps?.unknown ?? []) listRow(swapList, text);
@@ -14494,7 +16151,7 @@ export function setup(ctx) {
         whatIfList.textContent = '';
         for (const x of w.on) listRow(whatIfList, x.label, 'Remove', { type: 'whatif', id: x.id, do: 'remove' });
         for (const x of w.off) listRow(whatIfList, x.label, 'Undo', { type: 'whatif', id: x.id, do: 'undo' });
-        if (!w.any) whatIfList.appendChild(el('small', {}, 'No MHA lorebook with what-if pages has been read yet.'));
+        if (!w.any) whatIfList.appendChild(el('small', {}, s.reading ? 'The lorebooks are being read…' : 'No MHA lorebook with what-if pages has been read yet.'));
         whatIfAdd.textContent = '';
         whatIfAdd.appendChild(el('option', { value: '' }, w.any ? 'Add a what-if…' : 'Nothing to add yet'));
         for (const g of w.add) {
@@ -14509,9 +16166,21 @@ export function setup(ctx) {
 
     // The Hero notebook: a window of its own, opened from this tab or from the menu beside the message box. Made when first wanted.
     let book = null;
+    /** Whether a state is about the chat this window shows. One about another is left alone, and the right one is asked for once. */
+    let agreed = null, askedFor = null;
+    const isMine = chatId => {
+        const here = chatHere();
+        if (!here || chatId === here) { agreed = here ?? null; askedFor = null; return true; }
+        // (Lumiverse may say that another chat is open a moment before this window does.)
+        if (agreed === here) { setTimeout(() => { if (chatHere() !== shownChat) send({ type: 'hello' }); }, 400); return false; }
+        if (askedFor === here) return true;
+        askedFor = here;
+        setTimeout(() => send({ type: 'hello' }), 300);
+        return false;
+    };
     const unsub = ctx.onBackendMessage(payload => {
         if (!payload || typeof payload !== 'object' || book?.take(payload)) return;
-        if (payload.type === 'state') render(payload);
+        if (payload.type === 'state') { if (isMine(payload.chatId)) render(payload); }
         else if (payload.type === 'notice') showNotice(payload.text, payload.level);
         else if (payload.type === 'found') {
             found.textContent = '';
@@ -14526,12 +16195,18 @@ export function setup(ctx) {
             }
         }
     });
-    const openBook = () => { (book ??= createWindow(ctx, { css: NOTEBOOK_CSS, form: FORM, hints: HINTS })).open(); };
-    openNotebook.addEventListener('click', openBook);
+    // The first time the books travel to the page, which takes some seconds: the button says so meanwhile.
+    const openBook = async tell => {
+        openNotebook.disabled = true;
+        openNotebook.textContent = 'Opening the notebook…';
+        try { await (book ??= createWindow(ctx, { css: NOTEBOOK_CSS, form: FORM, hints: { ...TIPS, ...HINTS } })).open(undefined, tell); }
+        finally { openNotebook.disabled = false; openNotebook.textContent = 'Open the Hero notebook'; }
+    };
+    openNotebook.addEventListener('click', () => { openBook(false); });
     let action = null;
     try {
         action = ctx.ui.registerInputBarAction?.({ id: 'mha_notebook', label: 'Hero notebook', iconSvg: BOOK_ICON });
-        action?.onClick(openBook);
+        action?.onClick(() => { openBook(true); });
     } catch (error) { console.warn('[MHA - Helper Bot Extension]', 'no entry in the message box\'s menu', error); }
     const unActivate = tab.onActivate(() => send({ type: 'hello' }));
     send({ type: 'hello' });

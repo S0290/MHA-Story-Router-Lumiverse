@@ -110,7 +110,7 @@ await new Promise(r => setTimeout(r, 700));
 console.log = quiet;
 
 /** What SillyTavern sends per book: the routed entries in its insertion order (sortFn then unshift). */
-function stRun(chat, meta) {
+async function stRun(chat, meta) {
     stChat = chat; stMeta = meta;
     for (const k of Object.keys(extensionPrompts)) delete extensionPrompts[k];
     const copy = (book, world) => Object.values(book.entries).map(({ uid, ...rest }) => ({ uid, world, ...rest }));
@@ -118,7 +118,7 @@ function stRun(chat, meta) {
     globalThis.mhaStoryRouterInterceptor(chat, 200000, () => {}, 'normal');
     const lists = { globalLore: Object.entries(books).flatMap(([name, book]) => copy(book, name)), characterLore: [], chatLore: [], personaLore: [] };
     const t = Date.now();
-    for (const fn of handlers.wel) fn(lists);
+    for (const fn of handlers.wel) await fn(lists);
     const ms = Date.now() - t;
     for (const fn of handlers.ge ?? []) fn();
     const all = [...lists.globalLore].sort((a, b) => b.order - a.order).reverse();
@@ -214,7 +214,7 @@ for (const file of chatFiles) {
     for (const cut of picked) {
         const chat = msgs.slice(0, cut);
         who = chat.at(-1).who ?? who;
-        const st = stRun(chat, structuredClone(meta));
+        const st = await stRun(chat, structuredClone(meta));
         const lu = await portRun(chat.map(({ mes, is_user }) => ({ mes, is_user })), structuredClone(meta));
         const row = { file: file.replace('My Hero Academia RPG - The Living World - ', '').slice(0, 26), turn: cut, stMs: st.ms, luMs: lu.ms };
         for (const kind of Object.keys(names)) {
@@ -235,7 +235,7 @@ for (const file of chatFiles) {
 for (const [name, scene] of process.env.WRITTEN ? Object.entries(written) : []) {
     who = { name: 'User', text: '', card: 'My Hero Academia RPG', ...scene.who };
     const meta = () => (scene.meta ? { mha_story_router: structuredClone(scene.meta) } : {});
-    const st = stRun(scene.chat, meta());
+    const st = await stRun(scene.chat, meta());
     const lu = await portRun(scene.chat, meta());
     const row = { file: name, turn: scene.chat.length, stMs: st.ms, luMs: lu.ms, menuAt: lu.menuAt, fronts: frontsIn(st, lu) };
     for (const kind of [...Object.keys(names), 'menu']) row[kind] = st[kind] === lu[kind] ? 'same' : 'DIFF';

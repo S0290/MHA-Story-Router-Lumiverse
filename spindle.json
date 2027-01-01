@@ -1,9 +1,9 @@
 {
-  "version": "0.7.14",
+  "version": "0.8.0",
   "name": "MHA - Helper Bot Extension",
   "identifier": "mha_story_router",
   "author": "S0290",
-  "description": "Routes the MHA RPG bot's story, characters and world lorebooks: picks the canon scenes, portraits, states, places and Quirks that fit the moment from the bot's HUD, adds a scene menu, keeps your story's facts and what it has changed for good, and reads the pages with a canon character as a girl or a boy if you want. Comes with the Hero notebook: a comic-style window with your story, a map of Japan, a diary, a newspaper and pictures. Lumiverse port of the SillyTavern extension (router 1.45.1).",
+  "description": "Routes the MHA RPG bot's story, characters and world lorebooks: picks the canon scenes, portraits, states, places and Quirks that fit the moment from the bot's HUD, adds a scene menu, keeps your story's facts and what it has changed for good, and reads the pages with a canon character as a girl or a boy if you want. Comes with the Hero notebook: a comic-style window with your story, a map of Japan, a diary, a newspaper and pictures. Lumiverse port of the SillyTavern extension.",
   "github": "https://github.com/S0290/MHA-Story-Router-Lumiverse",
   "homepage": "https://github.com/S0290/MHA-Story-Router-Lumiverse",
   "permissions": ["generation", "interceptor", "chats", "world_books", "personas", "chat_mutation", "images"],

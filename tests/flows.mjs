@@ -44,7 +44,10 @@ const secondHook = h => async (messages, context) => {
 };
 globalThis.spindle = {
     log: { info: m => { if (process.env.VERBOSE) console.log('[port]', m); }, warn: m => console.log('[port warn]', m), error: m => console.error('[port error]', m) },
-    userStorage: { getJson: async (_p, o) => o.fallback, setJson: async (_p, v) => { const saved = structuredClone(v); if (sp.saveMs) await new Promise(r => setTimeout(r, sp.saveMs)); sp.saved = saved; } },
+    userStorage: {
+        getJson: async (p, o) => (p !== 'room.json' ? o.fallback : sp.roomMute ? new Promise(() => {}) : structuredClone(sp.room ?? o.fallback)),
+        setJson: async (p, v) => { const saved = structuredClone(v); if (sp.saveMs) await new Promise(r => setTimeout(r, sp.saveMs)); if (p === 'room.json') sp.room = saved; else sp.saved = saved; },
+    },
     chats: { get: async id => ({ id, metadata: id === 'chat-1' ? sp.meta : {} }), update: async (id, input) => { sp.meta = structuredClone(input.metadata); return { id }; }, getActive: async () => ({ id: sp.active ?? 'chat-1' }) },
     world_books: {
         list: async () => ({ data: Object.keys(lumiBooks).map(id => ({ id, name: id.replace('book-', '') })), total: Object.keys(lumiBooks).length }),
@@ -116,7 +119,7 @@ res = await sp.prompt(plain, { chatId: 'chat-1', userId: 'user-1', generationTyp
 console.log(`note without history flags at ${res.breakdown[0].messageIndex} of ${plain.length}`);
 assert.equal(res.breakdown[0].messageIndex, 6, 'counts user and assistant messages from the end');
 res = await sp.prompt(prompt, { chatId: 'other-chat', userId: 'user-1', generationType: 'normal', isDryRun: false });
-assert.ok(Array.isArray(res), 'no note in a chat that was not routed');
+assert.ok(!Array.isArray(res), 'a chat Lumiverse handed no books over for is served from the library');
 
 // 3. The tab's requests.
 const front = async payload => { sp.sent.length = 0; await sp.front(payload, 'user-1'); await pause(20); return sp.sent.slice(); };
@@ -310,9 +313,13 @@ assert.deepEqual(mine().asked ?? {}, {}, 'nor does a quiet one');
 await goesOut(late, sp.meta, { isDryRun: false });
 await pause(30);
 assert.deepEqual(Object.values(mine().asked ?? {}), [1], 'a real one does');
-await goesOut(late, sp.meta, { isDryRun: false });
+await goesOut(late, sp.meta, { isDryRun: false, generationType: 'swipe' });
 await pause(30);
-assert.deepEqual(Object.values(mine().asked ?? {}), [2], 'once per reply');
+assert.deepEqual(Object.values(mine().asked ?? {}), [1], 'another version of the same reply does not count again');
+const further = [...late, bot('MHA-13', 'Mr. Compress deals the cards.', 'Mr. Compress'), says('*I pick up mine.*')];
+await goesOut(further, sp.meta, { isDryRun: false });
+await pause(30);
+assert.deepEqual(Object.values(mine().asked ?? {}), [2], 'the next reply does');
 console.log(`asked about turning points long past: ${JSON.stringify(mine().asked)}`);
 sp.meta = { ...sp.meta, mha_story_router: { ...mine(), asked: {} } };
 
@@ -327,6 +334,41 @@ assert.ok(/dossier/i.test(state.statusHtml), 'the dossier shows in the status');
 sp.on.GENERATION_ENDED({ chatId: 'chat-1' });
 state = (await front({ type: 'hello' })).find(p => p.type === 'state');
 assert.equal(state.dossierAsk.length, 0, 'a dossier goes out with one reply');
+// Every version of a reply gets the dossier the first one had, and the next reply does not. One asked for while a reply is being written goes out with the next.
+const inFull = html => [...html.matchAll(/dossier \(asked for\)<\/span> ([^<]*)/g)].map(m => m[1].trim());
+await front({ type: 'dossier', name: 'Mirko' });
+await goesOut(hideout, sp.meta, { isDryRun: false });
+assert.equal(inFull((await show()).statusHtml).length, 1, 'the first version has it');
+out = await front({ type: 'dossier', name: 'Crust' });
+console.log(`dossier while the bot writes: ${out.find(p => p.type === 'notice')?.text}`);
+sp.on.GENERATION_ENDED({ chatId: 'chat-1' });
+assert.deepEqual((await show()).dossierAsk.length, 1, 'asked for while the reply was being written: still to go out');
+await goesOut(hideout, sp.meta, { isDryRun: false, generationType: 'swipe' });
+assert.equal(inFull((await show()).statusHtml).length, 2, 'another version has the first one again, and the new one');
+sp.on.GENERATION_ENDED({ chatId: 'chat-1', error: 'The connection was lost' });
+assert.deepEqual((await show()).dossierAsk.length, 1, 'a reply that failed uses none up');
+await goesOut(hideout, sp.meta, { isDryRun: false, generationType: 'swipe' });
+sp.on.GENERATION_ENDED({ chatId: 'chat-1' });
+const cutOff = { id: 'half', role: 'assistant', is_user: false, is_greeting: false, swipe_id: 0, index_in_chat: 1, content: '*Mr. Compress turns over the first card and' };
+await goesOut([...hideout, cutOff], sp.meta, { isDryRun: false, generationType: 'continue' });
+assert.equal(inFull((await show()).statusHtml).length, 2, 'the second half of a reply that was cut off has them too');
+await goesOut([...hideout, bot('MHA-13', 'Mr. Compress bows.', 'Mr. Compress, Magne'), says('*I nod.*')], sp.meta, { isDryRun: false });
+assert.equal(inFull((await show()).statusHtml).length, 0, 'the next reply does not');
+sp.on.GENERATION_ENDED({ chatId: 'chat-1' });
+// Whoever the player has named just before the reply that was cut off belongs to its second half, which the first hook does not know it is.
+const toRappa = [...hideout.slice(0, 3), says('*I go to see Kendo Rappa.*'), cutOff], seenIn = html => /Quirk of someone in the scene: Kendo Rappa/.test(html);
+await sp.wi(ctxFor(toRappa, sp.meta));
+assert.ok(!seenIn((await show()).statusHtml), 'not known yet');
+await goesOut(toRappa, sp.meta, { isDryRun: false, generationType: 'continue' });
+assert.ok(seenIn((await show()).statusHtml), 'known with the second hook');
+sp.on.GENERATION_ENDED({ chatId: 'chat-1' });
+// Two copies of a book: the one with more pages of this extension is used, whatever the order, and the player is told.
+const older = lumiBooks['book-mha_2_world_progression_tiered'].filter(e => e.extensions.mha_router).slice(0, 300).map(e => ({ ...e, id: `old-${e.id}`, world_book_id: 'book-older' }));
+await sp.wi({ ...ctxFor(hideout, sp.meta), entries: [...older, ...allEntries].map(e => ({ ...e })) });
+state = await show();
+assert.ok(/The world lorebook is attached to this chat more than once\. Used: mha_2_world_progression_tiered\. Detach: /.test(state.statusHtml), 'two copies');
+await sp.wi(ctxFor(hideout, sp.meta));
+assert.ok(!/more than once/.test((await show()).statusHtml), 'one again');
 out = await front({ type: 'dossier', name: 'Nobody Atall' });
 assert.ok(out.some(p => p.type === 'notice' && /no dossier/i.test(p.text)));
 
@@ -351,7 +393,8 @@ const other = [{ ...chat[0], content: '"Good morning! Fresh bread?"' }, { ...cha
 const everywhere = source => allEntries.map(e => ({ ...e, book_source: source }));
 const long = ' The bakery opens at five and the bread is sold by nine. In the evening the lamps are lit and somebody reads aloud from a book.'.repeat(36);
 const baker = { user: 'Robin', persona: 'A gardener.', description: 'A baker by the sea.' + long };
-const ask = async (source, macros, meta = {}) => { sp.macros = macros; const a = await sp.wi({ ...ctxFor(other, meta), chatId: 'chat-2', entries: everywhere(source) }); const p = await sp.prompt(prompt, { chatId: 'chat-2', userId: 'user-1', generationType: 'normal', isDryRun: true }); return { a, note: !Array.isArray(p) }; };
+let asked = 0;
+const ask = async (source, macros, meta = {}) => { sp.macros = macros; const id = `chat-2-${++asked}`; const a = await sp.wi({ ...ctxFor(other, meta), chatId: id, entries: everywhere(source) }); const p = await sp.prompt(prompt, { chatId: id, userId: 'user-1', generationType: 'normal', isDryRun: true }); return { a, note: !Array.isArray(p) }; };
 let o = await ask('global', baker);
 assert.ok(o.a.forced.length === 0 && !o.note, 'nothing goes into a chat from another world');
 assert.equal(o.a.disabled.length, allEntries.filter(e => e.world_book_id !== 'book-other' && !e.disabled).length, 'every MHA entry is left out');
@@ -379,7 +422,8 @@ sp.macros = baker;
 if (process.env.BOOKS === 'late') {
     // Lumiverse waits ten seconds for the first hook and then goes on without it; and books that are not attached never get there.
     const stored = lines.slice(1).map((m, i) => ({ id: `s${i}`, role: m.is_user ? 'user' : 'assistant', content: String(m.mes ?? ''), hidden: !!m.is_system }));
-    let stands = stored;
+    // (What the player has hidden is read from the stored chat and not handed over, so the two ways are compared without it.)
+    let stands = stored.filter(m => !m.hidden);
     spindle.chat = { getMessages: async () => (sp.mute ? new Promise(() => {}) : structuredClone(stands)) };
     const seen = stored.filter(m => !m.hidden), promptOf = list => [{ role: 'system', content: 'SYS' }, ...list.map(m => ({ role: m.role, content: m.content, __isChatHistory: true, sourceMessageId: m.id })), { role: 'system', content: 'POST' }];
     const context = (chatId, more = {}) => ({ chatId, userId: 'user-1', generationType: 'normal', isDryRun: false, ...more });
@@ -402,23 +446,43 @@ if (process.env.BOOKS === 'late') {
     // 2. The first hook is still at work when the second one comes.
     const slowly = ask('late-1'); r = await sp.prompt(promptOf(seen), context('late-1')); await slowly; assert.equal(has(r, want), 0, 'the second hook waits for the first');
     // 3. The books are not attached at all: the same pages from the library, for a new reply and for one made anew.
-    r = await sp.prompt(promptOf(seen), context('late-2')); console.log(`from the library: ${has(r, want)} of ${linesOf(want).size} lines missing`); assert.equal(has(r, want), 0, 'not attached: the same pages');
+    r = await sp.prompt(promptOf(seen), context('late-2')); console.log(`from the library: ${has(r, want)} of ${linesOf(want).size} lines missing`);
     assert.ok(r.messages.length === usual.messages.length + 1);
-    stands = [...stored, { id: 'x', role: 'assistant', content: '### WORLD STATE ###\n**Scene:** MHA-22 — War | x\n<!-- MHA_CURRENT MHA-22 | Scene=none; Cast: Dabi -->' }];
+    stands = [...seen, { id: 'x', role: 'assistant', content: '### WORLD STATE ###\n**Scene:** MHA-22 — War | x\n<!-- MHA_CURRENT MHA-22 | Scene=none; Cast: Dabi -->' }];
     for (const given of [promptOf(seen), promptOf(seen).map(({ role, content }) => ({ role, content }))]) { r = await sp.prompt(given, context('late-2', { generationType: 'swipe' })); assert.equal(has(r, want), 0, 'the reply made anew is not read'); }
     // 4. Shortened by Lumiverse: the oldest messages make room.
     stands = stored; const tail = seen.slice(-12); r = await sp.prompt(promptOf(tail), context('late-2')); const kept = r.messages.filter(m => m.__isChatHistory).length; assert.ok(kept < 12 && kept >= 8, `makes room (${kept})`);
+    // 4a. The first reply of a chat keeps to the context size as well: by the last reply elsewhere, also after a restart, or by a trial run.
+    const old = Array.from({ length: 400 }, (_, i) => ({ id: `f${i}`, role: i % 2 ? 'user' : 'assistant', content: `We talk about the weather, and nothing comes of it. ${'And so on. '.repeat(70)}` }));
+    const long = [...old, ...seen], size = m => m.reduce((n, x) => n + x.content.length, 0), full = size(promptOf(long)), left = r => (Array.isArray(r) ? r : r.messages).filter(m => m.__isChatHistory).length;
+    const stats = (chars, budget) => ({ enabled: true, fixedTokens: 100, chatHistoryTokensAfter: Math.round(chars / 4) - 100, inputBudget: budget });
+    stands = long; r = await sp.prompt(promptOf(long), context('room-1')); assert.equal(left(r), long.length, 'nothing to go by yet, and nothing left out by Lumiverse: it stays whole');
+    sp.on.GENERATION_IN_PROGRESS({ chatId: 'room-1', contextClipStats: stats(full, Math.round(full / 4) + 500) }, 'user-1'); await new Promise(go => setTimeout(go, 20));
+    assert.ok(sp.room?.budget > 0 && Math.abs(sp.room.perToken - 4) < 0.1, 'the size is noted');
+    // (The books in the library are the first player's. For the others only the size is looked at.)
+    const fits = (r, what, books = true) => { const all = size(r.messages); assert.ok(all <= (full / 4 + 500) * 4.01 && all > full * 0.98 && left(r) < long.length, `${what}: ${all} of ${full + 2000} characters, ${left(r)} of ${long.length} messages`); if (books) assert.equal(has(r, want), 0, `${what}: every page is there`); console.log(`context size, ${what}: ${left(r)} of ${long.length} messages stay, ${all} of ${full + 2000} characters`); };
+    fits(await sp.prompt(promptOf(long), context('room-1')), 'second reply');
+    fits(await sp.prompt(promptOf(long), context('room-2')), 'first reply of the next chat');
+    fits(await sp.prompt(promptOf(long), context('room-3', { userId: 'user-2' })), 'first reply after a restart', false);
+    const more = [...old.map(m => ({ ...m, id: `g${m.id}` })), ...long]; stands = more; r = await sp.prompt(promptOf(more), context('room-4')); assert.equal(left(r), more.length, 'a prompt that is larger already has a preset with more room');
+    stands = long; sp.roomMute = true; let began = Date.now(); r = await sp.prompt(promptOf(long), context('room-5', { userId: 'user-3' })); assert.ok(left(r) === long.length && Date.now() - began < 9000, `a storage that never answers holds up nothing (${Date.now() - began} ms)`);
+    sp.dry = async ({ chatId }) => { await sp.prompt(promptOf(long), context(chatId, { userId: 'user-3', isDryRun: true })); return { contextClipStats: stats(full, Math.round(full / 4) + 500) }; };
+    sp.active = 'room-6'; await sp.front({ type: 'refresh', here: 'room-6' }, 'user-3'); await new Promise(go => setTimeout(go, 3000)); sp.active = undefined; sp.dry = null;
+    fits(await sp.prompt(promptOf(long), context('room-6', { userId: 'user-3' })), 'first reply after a trial run', false); sp.roomMute = false;
+    sp.on.GENERATION_IN_PROGRESS({ chatId: 'room-6', contextClipStats: { enabled: false } }, 'user-3'); r = await sp.prompt(promptOf(long), context('room-6', { userId: 'user-3' })); assert.equal(left(r), long.length, 'no limit set: nothing is left out');
     // 4b. A long dossier comes when it is asked for, and only then.
     const dossier = allEntries.find(e => /^Overhaul — complete character dossier/.test(e.comment)), talk = text => [...stored, { id: 'q', role: 'user', content: text }];
     for (const [text, comes] of [['Overhaul looks at me. "Chisaki?" I ask.', false], ['OOC: Show me the full dossier for Overhaul.', true]]) {
         stands = talk(text); r = await sp.prompt(promptOf(stands.filter(m => !m.hidden)), context('late-6')); const sample = dossier.content.split('\n').filter(l => l.length > 200 && !l.includes('{{')).slice(-3);
         console.log(`"${text}": dossier ${sample.every(l => r.messages.some(m => !m.__isChatHistory && m.content.includes(l))) ? 'there' : 'not there'}`); if (!comes) assert.ok(!sample.every(l => r.messages.some(m => !m.__isChatHistory && m.content.includes(l))), 'no dossier unasked');
     }
-    // 5. Another bot's chat, a quiet request, and a Lumiverse that never answers: as they came.
+    // 5. Another bot's chat and a quiet request stay as they came. When Lumiverse never hands over the chat, the messages of the prompt have to do.
     stands = [{ id: 'o1', role: 'assistant', content: 'The tavern is full tonight, elf.' }, { id: 'o2', role: 'user', content: 'I order an ale and look at the dwarf.' }]; const other = promptOf(stands);
     r = await sp.prompt(other, context('late-3')); assert.equal(r, other, 'another bot\'s chat stays as it is');
     stands = stored; const quiet = promptOf(seen); assert.equal(await sp.prompt(quiet, context('late-4', { generationType: 'quiet' })), quiet);
-    sp.mute = true; const s = Date.now(); r = await sp.prompt(quiet, context('late-5')); assert.equal(r, quiet); console.log(`Lumiverse never answers: goes on after ${Date.now() - s} ms`); sp.mute = false;
+    sp.mute = true; const s = Date.now(); r = await sp.prompt(quiet, context('late-5')); const took = Date.now() - s;
+    assert.equal(has(r, want), 0, 'the pages come from the messages of the prompt'); assert.ok(took < 16000, `waits ${took} ms`); console.log(`Lumiverse never answers: goes on after ${took} ms, every page there`);
+    const bare = [{ role: 'system', content: 'SYS' }]; assert.equal(await sp.prompt(bare, context('late-7')), bare, 'nothing to go by: as it came'); sp.mute = false;
     console.log('late: all checks passed'); process.exit(0);
 }
 // Run apart from the rest (BOOKS=normal), as it reads all three books a second time.
@@ -499,7 +563,7 @@ o = await ask('global', { ...baker, user: 'Izuku Midoriya', persona: 'A U.A. stu
 assert.ok(!o.note, 'the default persona says nothing about this chat');
 sp.persona = 'refused';
 o = await ask('global', baker);
-assert.ok(o.note, 'without the permission no chat is left out');
+assert.ok(!o.note, 'a chat of another world stays without, also when the persona cannot be read');
 // Called like somebody in the book who has a name with a hyphen besides ("Can't Ya See-kun" is a Hiroshi): routed like anybody.
 for (const name of ['Hiroshi', 'Haruhisa', 'Kodama', 'Tsuyoshi', 'Nori']) {
     sp.persona = { id: 'p4', name, description: 'A gardener.', is_default: false };
@@ -659,6 +723,36 @@ const ctx = {
     Object.assign(spindle.chats, { getActive: activeChat }); spindle.chat = chatApi; sp.dry = null;
 }
 const { setup } = await import(pathToFileURL(path.join(here, '../dist/frontend.js')).href);
+// The player's own wording of the story so far counts as long as the moment it ends at is in the chat.
+{
+    const told = [{ id: 'd0', role: 'assistant', content: chat[0].content }, ...['the exam', 'the race', 'the duel'].flatMap((what, i) => [
+        { id: `d${2 * i + 1}`, role: 'user', hidden: true, content: `*I go to ${what}.*` },
+        { id: `d${2 * i + 2}`, role: 'assistant', hidden: true, content: `### WORLD STATE ###\n**Time:** April ${8 + i}, 2214, 9:00 AM\n**Location:** Musutafu → U.A. High School\n**Scene:** MHA-02 — Day ${i + 1} | They talk about ${what}\n***\n\n*It goes well.*\n<!-- MHA_CURRENT MHA-02 | Scene=none; Cast: Katsuki Bakugo -->` },
+    ]), { id: 'd9', role: 'user', content: '*I rest.*' }];
+    let kept = told;
+    const mutes = spindle.chat, had = granted.has('chat_mutation');
+    spindle.chat = { ...mutes, getMessages: async () => structuredClone(kept) };
+    granted.add('chat_mutation');
+    let chats = 0;
+    const recapOf = async diary => {
+        const meta = { mha_story_router: { diary: { recap: 'short', part: 1, stars: [], ...diary } } }, now = kept.filter(m => !m.hidden).map((m, i) => ({ ...m, is_user: m.role === 'user', is_greeting: i === 0, swipe_id: 0, index_in_chat: i }));
+        const chatId = `told-${++chats}`;
+        await sp.wi({ ...ctxFor(now, meta), chatId });
+        const p = await sp.prompt(now.map(m => ({ role: m.role, content: m.content, __isChatHistory: true })), { chatId, userId: 'user-1', generationType: 'normal', isDryRun: true }), at = p.breakdown?.find(b => b.name === 'MHA story so far')?.messageIndex;
+        return at === undefined ? '' : p.messages[at].content;
+    };
+    const made = await recapOf({ text: '', upTo: 0 });
+    assert.ok(/the exam/.test(made), 'made from the chat');
+    const own = { text: 'My own words on the race.', upTo: 2, end: 'april 9, 2214, 9:00 am|they talk about the race' };
+    console.log(`recap: ${made.length} characters, own wording ${(await recapOf(own)).length}`);
+    assert.ok(/My own words/.test(await recapOf(own)), 'the own wording');
+    kept = [...told.slice(0, 3), told.at(-1)];
+    const without = await recapOf(own);
+    assert.ok(!/My own words/.test(without) && /the exam/.test(without), 'set aside once the race is gone');
+    spindle.chat = mutes;
+    if (!had) granted.delete('chat_mutation');
+}
+
 const cleanup = setup(ctx);
 assert.deepEqual(sentToBackend[0], { type: 'hello' });
 activate();

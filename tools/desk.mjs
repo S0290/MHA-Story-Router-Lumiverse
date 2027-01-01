@@ -14,9 +14,10 @@ const REPLACED = {
 }`,
     rescan: 'const rescan = () => host.rescan();', renderChatControls: 'const renderChatControls = () => {};',
     cardText: 'const cardText = () => host.cardText();', isLinked: 'const isLinked = () => true;', persona: 'const persona = () => host.persona();', staleText: "const staleText = () => '';",
-    VERSION: 'const VERSION = host.version;', isBusy: 'const isBusy = () => host.busy();', turnTo: 'const turnTo = async () => {};', showStartHint: 'const showStartHint = () => host.startHint();', showNotebookButton: 'const showNotebookButton = () => {};',
+    VERSION: 'const VERSION = host.version;', isBusy: 'const isBusy = () => host.busy();', turnTo: 'const turnTo = (_message, page) => host.turnTo(page);', showStartHint: 'const showStartHint = () => host.startHint();', showNotebookButton: 'const showNotebookButton = () => {};',
     continueStory: 'const continueStory = what => host.continueStory(what);', summarized: 'const summarized = () => false;', firstIndex: 'const firstIndex = () => host.books.story;',
     peopleBook: 'const peopleBook = () => host.books.characters;', worldNow: 'const worldNow = () => ({ index: host.books.world, wording: host.books.wording });',
+    nothingToShow: 'const nothingToShow = () => host.nothing(lastDecision);', missingBooks: 'const missingBooks = () => host.missing();', advice: 'const advice = () => host.advice();',
     createPictureFolder: 'const createPictureFolder = ({ folder } = {}) => host.pictures(folder ?? FOLDER);', supported: 'const supported = true;', createSceneBar: '',
 };
 // Small places inside a kept part, each found exactly once.
@@ -30,6 +31,8 @@ const PATCHES = [
     ["The message box of SillyTavern was not found.", 'The message box was not found. Open the chat first.'],
     ["const find = () => document.querySelector(`#chat .mes[mesid=\"${at}\"]`);", 'const find = () => host.messageElement(at);'],
     ["SillyTavern is drawing the older messages. That takes a few seconds in a long chat.", 'Going there…'],
+    // Whoever is told as the other sex here would stand in the picture as canon has them.
+    ['indexCache.get(book.world)?.index?.eras.get(r.era)', 'firstIndex()?.eras.get(r.era)'],
     ["await Promise.resolve(ctx().executeSlashCommandsWithOptions?.(`/chat-jump ${at}`))", 'await Promise.resolve(host.jump(at))'],
 ];
 const src = get('index.js'), tree = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module' });
