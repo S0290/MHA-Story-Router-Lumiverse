@@ -24,7 +24,7 @@ a boy, with another name if you like. The OVAs, the Team-Up Missions and the Sch
 side stories. Other lorebooks are not touched, and a chat that has nothing to do with MHA gets nothing from these
 books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.49.1), unchanged: `lib/` holds its logic files
+The routing is the SillyTavern extension's own code (router 1.49.2), unchanged: `lib/` holds its logic files
 and tables as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -34,6 +34,27 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 (same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
+
+## What is new in 0.8.2
+
+A second, closer look at how the extension reads a story (router 1.49.2), and at going on in a new chat.
+
+- **Going on in a new chat** takes everything along: a gender swap or a what-if from your first messages, the scenes you have played, a
+  battle under way, and the states of people who were not in the last messages.
+- **Your context size.** When you change it, the next reply goes by the new one. With Lumiverse's own "Message Limit" switched on, no
+  more of the chat is left out than you have set.
+- **"Impersonate"** no longer uses up the dossier you have asked for, and a chat with another bot whose card is one short sentence gets
+  nothing.
+- **The warning about your context size** comes only when the bot's card and the newest part of your chat really no longer fit.
+- **Time skips.** What a character tells or plans ("a year later my mother got sick", "On Monday we have a test") is no longer taken for
+  one, "1.5 months later" is a month and a half, and a player who wants no skip is not passed on as asking for one.
+- **Battles and the scene menu.** Going to another front no longer upsets what comes next, nobody who is dead in your story goes on
+  acting elsewhere, a quiet stretch is not led into the middle of a battle that has not begun, and after "a week later" the scene of
+  that day comes next.
+- **People and the gender swap.** Your own Mina, Kai or Toya stays yours, "Aizawa saved my life" does not bring back the Aizawa from
+  before the war, and a girlfriend or a stranger in the first scene turns nobody else into a girl.
+- **Small letters.** If you type without capitals, "i call hawks", "i ask mina about it" and "genderbent bakugo" are understood like
+  "I call Hawks".
 
 ## What is new in 0.8.1
 
