@@ -18,7 +18,7 @@
  * number (uid) or its insertion order, which the rules use to break ties. A book whose entries carry
  * extensions.mha_st = { uid, order } gives both back exactly; without it the import's display order stands in.
  */
-import { CHARS_PER_TOKEN, roomWarning, DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, readProgress, mainEventOver, sceneTrail, isManual, startScene, parseCurrent, parseHud, isAside, stageIn, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, factsLeftOut, formatFacts, FACTS_LIMIT, quirkRulesText } from '../lib/core.js';
+import { CHARS_PER_TOKEN, roomWarning, DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, readProgress, mainEventOver, sceneTrail, isManual, startScene, parseCurrent, parseHud, isAside, stageIn, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, factsLeftOut, formatFacts, FACTS_LIMIT, quirkRulesText, quirkRulesAbout, withoutTheirs } from '../lib/core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, namesSomeone, normalizeName, addRecordInfo, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from '../lib/characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from '../lib/world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, deadNames, eventStates, spanOf } from '../lib/fronts.js';
@@ -41,9 +41,9 @@ import { titleHash } from './titles.js';
 
 const MODULE = 'mha_story_router';
 /** The router logic this port carries (the SillyTavern extension's version). */
-const ROUTER_VERSION = '1.49.2';
+const ROUTER_VERSION = '1.49.3';
 /** The version of this port, the same as in spindle.json. */
-const PORT_VERSION = '0.8.3';
+const PORT_VERSION = '0.8.4';
 const SCENE_BASE_ORDER = 210;
 /** A decision older than this is not used for the scene menu of a generation. */
 const FRESH_MS = 120000;
@@ -663,6 +663,7 @@ function decide(worlds, messages, cfg, prefs, dossierAsk, who, type) {
     const backNow = cfg.enabled && cfg.sceneMenu && !normalizeEra(prefs.eraOverride) ? afterFlashback(current) : null;
     const read = backNow ?? current;
     const state = readState(read, { readDepth: cfg.readDepth });
+    state.quirkRules = withoutTheirs(state.quirkRules, chat, () => [me.text, ...(prefs.facts ?? []), who?.card], (prefs.diary?.part ?? 1) > 1);
     state.earlierCodes = earlierCodes(backNow ?? whole, normalizeEra(prefs.eraOverride) ?? state.era);
     if (backNow) state.eraSource = 'return from flashback';
     let era = normalizeEra(prefs.eraOverride) ?? state.era;
@@ -1456,7 +1457,7 @@ function statusHtml(state, cfg) {
         }
     }
     if (state.dossierAsk.length) lines.push(`<div class="mha-dim">Dossier going out with the next reply: ${escapeHtml(state.dossierAsk.join(', '))}</div>`);
-    if (cfg.routeWorld && d.state?.quirkRules?.length) lines.push(`<div class="mha-dim">Sent beside the scene menu: what ends ${escapeHtml(d.state.quirkRules.join(', '))}.</div>`);
+    if (cfg.routeWorld && d.state?.quirkRules?.length) lines.push(`<div class="mha-dim">Sent beside the scene menu: ${escapeHtml(quirkRulesAbout(d.state))}.</div>`);
     if (d.facts) lines.push(`<div class="mha-dim">Facts of this story: ${d.facts.lines} sent with every reply (about ${Math.round(d.facts.chars / 4)} tokens).</div>`);
 
     if (d.worlds.world.length && !d.worldOn) lines.push(off(d.worlds.world, 'world', 'World'));
