@@ -24,7 +24,7 @@ a boy, with another name if you like. The OVAs, the Team-Up Missions and the Sch
 side stories. Other lorebooks are not touched, and a chat that has nothing to do with MHA gets nothing from these
 books, even when they are attached globally.
 
-The routing is the SillyTavern extension's own code (router 1.49.3), unchanged: `lib/` holds its logic files
+The routing is the SillyTavern extension's own code (router 1.50.0), unchanged: `lib/` holds its logic files
 and tables as they are. Only the connection to the app is new. How the routing works is explained in the
 [SillyTavern extension's README](https://github.com/S0290/MHA-Story-Router#readme).
 
@@ -34,6 +34,16 @@ Since 0.7.0 the SillyTavern extension's **Hero notebook** is part of the port, s
 (same entries, same text, same scene menu on every turn tried, apart from turns right after messages were hidden, see
 [below](#differences-from-sillytavern)), but not yet inside a running Lumiverse. The notebook has been tried in a stand-in for Lumiverse's page and its
 extension interface, button by button, and against what its public source code says about permissions, files and limits.
+
+## What is new in 0.9.0
+
+- **Stories for the group you belong to.** A student of Class 1-B who was alone in the dormitory was offered nothing but Class 1-A's
+  scenes, because the menu only looked at who was there. It now reads the affiliation in the status panel, and the side stories of that
+  group stand first: Class 1-B, the Support Course, General Studies, Shiketsu and the teachers have some. Everybody else is offered what
+  they were offered before.
+- **The licence exam of Class 1-B**, a new side story in nine scenes (190). Canon only says that they take it somewhere else and that all
+  of them pass; what happens in between is made up to fit. It comes with the new story book.
+- **Side stories for a what-if:** one can now wait until its what-if is on. There are none yet.
 
 ## What is new in 0.8.4
 
